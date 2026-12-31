@@ -5,6 +5,11 @@
 	log {
 		exclude http.log http.handlers
 	}
+	# Nur ein eigener Webserver davor darf sagen, von wem eine Anfrage kommt.
+	servers {
+		trusted_proxies static {$PROXY}
+		trusted_proxies_strict
+	}
 }
 
 {$ADRESSE} {
@@ -16,7 +21,10 @@
 	}
 
 	handle /api/* {
-		reverse_proxy {$SERVER:server:3000}
+		reverse_proxy {$SERVER:server:3000} {
+			# Genau eine Adresse, nie etwas, das der Besucher selbst geschickt hat.
+			header_up X-Forwarded-For {client_ip}
+		}
 	}
 	# Vite gibt jeder Fassung dieser Dateien einen eigenen Namen.
 	handle /assets/* {

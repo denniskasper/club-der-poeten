@@ -5,8 +5,10 @@ import express, { type ErrorRequestHandler } from 'express';
 import { ZodError } from 'zod';
 import { neueAenderungen } from './aenderungen.ts';
 import { anmeldung } from './bereiche/anmeldung.ts';
+import { chat } from './bereiche/chat.ts';
 import { einladungen } from './bereiche/einladungen.ts';
 import { mitglieder } from './bereiche/mitglieder.ts';
+import { schluessel } from './bereiche/schluessel.ts';
 import { testpost } from './bereiche/testpost.ts';
 import { testuhr } from './bereiche/testuhr.ts';
 import { zustand } from './bereiche/zustand.ts';
@@ -38,7 +40,7 @@ const beiFehler: ErrorRequestHandler = (fehler, _req, res, _next) => {
 
 export async function starteServer(einstellungen: Einstellungen) {
   const { db, schliesse } = await oeffneDatenbank(einstellungen.DATABASE_URL);
-  const app = express().disable('x-powered-by');
+  const app = express().disable('x-powered-by').set('trust proxy', einstellungen.PROXY);
   const http = createServer(app);
   const aenderungen = neueAenderungen(http, (anfrage) => sitzungVon(db, anfrage));
   const dienste: Dienste = { db, uhr: neueUhr(), aenderungen, post: neuePost(einstellungen) };
@@ -53,6 +55,8 @@ export async function starteServer(einstellungen: Einstellungen) {
   api.use(nurMitglieder(dienste));
   api.use(mitglieder(dienste));
   api.use(einladungen(dienste));
+  api.use(schluessel(dienste));
+  api.use(chat(dienste));
   api.use((_req, res) => void res.status(404).json({ fehler: 'Nicht gefunden' }));
   app.use('/api', api);
   app.use(beiFehler);

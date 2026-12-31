@@ -41,6 +41,8 @@ services:
       ADRESSE: ':80'
       # In `dokploy-network` kann auch eine andere App einen Dienst namens `server` haben.
       SERVER: club-der-poeten-server:3000
+      # Traefik steht immer davor und sagt, von wem eine Anfrage kommt. Er kommt aus einem privaten Netz.
+      PROXY: private_ranges
     networks: [dokploy-network, aussen]
     depends_on:
       server: { condition: service_healthy }
@@ -51,6 +53,8 @@ services:
     environment:
       DATABASE_URL: postgres://cdp:${DB_PASSWORT:?}@db:5432/cdp
       HOST: 0.0.0.0
+      # Caddy im selben Docker-Netz. Von außen ist der Server nicht erreichbar.
+      PROXY: uniquelocal
       MAIL_URL: ${MAIL_URL:?}
       MAIL_VON: ${MAIL_VON:?}
       # Hier legt der Server alles ab, was nicht in die Datenbank kommt. Der Ordner wird mitgesichert.

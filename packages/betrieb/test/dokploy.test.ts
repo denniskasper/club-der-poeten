@@ -49,6 +49,10 @@ it('kennt dieselben Dienste und Einstellungen wie der Betrieb ohne Dokploy', asy
       }),
     );
   expect(vergleichbar(dienste)).toEqual(vergleichbar(eigen.services));
+  // Die Werte der App dürfen anders sein, fehlen darf keiner.
+  expect(Object.keys(dienste.app!.environment!)).toEqual(
+    expect.arrayContaining(Object.keys(eigen.services.app!.environment!)),
+  );
 });
 
 it('belegt keine Ports auf dem Server und ist nur mit der App in Dokploys Netz', async () => {
@@ -150,6 +154,25 @@ MAIL_VON=club@example.org
           "fetch('http://app/api/zustand').then((a) => a.text()).then(console.log)",
         ]),
       ) as unknown;
+    /** Fordert nacheinander Codes an und gibt den Status dazu. `absender` schreibt sonst Traefik. */
+    const fordereAn = async (absender: string[]) =>
+      JSON.parse(
+        await docker([
+          ...['run', '--rm', '--network', NETZ, image('server', 'eins'), 'node', '-e'],
+          `(async () => {
+            const status = [];
+            for (const [i, von] of ${JSON.stringify(absender)}.entries()) {
+              const antwort = await fetch('http://app/api/anmeldung', {
+                method: 'POST',
+                headers: { 'content-type': 'application/json', 'x-forwarded-for': von },
+                body: JSON.stringify({ email: 'fremd' + i + '@example.org' }),
+              });
+              status.push(antwort.status);
+            }
+            console.log(JSON.stringify(status));
+          })()`,
+        ]),
+      ) as number[];
     const laufende = async () =>
       (await compose('ps', '--services', '--status', 'running')).split('\n');
 
@@ -180,6 +203,11 @@ MAIL_VON=club@example.org
       .toMatchObject({ fassung: 'eins' });
     const erste = await sicherungen();
     expect(erste.length).toBeGreaterThan(0);
+
+    // Hinter Traefik zählt der Besucher. Was er selbst in die Kopfzeile schreibt, steht davor.
+    const gefaelscht = Array.from({ length: 21 }, (_, i) => `198.51.100.${i}, 203.0.113.7`);
+    const status = await fordereAn([...gefaelscht, '203.0.113.8']);
+    expect(status).toEqual([...Array<number>(20).fill(200), 429, 200]);
 
     await baue('zwei');
     await deploye('zwei');

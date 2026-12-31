@@ -2,7 +2,8 @@
 import type { Mitglied, MitgliedId } from './typen.ts';
 
 /** Jeder Bereich der App lädt seine Daten für sich. */
-export type Bereich = 'zustand' | 'mitglieder' | 'einladungen' | 'chat' | 'termine' | 'geld';
+export type Bereich =
+  'zustand' | 'mitglieder' | 'einladungen' | 'schluessel' | 'chat' | 'termine' | 'geld';
 
 /** Antwort auf `GET /api/zustand`. */
 export interface Zustand {
@@ -36,6 +37,42 @@ export interface Einladung {
 export interface NeueEinladung extends Einladung {
   token: string;
 }
+
+/**
+ * Ein Inhalt, den nur die Geräte der Mitglieder lesen können. So steht er in jedem Bereich, der
+ * etwas verschlüsselt. `verschluesselung.ts` erzeugt und liest ihn.
+ */
+export interface Verschluesselt {
+  /** Die Version des Schlüssels, mit dem er sich lesen lässt. */
+  version: number;
+  /** IV und Geheimtext, base64url. */
+  daten: string;
+}
+
+/** Was der Server über den aktuellen Schlüssel weiß. Den Schlüssel selbst kennt er nicht. */
+export interface Schluesselstand {
+  version: number;
+  kennung: string;
+}
+
+/** Eine Nachricht, wie der Server sie kennt. Verschlüsselt ist ein `Nachrichteninhalt`. */
+export interface GesendeteNachricht {
+  id: string;
+  von: MitgliedId;
+  /** ISO 8601 in UTC. */
+  zeit: string;
+  inhalt: Verschluesselt;
+}
+
+export interface Nachrichteninhalt {
+  text: string;
+}
+
+/** Die Stelle, an die eine Nachricht beim Verschlüsseln gebunden wird. */
+export const stelleImChat = (id: string, von: MitgliedId) => `chat/${id}/${von}`;
+
+/** So lang darf der Text einer Nachricht höchstens sein, in UTF-16-Einheiten. */
+export const TEXT_HOECHSTENS = 10_000;
 
 /**
  * Was der Server über den WebSocket schickt. Eine Änderung nennt nur den Bereich, nie den Inhalt:

@@ -1,4 +1,18 @@
+import { isIP } from 'node:net';
 import { z } from 'zod';
+
+/** Eine IP-Adresse, ein Netz wie `<NETZ>/24` oder ein Name, den Express für private Netze kennt. */
+function istProxy(angabe: string) {
+  if (['loopback', 'linklocal', 'uniquelocal'].includes(angabe)) return true;
+  const [ip = '', bits, ...rest] = angabe.split('/');
+  const art = isIP(ip);
+  if (!art || rest.length) return false;
+  // Null Bit hieße: jedem glauben.
+  return (
+    bits === undefined ||
+    (/^\d+$/.test(bits) && Number(bits) > 0 && Number(bits) <= (art === 4 ? 32 : 128))
+  );
+}
 
 /** Alles, was sich am Server einstellen lässt. `.env.example` erklärt es. */
 export const EINSTELLUNGEN = z.object({
@@ -8,6 +22,11 @@ export const EINSTELLUNGEN = z.object({
   NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
   TESTUHR: z.enum(['an', 'aus']).default('aus'),
   TESTPOST: z.enum(['an', 'aus']).default('aus'),
+  PROXY: z
+    .string()
+    .transform((liste) => (liste ? liste.split(',').map((angabe) => angabe.trim()) : []))
+    .refine((liste) => liste.every(istProxy))
+    .default([]),
   MAIL_URL: z.url({ protocol: /^smtps?$/ }).optional(),
   MAIL_VON: z.string().min(1).optional(),
   FASSUNG: z.string().min(1).default('unbekannt'),

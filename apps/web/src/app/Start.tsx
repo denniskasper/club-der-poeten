@@ -10,6 +10,7 @@ import {
 } from '@cdp/regeln/termine';
 import { Abstimmung, Antwortknoepfe, Ort, Profilbild, Rueckmeldung } from './bausteine';
 import { useIch } from './ich';
+import { InstallierenHinweis } from './Installieren';
 
 /** Was auf mich wartet, steht vor dem, was schon beantwortet ist. */
 function useUebersicht() {
@@ -30,6 +31,7 @@ export function Start() {
         <p className="font-bold">Club der Poeten</p>
         <Profilbild />
       </header>
+      <InstallierenHinweis className="mt-2" />
 
       <div className="grid grid-cols-1 gap-y-14 lg:grid-cols-2 lg:grid-rows-[auto_1fr] lg:gap-x-10 xl:grid-cols-[minmax(0,1fr)_minmax(0,26rem)] xl:gap-x-16">
         {naechster ? (

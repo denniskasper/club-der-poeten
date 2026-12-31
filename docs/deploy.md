@@ -47,6 +47,11 @@ Bis zum letzten Schritt überspringt GitHub den Job `deploy`, und `main` bleibt 
 5. Lege unter **Domains** an: Dienst `app`, Host `<DOMAIN>`, Port 80, HTTPS mit Let's Encrypt. Die
    Domain muss schon auf den Server zeigen. Kennt Dokploy den Dienst noch nicht, tippe seinen Namen ein.
    WebSockets brauchen keine Einstellung.
+
+   Der Server begrenzt, wie viele Codes ein Internetanschluss anfordert. Dafür muss Traefik die
+   Adresse des Besuchers sehen. Lege für die Domain deshalb nur einen A-Eintrag an, keinen
+   AAAA-Eintrag: Besucher mit IPv6 reicht Docker sonst alle unter derselben Adresse weiter. Und
+   schalte beim DNS-Anbieter keinen Proxy davor, bei Cloudflare heißt das **DNS only**.
 6. Erzeuge im Profil einen API-Schlüssel. Er darf alles, was sein Benutzer darf. Nimm deshalb einen
    eigenen Benutzer, der nur dieses Projekt sieht und dort Dienste ändern und deployen darf.
 

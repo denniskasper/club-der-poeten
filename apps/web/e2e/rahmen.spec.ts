@@ -25,9 +25,9 @@ test('Bereiche ohne Verbindung zum Server sind nicht sichtbar', async ({ page })
   await page.goto('/');
   const navigation = page.getByRole('navigation');
   await expect(navigation.getByRole('link', { name: 'Start' })).toBeVisible();
-  for (const name of ['Chat', 'Geld', 'Termin anlegen'])
+  for (const name of ['Geld', 'Termin anlegen'])
     await expect(page.getByRole('link', { name })).toHaveCount(0);
-  for (const pfad of ['/chat', '/geld', '/ausgabe', '/neu', '/termin/x', '/geraet']) {
+  for (const pfad of ['/geld', '/ausgabe', '/neu', '/termin/x']) {
     await page.goto(pfad);
     await expect(page, pfad).toHaveURL('/');
     await expect(page.getByRole('heading', { name: erreichbar })).toBeVisible();

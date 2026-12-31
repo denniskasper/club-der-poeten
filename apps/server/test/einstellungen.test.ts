@@ -27,6 +27,13 @@ it('verlangt im Betrieb einen Postausgang und verweigert die Testpost', () => {
   for (const name of ['TESTPOST', 'MAIL_URL', 'MAIL_VON']) expect(lies).toThrow(name);
 });
 
+it.each(['irgendwer', '10.0.0.0/33', '0.0.0.0/0', '10.0.0.1,', '10.0.0.1/8/8'])(
+  'lehnt eine ungültige Angabe zum Proxy ab: „%s“',
+  (PROXY) => {
+    expect(() => liesEinstellungen({ DATABASE_URL, PROXY })).toThrow(/PROXY/);
+  },
+);
+
 it('stehen vollständig in der Beispieldatei', () => {
   const beispiel = readFileSync(new URL('../../../.env.example', import.meta.url), 'utf8');
   // Freiwillige Einstellungen stehen dort auskommentiert.

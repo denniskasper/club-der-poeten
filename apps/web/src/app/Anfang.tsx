@@ -1,12 +1,17 @@
 import { useVerbindung } from '@/server/verbindung';
 import { Profilbild } from './bausteine';
+import { InstallierenHinweis } from './Installieren';
 
 export const TEXTE = {
   wartet: { titel: 'Verbinde mit dem Server …', text: '' },
-  offen: { titel: 'Der Server ist erreichbar.', text: 'Termine, Chat und Geld kommen noch dazu.' },
+  offen: { titel: 'Der Server ist erreichbar.', text: 'Termine und Geld kommen noch dazu.' },
   getrennt: {
     titel: 'Der Server ist nicht erreichbar.',
     text: 'Die App verbindet sich von selbst wieder.',
+  },
+  offline: {
+    titel: 'Du bist offline',
+    text: 'Sobald du wieder Netz hast, verbindet sich die App von selbst.',
   },
 };
 
@@ -23,6 +28,7 @@ export function Anfang() {
         <h1 className="text-4xl font-bold tracking-tight text-balance">{titel}</h1>
         <p className="text-[17px] text-soft">{text}</p>
       </div>
+      <InstallierenHinweis className="mt-8" />
     </div>
   );
 }
