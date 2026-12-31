@@ -98,6 +98,10 @@ _Vermeiden_: Registrierungslink
 Acht Ziffern, die per E-Mail kommen und einmal, zehn Minuten lang, zum Beitreten oder Anmelden gelten.
 _Vermeiden_: Passwort, PIN
 
+**Absender**:
+Der Internetanschluss, von dem jemand einen **Code** anfordert. Alle Geräte daran zählen als einer.
+_Vermeiden_: IP-Adresse, Client
+
 **Gruppenschlüssel**:
 Womit die Geräte der **Mitglieder** verschlüsselte Inhalte lesen. Der Server kennt ihn nicht. Das Wort steht nur in Code und Dokumentation, in der App heißt es „Gerät hinzufügen“.
 _Vermeiden_: Passwort, **Code**

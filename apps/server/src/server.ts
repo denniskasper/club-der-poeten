@@ -40,7 +40,7 @@ const beiFehler: ErrorRequestHandler = (fehler, _req, res, _next) => {
 
 export async function starteServer(einstellungen: Einstellungen) {
   const { db, schliesse } = await oeffneDatenbank(einstellungen.DATABASE_URL);
-  const app = express().disable('x-powered-by');
+  const app = express().disable('x-powered-by').set('trust proxy', einstellungen.PROXY);
   const http = createServer(app);
   const aenderungen = neueAenderungen(http, (anfrage) => sitzungVon(db, anfrage));
   const dienste: Dienste = { db, uhr: neueUhr(), aenderungen, post: neuePost(einstellungen) };

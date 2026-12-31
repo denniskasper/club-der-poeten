@@ -6,8 +6,8 @@ kopierten Protokollen.
 
 ## Einrichten
 
-Du brauchst einen Linux-Server mit Git und Docker samt Compose ab 2.24, eine Domain, die auf ihn
-zeigt, offene Ports 80 und 443 und einen Zugang zum Verschicken von E-Mails.
+Du brauchst einen Linux-Server mit Git und Docker ab 27 samt Compose ab 2.24, eine Domain, die auf
+ihn zeigt, offene Ports 80 und 443 und einen Zugang zum Verschicken von E-Mails.
 
 ```sh
 git clone <REPO_URL> <ORDNER>
@@ -30,6 +30,13 @@ weiteren ein.
 Steht vor dem Server schon ein eigener Webserver mit HTTPS, setze `ADRESSE=':80'` und die beiden Ports
 wie in `.env.example`, und leite dort alles samt WebSocket an `127.0.0.1:8080` weiter. Ohne HTTPS
 funktioniert die Anmeldung nicht.
+
+Setze dann auch `PROXY='<PROXY_ADDRESS>'`: `private_ranges`, wenn der Webserver auf demselben Rechner
+läuft, sonst seine IP-Adresse. Er muss in der Kopfzeile `X-Forwarded-For` die Adresse des Besuchers
+schicken und ersetzen, was schon darin steht, bei nginx mit
+`proxy_set_header X-Forwarded-For $remote_addr;`. Der Server begrenzt, wie viele Codes ein Absender
+anfordert. Ohne diese Angaben zählen alle Besucher als einer, und wer viele Codes anfordert, sperrt
+alle anderen aus.
 
 ## Aktualisieren
 
@@ -54,6 +61,9 @@ git switch --detach <COMMIT>
 
 Vor dem nächsten Aktualisieren: `git switch main`.
 
+Hat sich in `compose.yaml` das Netz geändert und meldet Docker dazu einen Fehler, hilft einmal
+`docker compose down` und danach `./betrieb.sh start`. Die Daten bleiben dabei erhalten.
+
 Alte Images bleiben liegen. `docker image prune` räumt sie weg, aber für alles auf diesem Rechner.
 
 ## Prüfen, ob alles läuft
@@ -68,7 +78,9 @@ Alte Images bleiben liegen. `docker image prune` räumt sie weg, aber für alles
 
 Auf dem Server zeigen `docker compose ps` den Stand und `docker compose logs <DIENST>` die Protokolle
 von `app`, `server`, `db` und `sicherung`. Darin stehen keine Inhalte, Codes, Schlüssel und
-E-Mail-Adressen. Zugriffe werden nicht protokolliert. Zu Fehlern stehen dort nur Art, Code und Stelle.
+E-Mail-Adressen und auch nicht, von wo jemand zugreift. Die Adressen von Absendern hält der Server
+höchstens eine Stunde im Arbeitsspeicher, nie in Datenbank oder Sicherung. Zugriffe werden nicht
+protokolliert. Zu Fehlern stehen dort nur Art, Code und Stelle.
 
 ## Sichern
 
