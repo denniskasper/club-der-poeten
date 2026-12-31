@@ -77,9 +77,9 @@ export interface Nachricht {
   zahlungId?: string;
   antwortAuf?: string;
   reaktionen: Record<string, MitgliedId[]>;
-  /** Vom Absender für alle gelöscht. Der Inhalt ist dann weg. */
+  /** Vom Absender für alle gelöscht oder, mit `versteckt`, nur für sich. Der Inhalt ist dann weg. */
   geloescht?: boolean;
-  /** Nur für sich gelöscht. Sie steht nicht mehr im Verlauf, höchstens noch als leeres Zitat. */
+  /** Nur für sich gelöscht, zusammen mit `geloescht`. Sie steht nicht mehr im Verlauf, höchstens noch als leeres Zitat. */
   versteckt?: boolean;
   /** Dieses Gerät kann sie nicht entschlüsseln. */
   unlesbar?: boolean;

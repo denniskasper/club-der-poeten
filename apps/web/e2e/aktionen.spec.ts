@@ -158,11 +158,30 @@ test('das Zitat springt auch zu einer Nachricht, die noch nicht geladen ist', as
 
   // Der Verlauf kommt zunächst ohne seinen Anfang an.
   let gekuerzt = true;
+  let getrennt = false;
   await page.route('**/api/nachrichten', async (r) => {
+    if (getrennt && r.request().method() === 'GET') return r.abort();
     const response = await r.fetch();
     const alle = (await response.json()) as unknown[];
     await r.fulfill({ response, json: gekuerzt ? alle.slice(1) : alle }).catch(() => {});
   });
+  await page.reload();
+  await expect(zitat(page, 'Merle', 'Ganz am Anfang')).toBeVisible();
+  await expect(nachricht(page, 'Ganz am Anfang')).toHaveCount(0);
+  gekuerzt = false;
+
+  // Klappt das Laden nicht, sagt der Chat es und springt auch später nicht von selbst.
+  getrennt = true;
+  await zitat(page, 'Merle', 'Ganz am Anfang').click();
+  await expect(page.getByRole('alert')).toContainText('nicht geklappt', { timeout: 20_000 });
+  getrennt = false;
+  await schreibe(page, 'Bin wieder da');
+  await expect(nachricht(page, 'Ganz am Anfang')).toBeAttached();
+  await expect(textfeld(page)).toBeFocused();
+  await expect(nachricht(page, 'Ganz am Anfang')).not.toBeInViewport();
+
+  // Jetzt steht sie im Verlauf. Nach dem Neuladen fehlt sie wieder, bis der Sprung sie holt.
+  gekuerzt = true;
   await page.reload();
   await expect(zitat(page, 'Merle', 'Ganz am Anfang')).toBeVisible();
   await expect(nachricht(page, 'Ganz am Anfang')).toHaveCount(0);
@@ -321,12 +340,21 @@ test('alles geht mit der Tastatur, und der Fokus geht nie verloren', async ({ pa
   await tabBis(reaktion(page, '🎉 von Merle'));
   await keyboard.press('Enter');
   await expect(reaktion(page, '🎉 von Merle')).toHaveCount(0);
+  await expect(nachricht(page, 'Hallo')).toBeFocused();
+
+  await keyboard.press('Enter');
+  await tabBis(imMenue('Antworten'));
+  await keyboard.press('Enter');
+  await expect(textfeld(page)).toBeFocused();
+  await page.getByRole('button', { name: 'Antwort verwerfen' }).focus();
+  await keyboard.press('Enter');
+  await expect(page.getByText('Antwort an Merle')).toHaveCount(0);
+  await expect(textfeld(page)).toBeFocused();
 
   await nachricht(page, 'Hallo').focus();
   await keyboard.press('Enter');
   await tabBis(imMenue('Antworten'));
   await keyboard.press('Enter');
-  await expect(textfeld(page)).toBeFocused();
   await keyboard.type('Selber hallo');
   await tabBis(page.getByRole('button', { name: 'Senden' }));
   await keyboard.press('Enter');

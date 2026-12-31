@@ -32,6 +32,13 @@ export const kurzfassung = (n: Nachricht) =>
       ? 'Nicht lesbare Nachricht'
       : (n.text ?? (n.foto ? 'Foto' : n.sprache ? 'Sprachnachricht' : 'Termin'));
 
+/** Verschwindet der Knopf mit dem Fokus, geht es an seiner Nachricht weiter. */
+const fokussiereNachricht = (knopf: Element) =>
+  knopf
+    .closest('[data-nachricht]')
+    ?.querySelector<HTMLElement>('[aria-haspopup]')
+    ?.focus({ preventScroll: true });
+
 /** Schwebt über dem Verlauf, damit sich beim Öffnen nichts verschiebt. */
 export function Aktionen({ chat, n, className }: { chat: Chat; n: Nachricht; className: string }) {
   return chat.aktiv === n.id ? <Auswahl chat={chat} n={n} className={className} /> : null;
@@ -63,10 +70,10 @@ function Auswahl({ chat, n, className }: { chat: Chat; n: Nachricht; className: 
   /** Schließt und gibt den Fokus zurück, normalerweise an die Nachricht. */
   const schliesse = (danach?: HTMLElement | null) => {
     const el = menue.current;
-    if (el?.contains(document.activeElement))
-      (
-        danach ?? el.closest('[data-nachricht]')?.querySelector<HTMLElement>('[aria-haspopup]')
-      )?.focus({ preventScroll: true });
+    if (el?.contains(document.activeElement)) {
+      if (danach) danach.focus({ preventScroll: true });
+      else fokussiereNachricht(el);
+    }
     schliessen();
   };
 
@@ -221,7 +228,11 @@ export function Reaktionen({
           aria-pressed={wer.includes(chat.ich)}
           aria-label={`${e} von ${wer.map((id) => mitglied(id).name).join(', ')}`}
           title={wer.map((id) => mitglied(id).name).join(', ')}
-          onClick={() => chat.versuche(reagiere(chat.ich, n.id, e, !wer.includes(chat.ich)))}
+          onClick={(klick) => {
+            const meine = wer.includes(chat.ich);
+            if (meine && wer.length === 1) fokussiereNachricht(klick.currentTarget);
+            chat.versuche(reagiere(chat.ich, n.id, e, !meine));
+          }}
         >
           <span>{e}</span>
           <span>{wer.length}</span>
@@ -352,7 +363,10 @@ export function Eingabe({
             type="button"
             className="grid size-9 place-items-center"
             aria-label="Antwort verwerfen"
-            onClick={() => chat.setAntwortAuf(undefined)}
+            onClick={() => {
+              chat.setAntwortAuf(undefined);
+              textfeld.current?.focus();
+            }}
           >
             <X size={18} />
           </button>
