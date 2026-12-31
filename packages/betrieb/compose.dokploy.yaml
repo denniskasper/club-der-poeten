@@ -1,5 +1,6 @@
 # Der Betrieb mit Dokploy. `deploy.ts` setzt Fassung und Images ein und gibt die Datei an Dokploy
 # weiter, siehe docs/deploy.md. Die Werte zu `${…}` stehen dort unter „Environment“.
+# Die Datenbank ist in Dokploy ein eigener Dienst.
 # Ohne Dokploy gilt compose.yaml. Was sich dort ändert, gehört auch hierher, ein Test vergleicht beide.
 x-fassung: '<FASSUNG>'
 
@@ -18,7 +19,7 @@ x-immer: &immer
 x-sicherung: &sicherung
   image: '<IMAGE_SICHERUNG>'
   environment:
-    PGHOST: db
+    PGHOST: ${DB_HOST:?}
     PGUSER: cdp
     PGPASSWORD: ${DB_PASSWORT:?}
     PGDATABASE: cdp
@@ -28,9 +29,7 @@ x-sicherung: &sicherung
   volumes:
     - dateien:/dateien
     - sicherungen:/sicherungen
-  networks: [innen]
-  depends_on:
-    db: { condition: service_healthy }
+  networks: [datenbank]
 
 services:
   # HTTPS macht Traefik. Er erreicht die App über `dokploy-network` an Port 80.
@@ -51,7 +50,7 @@ services:
     <<: *immer
     image: '<IMAGE_SERVER>'
     environment:
-      DATABASE_URL: postgres://cdp:${DB_PASSWORT:?}@db:5432/cdp
+      DATABASE_URL: postgres://cdp:${DB_PASSWORT:?}@${DB_HOST:?}:5432/cdp
       HOST: 0.0.0.0
       # Caddy im selben Docker-Netz. Von außen ist der Server nicht erreichbar.
       PROXY: uniquelocal
@@ -63,9 +62,8 @@ services:
       - dateien:/dateien
     networks:
       aussen: { aliases: [club-der-poeten-server] }
-      innen:
+      datenbank:
     depends_on:
-      db: { condition: service_healthy }
       # Der Server migriert beim Start. Scheitert die Sicherung davor, startet er nicht.
       sicherung-vorher: { condition: service_completed_successfully }
     healthcheck:
@@ -78,31 +76,6 @@ services:
       timeout: 8s
       retries: 3
       start_period: 60s
-
-  db:
-    <<: *immer
-    image: postgres:18
-    # Meldungen zu einzelnen Abfragen können Inhalte und E-Mail-Adressen wiederholen. Fehler meldet
-    # der Server selbst, ohne Werte. Hier bleiben Start, Ende und Abstürze.
-    command:
-      - postgres
-      - -c
-      - log_min_messages=log
-      - -c
-      - log_min_error_statement=panic
-      - -c
-      - log_error_verbosity=terse
-    environment:
-      POSTGRES_USER: cdp
-      POSTGRES_PASSWORD: ${DB_PASSWORT:?}
-    volumes:
-      - datenbank:/var/lib/postgresql
-    networks: [innen]
-    healthcheck:
-      test: ['CMD-SHELL', 'pg_isready -h 127.0.0.1 -U cdp']
-      interval: 5s
-      timeout: 3s
-      retries: 12
 
   # Läuft bei jedem Deploy einmal. Compose hält den bisherigen Server an, bevor es Dienste startet, in
   # der Sicherung fehlt also nichts.
@@ -117,10 +90,11 @@ networks:
   dokploy-network:
     external: true
   aussen:
-  innen:
-    internal: true
+  # Von Hand angelegt. Darin sind nur die Datenbank und wer sie braucht.
+  datenbank:
+    external: true
+    name: club-der-poeten-datenbank
 
 volumes:
-  datenbank:
   dateien:
   sicherungen:
