@@ -10,6 +10,8 @@ const HOECHSTENS_MS = 30_000;
 let stand: Stand = 'wartet';
 let aktuell: WebSocket | undefined;
 let versuche = 0;
+/** Bis dahin muss sich der Server gemeldet haben, sonst gilt die Verbindung als abgebrochen. */
+let frist = 0;
 let naechster: ReturnType<typeof setTimeout>;
 let wache: ReturnType<typeof setTimeout>;
 const hoerer = new Set<() => void>();
@@ -37,6 +39,7 @@ function verbinde() {
   // Schläft das Handy oder wechselt das Netz, meldet der Browser den Abbruch oft erst nach Minuten.
   const erwarteEtwasIn = (ms: number) => {
     clearTimeout(wache);
+    frist = Date.now() + ms;
     wache = setTimeout(trenne, ms);
   };
 
@@ -62,11 +65,17 @@ function verbinde() {
 /** Einmal beim Start der App. Danach hält sich die Verbindung selbst. */
 export function starteVerbindung() {
   verbinde();
-  const sofort = () => {
-    if (!aktuell && !document.hidden) verbinde();
+  const neu = () => {
+    const alte = aktuell;
+    verbinde();
+    alte?.close();
   };
-  addEventListener('online', sofort);
-  document.addEventListener('visibilitychange', sofort);
+  // Nach einem Netzwechsel ist auch eine scheinbar offene Verbindung tot.
+  addEventListener('online', neu);
+  document.addEventListener('visibilitychange', () => {
+    // Im Schlaf bleiben Timer stehen, deshalb zählt hier die Uhr.
+    if (!document.hidden && (!aktuell || Date.now() > frist)) neu();
+  });
 }
 
 /** Erreichbar ist der Server erst, wenn auch seine Datenbank antwortet. */

@@ -17,6 +17,7 @@ export async function testserver(umgebung: Record<string, string> = {}) {
   const adresse = `http://127.0.0.1:${server.port}`;
   return {
     datenbank,
+    port: server.port,
     hole: (pfad: string) => fetch(adresse + pfad),
     sende: (methode: string, pfad: string, inhalt: unknown) =>
       fetch(adresse + pfad, {

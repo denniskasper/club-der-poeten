@@ -5,6 +5,8 @@ import { WebSocket, WebSocketServer } from 'ws';
 /** Sagt allen offenen Apps, dass sich etwas geändert hat. */
 export function neueAenderungen(http: Server) {
   const wss = new WebSocketServer({ server: http, path: '/api/ws', maxPayload: 1024 });
+  // `ws` reicht Fehler des HTTP-Servers weiter. Um die kümmert sich schon `starteServer`.
+  wss.on('error', () => {});
   wss.on('connection', (ws) => ws.on('error', () => ws.terminate()));
 
   const sende = (meldung: Meldung) => {

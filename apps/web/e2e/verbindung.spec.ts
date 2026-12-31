@@ -41,3 +41,35 @@ test('nach einem Abbruch verbindet sich die App neu und lädt Verpasstes nach', 
   await server.stelleUhr('2031-05-04T10:00:00Z');
   expect((await (await neu).json()).zeit).toMatch(/^2031-05-04/);
 });
+
+test('wechselt das Netz, verbindet sich die App sofort neu', async ({ page, context }) => {
+  await page.goto('/');
+  await expect(erreichbar(page)).toBeVisible();
+  // Der alte WebSocket kann danach tot sein, ohne dass der Browser es meldet.
+  const neu = page.waitForEvent('websocket', { timeout: 5000 });
+  await context.setOffline(true);
+  await context.setOffline(false);
+  await neu;
+  await expect(erreichbar(page)).toBeVisible();
+});
+
+test('eine Änderung lädt nur den genannten Bereich neu', async ({ page }) => {
+  let melde = (_bereich: string) => {};
+  await page.routeWebSocket('**/api/ws', (ws) => {
+    ws.connectToServer();
+    melde = (bereich) => ws.send(JSON.stringify({ art: 'aenderung', bereich }));
+  });
+  await page.goto('/');
+  await expect(erreichbar(page)).toBeVisible();
+  await page.waitForLoadState('networkidle');
+
+  let anfragen = 0;
+  page.on('request', (a) => {
+    if (a.url().endsWith('/api/zustand')) anfragen++;
+  });
+  melde('geld');
+  await page.waitForTimeout(500);
+  expect(anfragen).toBe(0);
+  melde('zustand');
+  await expect.poll(() => anfragen).toBe(1);
+});
