@@ -12,6 +12,7 @@ const richteEin = (url: string, name: string, email: string) =>
     env: { PATH: process.env.PATH, DATABASE_URL: url },
   });
 
+// Startet zwei echte Prozesse, das dauert auf einem ausgelasteten Rechner.
 it('legt beim Einrichten das erste Mitglied an, und nur das erste', async () => {
   const { datenbank, melde } = await testserver();
   await richteEin(datenbank.url, 'Merle', 'Merle@Example.org');
@@ -26,12 +27,12 @@ it('legt beim Einrichten das erste Mitglied an, und nur das erste', async () => 
     email: 'merle@example.org',
   });
   expect(await (await merle.hole('/api/mitglieder')).json()).toEqual([ich]);
-});
+}, 30_000);
 
 it('lehnt beim Einrichten eine ungültige E-Mail-Adresse ab', async () => {
   const { datenbank } = await testserver();
   await expect(richteEin(datenbank.url, 'Merle', 'merle')).rejects.toThrow(/--email/);
-});
+}, 30_000);
 
 it('meldet auch mit anders geschriebener Adresse an', async () => {
   const { mitglied, sende, bestaetige } = await testserver();
@@ -131,13 +132,15 @@ it('verschickt höchstens fünf Codes je Stunde an eine Adresse', async () => {
 });
 
 it('lässt einen Code auch dann nur einmal gelten, wenn er gleichzeitig ankommt', async () => {
-  const { mitglied, sende, codeAn } = await testserver();
+  const { mitglied, sende, hole, codeAn } = await testserver();
   await mitglied('Merle');
   const email = 'merle@example.org';
   const { versuch } = (await (await sende('POST', '/api/anmeldung', { email })).json()) as {
     versuch: string;
   };
   const code = await codeAn(email);
+  // Öffnet vorher genug Verbindungen zur Datenbank, sonst kommen die Codes dort nacheinander an.
+  await Promise.all(Array.from({ length: 10 }, () => hole('/api/zustand')));
   const antworten = await Promise.all(
     Array.from({ length: 4 }, () => sende('POST', '/api/sitzung', { versuch, code })),
   );
