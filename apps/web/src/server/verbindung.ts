@@ -1,0 +1,89 @@
+import { PULS_MS, type Meldung, type Zustand } from '@cdp/regeln/schnittstelle';
+import { useQuery } from '@tanstack/react-query';
+import { useSyncExternalStore } from 'react';
+import { abfragen, frage } from './anfrage';
+
+type Stand = 'wartet' | 'offen' | 'getrennt';
+
+const HOECHSTENS_MS = 30_000;
+
+let stand: Stand = 'wartet';
+let aktuell: WebSocket | undefined;
+let versuche = 0;
+let naechster: ReturnType<typeof setTimeout>;
+let wache: ReturnType<typeof setTimeout>;
+const hoerer = new Set<() => void>();
+
+function setze(neu: Stand) {
+  stand = neu;
+  hoerer.forEach((h) => h());
+}
+
+function verbinde() {
+  clearTimeout(naechster);
+  const ws = new WebSocket(`${location.origin.replace(/^http/, 'ws')}/api/ws`);
+  aktuell = ws;
+
+  const trenne = () => {
+    if (ws !== aktuell) return;
+    aktuell = undefined;
+    clearTimeout(wache);
+    ws.close();
+    setze('getrennt');
+    // Mit etwas Zufall, damit nach einem Neustart nicht alle im selben Moment anklopfen.
+    const pause = Math.min(HOECHSTENS_MS, 1000 * 2 ** versuche++) * (0.5 + Math.random() / 2);
+    naechster = setTimeout(verbinde, pause);
+  };
+  // Schläft das Handy oder wechselt das Netz, meldet der Browser den Abbruch oft erst nach Minuten.
+  const erwarteEtwasIn = (ms: number) => {
+    clearTimeout(wache);
+    wache = setTimeout(trenne, ms);
+  };
+
+  erwarteEtwasIn(10_000);
+  ws.onclose = trenne;
+  ws.onopen = () => {
+    if (ws !== aktuell) return;
+    versuche = 0;
+    erwarteEtwasIn(2.5 * PULS_MS);
+    setze('offen');
+    // Was sich ohne Verbindung geändert hat, hat niemand gemeldet.
+    void abfragen.invalidateQueries();
+  };
+  ws.onmessage = ({ data }) => {
+    if (ws !== aktuell) return;
+    erwarteEtwasIn(2.5 * PULS_MS);
+    const meldung = JSON.parse(data) as Meldung;
+    if (meldung.art === 'aenderung')
+      void abfragen.invalidateQueries(meldung.bereich && { queryKey: [meldung.bereich] });
+  };
+}
+
+/** Einmal beim Start der App. Danach hält sich die Verbindung selbst. */
+export function starteVerbindung() {
+  verbinde();
+  const sofort = () => {
+    if (!aktuell && !document.hidden) verbinde();
+  };
+  addEventListener('online', sofort);
+  document.addEventListener('visibilitychange', sofort);
+}
+
+/** Erreichbar ist der Server erst, wenn auch seine Datenbank antwortet. */
+export function useVerbindung(): Stand {
+  const socket = useSyncExternalStore(
+    (h) => {
+      hoerer.add(h);
+      return () => hoerer.delete(h);
+    },
+    () => stand,
+  );
+  const zustand = useQuery({
+    queryKey: ['zustand'],
+    queryFn: () => frage<Zustand>('/zustand'),
+    retry: false,
+    refetchInterval: ({ state }) => (state.status === 'error' ? 5000 : 30_000),
+  });
+  if (socket === 'getrennt' || zustand.isError) return 'getrennt';
+  return socket === 'offen' && zustand.isSuccess ? 'offen' : 'wartet';
+}

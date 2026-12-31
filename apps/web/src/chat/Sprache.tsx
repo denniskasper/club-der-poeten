@@ -1,6 +1,6 @@
 import { ArrowUp, Pause, Play, Trash2 } from 'lucide-react';
 import { useRef, useState } from 'react';
-import type { Sprache } from '@/domain/types';
+import type { Sprache } from '@cdp/regeln/typen';
 import { HOECHSTENS, zuBalken } from './useAufnahme';
 
 const zeitText = (sekunden: number) =>

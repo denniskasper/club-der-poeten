@@ -1,0 +1,19 @@
+# PostgreSQL für Entwicklung und Tests. Jede Arbeitskopie startet es unter eigenem Projektnamen,
+# Docker wählt einen freien Port. Nur von diesem Rechner erreichbar, deshalb ohne Passwort.
+services:
+  db:
+    image: postgres:18
+    environment:
+      POSTGRES_USER: cdp
+      POSTGRES_HOST_AUTH_METHOD: trust
+    ports:
+      - '127.0.0.1::5432'
+    volumes:
+      - daten:/var/lib/postgresql
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -h 127.0.0.1 -U cdp']
+      interval: 1s
+      timeout: 3s
+      retries: 60
+volumes:
+  daten:

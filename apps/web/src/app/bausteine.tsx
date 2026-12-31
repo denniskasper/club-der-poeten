@@ -1,12 +1,12 @@
 import { Link, useRouter } from '@tanstack/react-router';
 import { ArrowLeft, MapPin } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { aufzaehlung, zeitraumText } from '@/domain/datum';
-import { MITGLIEDER } from '@/domain/seed';
-import { suchlink } from '@/domain/ort';
+import { aufzaehlung, zeitraumText } from '@cdp/regeln/datum';
+import { MITGLIEDER } from '@/domain/mitglieder';
+import { suchlink } from '@cdp/regeln/ort';
 import { antworte, legeFest, stimmeAb } from '@/domain/store';
-import { antwortVon, besterZeitraum, rueckmeldungen, zaehle } from '@/domain/termine';
-import type { Mitglied, Stimme, Termin } from '@/domain/types';
+import { antwortVon, besterZeitraum, rueckmeldungen, zaehle } from '@cdp/regeln/termine';
+import type { Mitglied, Stimme, Termin } from '@cdp/regeln/typen';
 import { useIch } from './ich';
 
 export const feldStil = 'h-12 w-full min-w-0 rounded-xl bg-tint/6 px-4 placeholder:text-soft';

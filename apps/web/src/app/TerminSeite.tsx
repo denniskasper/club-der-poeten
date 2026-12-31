@@ -1,12 +1,13 @@
 import { ArrowUp } from 'lucide-react';
 import { useState } from 'react';
-import { nochTageText, uhrzeit, verlaufTagText, wannText, zeitraumText } from '@/domain/datum';
-import { MITGLIEDER, mitglied } from '@/domain/seed';
+import { nochTageText, uhrzeit, verlaufTagText, wannText, zeitraumText } from '@cdp/regeln/datum';
+import { MITGLIEDER, mitglied } from '@/domain/mitglieder';
 import { kommentiere, sageAb, schlageVor, useZustand } from '@/domain/store';
-import { festgelegterZeitraum, rueckmeldungen } from '@/domain/termine';
-import type { Mitglied, Termin } from '@/domain/types';
+import { festgelegterZeitraum, rueckmeldungen } from '@cdp/regeln/termine';
+import type { Mitglied, Termin } from '@cdp/regeln/typen';
 import { Abstimmung, Antwortknoepfe, Bild, farbeVon, Kopf, Ort } from './bausteine';
-import { Datumswahl, pruefeDaten, type Eingabe } from './Datumswahl';
+import { pruefeDaten, type Eingabe } from '@cdp/regeln/kalender';
+import { Datumswahl } from './Datumswahl';
 import { TerminGeld } from './Geld';
 import { useIch } from './ich';
 

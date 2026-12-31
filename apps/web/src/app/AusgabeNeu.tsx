@@ -1,11 +1,11 @@
 import { useRouter } from '@tanstack/react-router';
 import { Check } from 'lucide-react';
 import { useState } from 'react';
-import { anteile, euroText, liesBetrag } from '@/domain/geld';
-import { MITGLIEDER } from '@/domain/seed';
+import { anteile, euroText, liesBetrag } from '@cdp/regeln/geld';
+import { MITGLIEDER } from '@/domain/mitglieder';
 import { trageEin, useZustand } from '@/domain/store';
-import { rueckmeldungen } from '@/domain/termine';
-import type { Foto, Termin } from '@/domain/types';
+import { rueckmeldungen } from '@cdp/regeln/termine';
+import type { Foto, Termin } from '@cdp/regeln/typen';
 import { Bild, feldStil, Kopf } from './bausteine';
 import { BelegWahl } from './Beleg';
 import { useIch } from './ich';

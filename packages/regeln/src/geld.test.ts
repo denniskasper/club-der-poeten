@@ -1,7 +1,7 @@
-import type { Zahlung } from './types';
+import type { Zahlung } from './typen.ts';
 import { describe, expect, it } from 'vitest';
-import { anteile, liesBetrag, schulden, zuKlaeren } from './geld';
-import type { Ausgabe } from './types';
+import { anteile, liesBetrag, schulden, zuKlaeren } from './geld.ts';
+import type { Ausgabe } from './typen.ts';
 
 const ausgabe = (bezahltVon: string, betrag: number, fuer: string[]): Ausgabe => ({
   id: `${bezahltVon}${betrag}`,

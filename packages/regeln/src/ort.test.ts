@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { istKartenlink, nameAusLink, suchlink } from './ort';
+import { istKartenlink, nameAusLink, suchlink } from './ort.ts';
 
 describe('Kartenlink', () => {
   it('sucht ohne eigenen Link nach dem Namen', () => {

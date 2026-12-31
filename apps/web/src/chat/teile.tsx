@@ -7,9 +7,9 @@ import {
   type ChangeEvent,
   type ReactNode,
 } from 'react';
-import { mitglied } from '@/domain/seed';
+import { mitglied } from '@/domain/mitglieder';
 import { loescheFuerAlle, loescheFuerMich, reagiere, sende } from '@/domain/store';
-import type { Foto, Nachricht } from '@/domain/types';
+import type { Foto, Nachricht } from '@cdp/regeln/typen';
 import { FOTO_FEHLER, liesFoto } from '@/foto';
 import { Aufnahmeleiste } from './Sprache';
 import { useAufnahme } from './useAufnahme';

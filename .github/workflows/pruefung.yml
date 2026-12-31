@@ -1,0 +1,62 @@
+name: Prüfung
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pruefung:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 30
+    env:
+      DATABASE_URL: postgres://postgres@127.0.0.1:5432/postgres
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 11.5.2
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Typprüfung
+        run: pnpm typecheck
+      - name: Formatprüfung
+        run: pnpm format:check
+      - name: Vitest und Servertests
+        run: pnpm test
+      - name: Entwicklung mit Datenbank aus Docker
+        run: pnpm --filter @cdp/werkzeug test
+        env:
+          DATABASE_URL: ''
+      - name: Chromium installieren
+        run: pnpm --filter @cdp/web exec playwright install --with-deps chromium
+      - name: Playwright
+        run: pnpm test:e2e
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: playwright
+          path: apps/web/playwright-report
+          if-no-files-found: ignore

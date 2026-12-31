@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { tagIso, verlaufTagText } from '@/domain/datum';
+import { tagIso, verlaufTagText } from '@cdp/regeln/datum';
 import { allesGelesen, leseZustand, ungelesene, useZustand } from '@/domain/store';
-import type { MitgliedId, Nachricht } from '@/domain/types';
+import type { MitgliedId, Nachricht } from '@cdp/regeln/typen';
 
 export type Eintrag =
   | { typ: 'tag'; id: string; text: string }

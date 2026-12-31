@@ -1,8 +1,9 @@
 import { Link } from '@tanstack/react-router';
 import { ChevronRight, Smartphone } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { mitglied } from '@/domain/seed';
+import { mitglied } from '@/domain/mitglieder';
 import { Bild, Kopf } from './bausteine';
+import { SICHTBAR } from './bereiche';
 import { useIch } from './ich';
 
 export function Profil() {
@@ -15,11 +16,16 @@ export function Profil() {
           <Bild m={m} className="size-16 text-2xl" />
           <h1 className="text-3xl font-bold tracking-tight">{m.name}</h1>
         </div>
-        <Link to="/geraet" className="mt-10 flex min-h-14 items-center gap-3 border-y border-line">
-          <Smartphone size={22} className="text-accent" />
-          <span className="flex-1 font-semibold">Gerät hinzufügen</span>
-          <ChevronRight size={20} className="text-soft" />
-        </Link>
+        {SICHTBAR.geraet && (
+          <Link
+            to="/geraet"
+            className="mt-10 flex min-h-14 items-center gap-3 border-y border-line"
+          >
+            <Smartphone size={22} className="text-accent" />
+            <span className="flex-1 font-semibold">Gerät hinzufügen</span>
+            <ChevronRight size={20} className="text-soft" />
+          </Link>
+        )}
       </div>
     </>
   );

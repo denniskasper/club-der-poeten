@@ -1,9 +1,14 @@
 import { Link } from '@tanstack/react-router';
-import { nochTageText, tagIso, teile, wannText, zeitraumText } from '@/domain/datum';
-import { mitglied } from '@/domain/seed';
+import { nochTageText, tagIso, teile, wannText, zeitraumText } from '@cdp/regeln/datum';
+import { mitglied } from '@/domain/mitglieder';
 import { useZustand } from '@/domain/store';
-import type { Termin } from '@/domain/types';
-import { antwortVon, festgelegterZeitraum, hatOffeneAntwort, uebersicht } from '@/domain/termine';
+import type { Termin } from '@cdp/regeln/typen';
+import {
+  antwortVon,
+  festgelegterZeitraum,
+  hatOffeneAntwort,
+  uebersicht,
+} from '@cdp/regeln/termine';
 import { Abstimmung, Antwortknoepfe, Bild, Ort, Rueckmeldung } from './bausteine';
 import { useIch } from './ich';
 

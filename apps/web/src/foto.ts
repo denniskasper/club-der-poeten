@@ -1,4 +1,4 @@
-import type { Foto } from '@/domain/types';
+import type { Foto } from '@cdp/regeln/typen';
 
 export const FOTO_FEHLER = 'Dieses Bild lässt sich nicht öffnen. Wähle ein JPG oder PNG.';
 

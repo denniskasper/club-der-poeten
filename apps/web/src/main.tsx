@@ -3,11 +3,15 @@ import {
   createRoute,
   createRouter,
   Navigate,
+  redirect,
   RouterProvider,
 } from '@tanstack/react-router';
+import { QueryClientProvider } from '@tanstack/react-query';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
+import { Anfang } from './app/Anfang';
 import { AusgabeNeu } from './app/AusgabeNeu';
+import { SICHTBAR } from './app/bereiche';
 import { Chat } from './app/Chat';
 import { Geld } from './app/Geld';
 import { Neu } from './app/Neu';
@@ -15,7 +19,14 @@ import { Geraet, Profil } from './app/Profil';
 import { Rahmen } from './app/Rahmen';
 import { Start } from './app/Start';
 import { TerminSeite } from './app/TerminSeite';
+import { abfragen } from './server/anfrage';
+import { starteVerbindung } from './server/verbindung';
 import './styles.css';
+
+/** Führt zum Start, solange der Bereich noch nicht mit dem Server verbunden ist. */
+const nurWenn = (bereich: keyof typeof SICHTBAR) => () => {
+  if (!SICHTBAR[bereich]) throw redirect({ to: '/', replace: true });
+};
 
 const wurzel = createRootRoute({
   component: Rahmen,
@@ -24,6 +35,7 @@ const wurzel = createRootRoute({
 const termin = createRoute({
   getParentRoute: () => wurzel,
   path: '/termin/$id',
+  beforeLoad: nurWenn('termine'),
   component: function Termin() {
     return <TerminSeite id={termin.useParams().id} />;
   },
@@ -31,6 +43,7 @@ const termin = createRoute({
 const ausgabe = createRoute({
   getParentRoute: () => wurzel,
   path: '/ausgabe',
+  beforeLoad: nurWenn('geld'),
   validateSearch: (suche: Record<string, unknown>): { termin?: string } =>
     typeof suche.termin === 'string' ? { termin: suche.termin } : {},
   component: function Ausgabe() {
@@ -39,14 +52,43 @@ const ausgabe = createRoute({
 });
 const router = createRouter({
   routeTree: wurzel.addChildren([
-    createRoute({ getParentRoute: () => wurzel, path: '/', component: Start }),
-    createRoute({ getParentRoute: () => wurzel, path: '/chat', component: Chat }),
+    createRoute({
+      getParentRoute: () => wurzel,
+      path: '/',
+      component: SICHTBAR.termine ? Start : Anfang,
+    }),
+    createRoute({
+      getParentRoute: () => wurzel,
+      path: '/chat',
+      beforeLoad: nurWenn('chat'),
+      component: Chat,
+    }),
     termin,
     ausgabe,
-    createRoute({ getParentRoute: () => wurzel, path: '/geld', component: Geld }),
-    createRoute({ getParentRoute: () => wurzel, path: '/neu', component: Neu }),
-    createRoute({ getParentRoute: () => wurzel, path: '/profil', component: Profil }),
-    createRoute({ getParentRoute: () => wurzel, path: '/geraet', component: Geraet }),
+    createRoute({
+      getParentRoute: () => wurzel,
+      path: '/geld',
+      beforeLoad: nurWenn('geld'),
+      component: Geld,
+    }),
+    createRoute({
+      getParentRoute: () => wurzel,
+      path: '/neu',
+      beforeLoad: nurWenn('termine'),
+      component: Neu,
+    }),
+    createRoute({
+      getParentRoute: () => wurzel,
+      path: '/profil',
+      beforeLoad: nurWenn('profil'),
+      component: Profil,
+    }),
+    createRoute({
+      getParentRoute: () => wurzel,
+      path: '/geraet',
+      beforeLoad: nurWenn('geraet'),
+      component: Geraet,
+    }),
   ]),
 });
 
@@ -56,8 +98,11 @@ declare module '@tanstack/react-router' {
   }
 }
 
+starteVerbindung();
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <RouterProvider router={router} />
+    <QueryClientProvider client={abfragen}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>
   </StrictMode>,
 );

@@ -22,7 +22,7 @@ const LABEL = 'ready-for-agent';
 const HOECHSTENS_GLEICHZEITIG = 8;
 const MODELL = 'opus';
 const PRUEFUNGEN =
-  'pnpm typecheck && pnpm exec prettier --check apps .sandcastle/main.ts && pnpm test && pnpm run --if-present test:e2e';
+  'pnpm typecheck && pnpm format:check && pnpm test && pnpm run --if-present test:e2e';
 const BASIS = 'origin/main';
 const PAUSE_MS = 60_000;
 

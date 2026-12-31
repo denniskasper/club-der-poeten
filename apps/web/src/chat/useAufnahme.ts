@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { Sprache } from '@/domain/types';
+import type { Sprache } from '@cdp/regeln/typen';
 
 /** Länger passt nicht sinnvoll in den Browserspeicher. */
 export const HOECHSTENS = 120;

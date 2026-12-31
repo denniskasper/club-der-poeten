@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { zeitraumText } from './datum';
-import { antwortVon, besterZeitraum, hatOffeneAntwort } from './termine';
-import type { Stimme, Termin, Zeitraum } from './types';
+import { zeitraumText } from './datum.ts';
+import { antwortVon, besterZeitraum, hatOffeneAntwort } from './termine.ts';
+import type { Stimme, Termin, Zeitraum } from './typen.ts';
 
 const leute = ['a', 'b', 'c', 'd', 'e', 'f'].map((id) => ({ id, name: id, kuerzel: id }));
 

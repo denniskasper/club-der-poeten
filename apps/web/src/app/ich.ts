@@ -1,5 +1,5 @@
 import { createContext, useContext } from 'react';
 
-/** Wer die App gerade bedient. Im Designtest wählt das die Testleiste. */
-export const IchKontext = createContext('jonte');
+/** Wer die App gerade bedient. Leer, bis es eine Anmeldung gibt. */
+export const IchKontext = createContext('');
 export const useIch = () => useContext(IchKontext);

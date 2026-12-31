@@ -11,6 +11,10 @@ Guidelines for AI agents working in this repository.
   - Environment details (hostnames, URLs, infrastructure configuration)
 - Use placeholders (for example, `<CLIENT>`, `<ADMIN_USER>`) when an example needs one of the values above.
 
+## Development
+
+Read `README.md` for commands, structure, change notifications, the server clock and database migrations.
+
 ## Commits
 
 - Use [Conventional Commits](https://www.conventionalcommits.org/) with a short subject line.
