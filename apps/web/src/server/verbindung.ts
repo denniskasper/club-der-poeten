@@ -32,6 +32,8 @@ function verbinde() {
     clearTimeout(wache);
     ws.close();
     setze('getrennt');
+    // Vielleicht wurde dieses Gerät abgemeldet.
+    void abfragen.invalidateQueries({ queryKey: ['ich'] });
     // Mit etwas Zufall, damit nach einem Neustart nicht alle im selben Moment anklopfen.
     const pause = Math.min(HOECHSTENS_MS, 1000 * 2 ** versuche++) * (0.5 + Math.random() / 2);
     naechster = setTimeout(verbinde, pause);
@@ -62,7 +64,10 @@ function verbinde() {
   };
 }
 
-/** Einmal beim Start der App. Danach hält sich die Verbindung selbst. */
+/**
+ * Nur für angemeldete Geräte. Die Verbindung hält sich selbst, bis die zurückgegebene Funktion sie
+ * beendet.
+ */
 export function starteVerbindung() {
   verbinde();
   const neu = () => {
@@ -72,10 +77,22 @@ export function starteVerbindung() {
   };
   // Nach einem Netzwechsel ist auch eine scheinbar offene Verbindung tot.
   addEventListener('online', neu);
-  document.addEventListener('visibilitychange', () => {
+  const beiRueckkehr = () => {
     // Im Schlaf bleiben Timer stehen, deshalb zählt hier die Uhr.
     if (!document.hidden && (!aktuell || Date.now() > frist)) neu();
-  });
+  };
+  document.addEventListener('visibilitychange', beiRueckkehr);
+  return () => {
+    removeEventListener('online', neu);
+    document.removeEventListener('visibilitychange', beiRueckkehr);
+    clearTimeout(naechster);
+    clearTimeout(wache);
+    const alte = aktuell;
+    aktuell = undefined;
+    alte?.close();
+    versuche = 0;
+    setze('wartet');
+  };
 }
 
 /** Erreichbar ist der Server erst, wenn auch seine Datenbank antwortet. */

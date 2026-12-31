@@ -4,12 +4,18 @@ import type { AddressInfo } from 'node:net';
 import express, { type ErrorRequestHandler } from 'express';
 import { ZodError } from 'zod';
 import { neueAenderungen } from './aenderungen.ts';
+import { anmeldung } from './bereiche/anmeldung.ts';
+import { einladungen } from './bereiche/einladungen.ts';
+import { mitglieder } from './bereiche/mitglieder.ts';
+import { testpost } from './bereiche/testpost.ts';
 import { testuhr } from './bereiche/testuhr.ts';
 import { zustand } from './bereiche/zustand.ts';
 import { oeffneDatenbank } from './db/datenbank.ts';
 import type { Dienste } from './dienste.ts';
 import type { Einstellungen } from './einstellungen.ts';
+import { neuePost } from './post.ts';
 import { neueUhr } from './uhr.ts';
+import { nurMitglieder, sitzungVon } from './zugang/sitzung.ts';
 
 /** Übersetzt, was ein Bereich wirft. Eingaben prüft er einfach mit `Schema.parse`. */
 const beiFehler: ErrorRequestHandler = (fehler, _req, res, next) => {
@@ -30,13 +36,19 @@ export async function starteServer(einstellungen: Einstellungen) {
   const { db, schliesse } = await oeffneDatenbank(einstellungen.DATABASE_URL);
   const app = express().disable('x-powered-by');
   const http = createServer(app);
-  const aenderungen = neueAenderungen(http);
-  const dienste: Dienste = { db, uhr: neueUhr(), aenderungen };
+  const aenderungen = neueAenderungen(http, (anfrage) => sitzungVon(db, anfrage));
+  const dienste: Dienste = { db, uhr: neueUhr(), aenderungen, post: neuePost(einstellungen) };
 
   const api = express.Router();
   api.use(express.json());
   api.use(zustand(dienste));
   if (einstellungen.TESTUHR === 'an') api.use(testuhr(dienste));
+  if (einstellungen.TESTPOST === 'an') api.use(testpost(dienste));
+  api.use(anmeldung(dienste, einstellungen.NODE_ENV === 'production'));
+  // Alles ab hier sehen nur angemeldete Mitglieder. Neue Bereiche gehören darunter.
+  api.use(nurMitglieder(dienste));
+  api.use(mitglieder(dienste));
+  api.use(einladungen(dienste));
   api.use((_req, res) => void res.status(404).json({ fehler: 'Nicht gefunden' }));
   app.use('/api', api);
   app.use(beiFehler);

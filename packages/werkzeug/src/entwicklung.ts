@@ -1,5 +1,5 @@
 import { createServer } from 'vite';
-import { kennung, sorgeFuerDatenbank } from './datenbank.ts';
+import { entwicklungsdatenbank, kennung } from './datenbank.ts';
 import { APP, freierPort, starteServerprozess, weiterleitung } from './server.ts';
 
 /**
@@ -7,7 +7,7 @@ import { APP, freierPort, starteServerprozess, weiterleitung } from './server.ts
  * Arbeitskopie ihre Daten und möglichst auch ihre Adresse behält.
  */
 export async function starteEntwicklung({ zugang, ordner }: { zugang: string; ordner: string }) {
-  const datenbank = await sorgeFuerDatenbank(zugang, `cdp_dev_${kennung(ordner)}`);
+  const datenbank = await entwicklungsdatenbank(zugang, ordner);
   const port = await freierPort();
   const app = await createServer({
     root: APP,

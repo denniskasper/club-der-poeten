@@ -14,8 +14,8 @@ export const SICHTBAR: Record<Bereich, boolean> = {
   // Geld und „Ausgabe eintragen“
   geld: false,
 
-  // Profil
-  profil: false,
+  // Profil und „Leute einladen“
+  profil: true,
 
   // „Gerät hinzufügen“
   geraet: false,

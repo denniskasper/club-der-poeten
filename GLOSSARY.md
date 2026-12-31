@@ -90,6 +90,14 @@ _Vermeiden_: Nutzer, User, Teilnehmer
 Das **Mitglied**, das einen **Termin** angelegt hat.
 _Vermeiden_: Admin, Ersteller
 
+**Einladungslink**:
+Ein Link, mit dem genau eine Person innerhalb von sieben Tagen **Mitglied** werden kann. Jedes **Mitglied** kann ihn erstellen und zurückziehen, solange er nicht benutzt ist.
+_Vermeiden_: Registrierungslink
+
+**Code**:
+Acht Ziffern, die per E-Mail kommen und einmal, zehn Minuten lang, zum Beitreten oder Anmelden gelten.
+_Vermeiden_: Passwort, PIN
+
 **Chat**:
 Das eine gemeinsame Gespräch aller **Mitglieder**.
 _Vermeiden_: Gruppe, Kanal

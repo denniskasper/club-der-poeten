@@ -1,6 +1,12 @@
 import { neueTestdatenbank } from '@cdp/werkzeug/datenbank';
-import { APP, freierPort, starteServerprozess, weiterleitung } from '@cdp/werkzeug/server';
-import { test as basis, expect } from '@playwright/test';
+import {
+  APP,
+  freierPort,
+  richteEin,
+  starteServerprozess,
+  weiterleitung,
+} from '@cdp/werkzeug/server';
+import { test as basis, expect, type BrowserContextOptions } from '@playwright/test';
 import { preview } from 'vite';
 
 interface Server {
@@ -9,9 +15,19 @@ interface Server {
   starte: () => Promise<void>;
   /** ISO 8601 mit Zeitzone. `null` stellt die echte Zeit wieder ein. */
   stelleUhr: (zeit: string | null) => Promise<void>;
+  /** Der Code, der zuletzt an diese Adresse gegangen wäre. */
+  codeAn: (email: string) => Promise<string>;
 }
 
-/** Jeder Test bekommt seinen eigenen Server mit leerer Datenbank. `page` öffnet die App davor. */
+const MERLE = 'merle@example.org';
+
+/** Für `test.use`: Der Browser ist nicht angemeldet. */
+export const GAST = { storageState: { cookies: [], origins: [] } };
+
+/**
+ * Jeder Test bekommt seinen eigenen Server. Dort gibt es nur Merle, und `page` ist als Merle
+ * angemeldet. Mit `test.use(GAST)` oder `browser.newContext(GAST)` ist es niemand.
+ */
 export const test = basis.extend<{ server: Server; stapel: { server: Server; adresse: string } }>({
   stapel: async ({}, benutze) => {
     const datenbank = await neueTestdatenbank(process.env.DATABASE_URL!);
@@ -29,6 +45,7 @@ export const test = basis.extend<{ server: Server; stapel: { server: Server; adr
           HOST: '127.0.0.1',
           PORT: String(port),
           TESTUHR: 'an',
+          TESTPOST: 'an',
           // Der Build der App setzt hier sonst `production`.
           NODE_ENV: 'test',
         });
@@ -57,6 +74,11 @@ export const test = basis.extend<{ server: Server; stapel: { server: Server; adr
         });
         expect(antwort.status).toBe(204);
       },
+      async codeAn(email) {
+        const antwort = await fetch(`${direkt}/test/post?an=${encodeURIComponent(email)}`);
+        const briefe = (await antwort.json()) as { text: string }[];
+        return briefe.at(-1)!.text.match(/\d{4} \d{4}/)![0];
+      },
     };
     const app = await preview({
       root: APP,
@@ -65,12 +87,31 @@ export const test = basis.extend<{ server: Server; stapel: { server: Server; adr
     });
     try {
       await server.starte();
+      expect(await richteEin(datenbank.url, '--name', 'Merle', '--email', MERLE)).toBe(0);
       await benutze({ server, adresse: app.resolvedUrls!.local[0]! });
     } finally {
       await server.stoppe();
       await app.close();
       await datenbank.loesche();
     }
+  },
+  storageState: async ({ stapel: { server, adresse } }, benutze) => {
+    const sende = (pfad: string, inhalt: unknown) =>
+      fetch(`${adresse}api${pfad}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(inhalt),
+      });
+    const { versuch } = (await (await sende('/anmeldung', { email: MERLE })).json()) as {
+      versuch: string;
+    };
+    const antwort = await sende('/sitzung', { versuch, code: await server.codeAn(MERLE) });
+    const [name, value] = antwort.headers.get('set-cookie')!.split(';')[0]!.split('=');
+    const cookie = { name: name!, value: value!, domain: '127.0.0.1', path: '/', expires: -1 };
+    await benutze({
+      cookies: [{ ...cookie, httpOnly: true, secure: false, sameSite: 'Lax' }],
+      origins: [],
+    } satisfies BrowserContextOptions['storageState']);
   },
   server: ({ stapel }, benutze) => benutze(stapel.server),
   baseURL: ({ stapel }, benutze) => benutze(stapel.adresse),

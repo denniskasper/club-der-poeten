@@ -4,37 +4,103 @@ import type {} from '@cdp/werkzeug/vitest';
 import { inject, onTestFinished } from 'vitest';
 import WebSocket from 'ws';
 import { liesEinstellungen } from '../src/einstellungen.ts';
+import { richteEin } from '../src/zugang/einrichten.ts';
 import { starteServer } from '../src/server.ts';
+
+/** Spricht den Server an, wahlweise mit der Sitzung eines Mitglieds. */
+function neuerClient(adresse: string, cookie = '') {
+  return {
+    cookie,
+    hole: (pfad: string) => fetch(adresse + pfad, { headers: { cookie } }),
+    sende: (methode: string, pfad: string, inhalt?: unknown) =>
+      fetch(adresse + pfad, {
+        method: methode,
+        headers: { cookie, 'content-type': 'application/json' },
+        body: typeof inhalt === 'string' ? inhalt : JSON.stringify(inhalt),
+      }),
+    /** Öffnet eine WebSocket-Verbindung. Jeder Aufruf der Antwort wartet auf die nächste Nachricht. */
+    async hoereZu() {
+      const ws = new WebSocket(`${adresse.replace('http', 'ws')}/api/ws`, { headers: { cookie } });
+      onTestFinished(() => ws.terminate());
+      const nachrichten = on(ws, 'message', { close: ['close'] });
+      await once(ws, 'open');
+      return async (): Promise<unknown> => {
+        const { value, done } = await nachrichten.next();
+        return done ? 'getrennt' : JSON.parse(String(value?.[0]));
+      };
+    },
+  };
+}
+
+export type Client = ReturnType<typeof neuerClient>;
+
+/** Das Cookie aus einer Antwort, so wie der Browser es zurückschickt. */
+export const cookieAus = (antwort: Response) =>
+  antwort.headers.get('set-cookie')?.split(';')[0] ?? '';
 
 /** Ein echter Server mit eigener, leerer Datenbank. Nach dem Test ist beides wieder weg. */
 export async function testserver(umgebung: Record<string, string> = {}) {
   const datenbank = await neueTestdatenbank(inject('postgres'));
   onTestFinished(datenbank.loesche);
   const server = await starteServer(
-    liesEinstellungen({ DATABASE_URL: datenbank.url, PORT: '0', TESTUHR: 'an', ...umgebung }),
+    liesEinstellungen({
+      DATABASE_URL: datenbank.url,
+      PORT: '0',
+      TESTUHR: 'an',
+      TESTPOST: 'an',
+      ...umgebung,
+    }),
   );
   onTestFinished(server.stoppe);
   const adresse = `http://127.0.0.1:${server.port}`;
+  const gast = neuerClient(adresse);
+
+  /** Alle E-Mails, die an diese Adresse gegangen wären. */
+  const post = async (an: string) =>
+    (await (await gast.hole(`/api/test/post?an=${encodeURIComponent(an)}`)).json()) as {
+      betreff: string;
+      text: string;
+    }[];
+  const codeAn = async (an: string) =>
+    (await post(an))
+      .at(-1)!
+      .text.match(/\d{4} \d{4}/)![0]
+      .replace(' ', '');
+
+  /** Löst den Code ein, der nach der Anfrage an die Adresse ging. */
+  async function bestaetige(anfrage: Response, email: string) {
+    const { versuch } = (await anfrage.json()) as { versuch: string };
+    return gast.sende('POST', '/api/sitzung', { versuch, code: await codeAn(email) });
+  }
+  const melde = async (email: string) =>
+    neuerClient(
+      adresse,
+      cookieAus(await bestaetige(await gast.sende('POST', '/api/anmeldung', { email }), email)),
+    );
+
+  let erstes: Client | undefined;
   return {
+    ...gast,
     datenbank,
     port: server.port,
-    hole: (pfad: string) => fetch(adresse + pfad),
-    sende: (methode: string, pfad: string, inhalt: unknown) =>
-      fetch(adresse + pfad, {
-        method: methode,
-        headers: { 'content-type': 'application/json' },
-        body: typeof inhalt === 'string' ? inhalt : JSON.stringify(inhalt),
-      }),
-    /** Öffnet eine WebSocket-Verbindung. Jeder Aufruf der Antwort wartet auf die nächste Nachricht. */
-    async hoereZu() {
-      const ws = new WebSocket(`${adresse.replace('http', 'ws')}/api/ws`);
-      onTestFinished(() => ws.terminate());
-      const nachrichten = on(ws, 'message');
-      await once(ws, 'open');
-      return async (): Promise<unknown> => {
-        const { value } = await nachrichten.next();
-        return JSON.parse(String(value?.[0]));
+    adresse,
+    post,
+    codeAn,
+    bestaetige,
+    /** Meldet ein Mitglied auf einem weiteren Gerät an. */
+    melde,
+    /** Ein neues, angemeldetes Mitglied. Das erste wird eingerichtet, alle weiteren eingeladen. */
+    async mitglied(name: string): Promise<Client> {
+      const email = `${name.toLowerCase()}@example.org`;
+      if (!erstes) {
+        await richteEin(datenbank.url, { name, email });
+        return (erstes = await melde(email));
+      }
+      const { token } = (await (await erstes.sende('POST', '/api/einladungen')).json()) as {
+        token: string;
       };
+      const anfrage = await gast.sende('POST', '/api/beitritt', { token, name, email });
+      return neuerClient(adresse, cookieAus(await bestaetige(anfrage, email)));
     },
   };
 }

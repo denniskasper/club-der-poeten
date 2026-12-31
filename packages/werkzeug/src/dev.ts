@@ -1,11 +1,8 @@
 // `pnpm dev`: startet Datenbank, Server und App dieser Arbeitskopie.
-import { existsSync } from 'node:fs';
-import { join } from 'node:path';
-import { ARBEITSKOPIE, postgres } from './datenbank.ts';
+import { ARBEITSKOPIE, ladeEnv, postgres } from './datenbank.ts';
 import { starteEntwicklung } from './entwicklung.ts';
 
-const env = join(ARBEITSKOPIE, '.env');
-if (existsSync(env)) process.loadEnvFile(env);
+ladeEnv();
 
 const { adresse, stoppe } = await starteEntwicklung({
   zugang: await postgres(),

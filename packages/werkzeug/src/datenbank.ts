@@ -1,5 +1,7 @@
 import { execFile } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { Client, escapeIdentifier } from 'pg';
@@ -8,6 +10,12 @@ export const ARBEITSKOPIE = fileURLToPath(new URL('../../..', import.meta.url));
 const COMPOSE = fileURLToPath(new URL('../compose.yaml', import.meta.url));
 
 const ausfuehren = promisify(execFile);
+
+/** Liest `.env`, falls es sie gibt. */
+export function ladeEnv() {
+  const env = join(ARBEITSKOPIE, '.env');
+  if (existsSync(env)) process.loadEnvFile(env);
+}
 
 /** Kurzes Kennzeichen eines Ordners. Trennt die Datenbanken mehrerer Arbeitskopien. */
 export const kennung = (ordner: string) =>
@@ -48,6 +56,10 @@ export async function sorgeFuerDatenbank(zugang: string, name: string): Promise<
   });
   return adresseVon(zugang, name);
 }
+
+/** Die Datenbank, die `pnpm dev` in diesem Ordner benutzt. */
+export const entwicklungsdatenbank = (zugang: string, ordner: string) =>
+  sorgeFuerDatenbank(zugang, `cdp_dev_${kennung(ordner)}`);
 
 /** Beendet auch Verbindungen, die noch offen sind. */
 export const loescheDatenbank = (zugang: string, name: string) =>

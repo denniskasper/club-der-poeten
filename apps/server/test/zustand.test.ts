@@ -16,7 +16,8 @@ it('meldet 503, wenn die Datenbank fehlt', async () => {
 });
 
 it('beantwortet unbekannte Adressen mit 404 und JSON', async () => {
-  const { hole } = await testserver();
+  const { mitglied } = await testserver();
+  const { hole } = await mitglied('Merle');
   const antwort = await hole('/api/gibtsnicht');
   expect(antwort.status).toBe(404);
   expect(await antwort.json()).toEqual({ fehler: 'Nicht gefunden' });

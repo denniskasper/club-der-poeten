@@ -36,3 +36,14 @@ export function starteServerprozess(umgebung: Record<string, string>, ...argumen
     },
   };
 }
+
+/** Legt das erste Mitglied an, so wie im Betrieb. `argumente` sind `--name` und `--email`. */
+export async function richteEin(datenbank: string, ...argumente: string[]): Promise<number> {
+  const prozess = spawn(process.execPath, ['src/einrichten.ts', ...argumente], {
+    cwd: join(ARBEITSKOPIE, 'apps/server'),
+    env: { ...process.env, DATABASE_URL: datenbank },
+    stdio: 'inherit',
+  });
+  const [status] = await once(prozess, 'exit');
+  return status ?? 1;
+}

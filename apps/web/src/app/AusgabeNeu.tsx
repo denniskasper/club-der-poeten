@@ -6,7 +6,7 @@ import { MITGLIEDER } from '@/domain/mitglieder';
 import { trageEin, useZustand } from '@/domain/store';
 import { rueckmeldungen } from '@cdp/regeln/termine';
 import type { Foto, Termin } from '@cdp/regeln/typen';
-import { Bild, feldStil, Kopf } from './bausteine';
+import { beschriftung, Bild, feldStil, Kopf } from './bausteine';
 import { BelegWahl } from './Beleg';
 import { useIch } from './ich';
 
@@ -52,7 +52,6 @@ export function AusgabeNeu({ terminId: anfang }: { terminId?: string }) {
     else void router.navigate({ to: '/geld' });
   }
 
-  const beschriftung = 'mb-1.5 block text-[15px] font-semibold';
   return (
     <>
       <Kopf titel="Ausgabe eintragen" />

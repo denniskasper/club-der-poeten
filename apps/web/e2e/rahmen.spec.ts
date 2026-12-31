@@ -23,8 +23,11 @@ test('die Navigation steht am Handy unten und am Computer links', async ({ page 
 
 test('Bereiche ohne Verbindung zum Server sind nicht sichtbar', async ({ page }) => {
   await page.goto('/');
-  await expect(page.getByRole('link')).toHaveText(['Start']);
-  for (const pfad of ['/chat', '/geld', '/ausgabe', '/neu', '/termin/x', '/profil', '/geraet']) {
+  const navigation = page.getByRole('navigation');
+  await expect(navigation.getByRole('link', { name: 'Start' })).toBeVisible();
+  for (const name of ['Chat', 'Geld', 'Termin anlegen'])
+    await expect(page.getByRole('link', { name })).toHaveCount(0);
+  for (const pfad of ['/chat', '/geld', '/ausgabe', '/neu', '/termin/x', '/geraet']) {
     await page.goto(pfad);
     await expect(page, pfad).toHaveURL('/');
     await expect(page.getByRole('heading', { name: erreichbar })).toBeVisible();
@@ -36,7 +39,7 @@ test('Testleiste und Beispieldaten sind weg', async ({ page }) => {
   await expect(page.getByRole('heading', { name: erreichbar })).toBeVisible();
   await expect(page.getByRole('button')).toHaveCount(0);
   await expect(page.getByRole('combobox')).toHaveCount(0);
-  await expect(page.getByText(/Jonte|Merle|Testleiste/)).toHaveCount(0);
+  await expect(page.getByText(/Jonte|Tarek|Testleiste/)).toHaveCount(0);
 });
 
 test('hell und dunkel folgen dem Gerät, auch wenn es umschaltet', async ({ page }) => {
