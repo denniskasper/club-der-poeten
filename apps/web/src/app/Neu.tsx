@@ -1,10 +1,11 @@
 import { useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
-import { istKartenlink, nameAusLink } from '@/domain/ort';
+import { istKartenlink, nameAusLink } from '@cdp/regeln/ort';
 import { legeAn } from '@/domain/store';
-import type { Termin } from '@/domain/types';
+import type { Termin } from '@cdp/regeln/typen';
 import { feldStil, Kopf, Wahl } from './bausteine';
-import { Datumswahl, pruefeDaten, type Eingabe } from './Datumswahl';
+import { pruefeDaten, type Eingabe } from '@cdp/regeln/kalender';
+import { Datumswahl } from './Datumswahl';
 import { useIch } from './ich';
 
 export function Neu() {

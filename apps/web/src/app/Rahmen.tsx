@@ -1,107 +1,28 @@
 import { Link, Outlet, useRouterState } from '@tanstack/react-router';
 import { CalendarDays, MessageCircle, Plus, Wallet } from 'lucide-react';
-import { useEffect, useState } from 'react';
-import { zeitIso } from '@/domain/datum';
-import { zuKlaeren } from '@/domain/geld';
-import { MITGLIEDER, mitglied } from '@/domain/seed';
-import { setzeZurueck, ungelesene, useZustand } from '@/domain/store';
+import { zeitIso } from '@cdp/regeln/datum';
+import { zuKlaeren } from '@cdp/regeln/geld';
+import { mitglied } from '@/domain/mitglieder';
+import { ungelesene, useZustand } from '@/domain/store';
 import { Bild } from './bausteine';
+import { SICHTBAR } from './bereiche';
 import { useBreit } from './breit';
-import { IchKontext, useIch } from './ich';
+import { useIch } from './ich';
 
-const EINSTELLUNGEN = 'cdp-designtest-einstellungen';
-const standard = {
-  ich: 'jonte',
-  dunkel: matchMedia('(prefers-color-scheme: dark)').matches,
-  leiste: true,
-};
-
-function lade(): typeof standard {
-  try {
-    return { ...standard, ...JSON.parse(localStorage.getItem(EINSTELLUNGEN) ?? '{}') };
-  } catch {
-    return standard;
-  }
-}
-
-/** Die App, darüber die Testleiste. Sie gehört nicht zum Design. */
+/** Navigation und Platz für die Seite, am Handy untereinander, am Computer nebeneinander. */
 export function Rahmen() {
-  const [e, setE] = useState(lade);
-  const [runde, setRunde] = useState(0);
   const breit = useBreit();
-  useEffect(() => {
-    try {
-      localStorage.setItem(EINSTELLUNGEN, JSON.stringify(e));
-    } catch {
-      // Ohne Speicher gelten die Einstellungen bis zum Neuladen.
-    }
-  }, [e]);
-  const aendere = (teil: Partial<typeof standard>) => setE((alt) => ({ ...alt, ...teil }));
-  const feld = 'h-9 rounded bg-neutral-700 px-3 text-white';
   return (
-    <div className="flex h-dvh flex-col bg-neutral-300">
-      {e.leiste ? (
-        <div className="flex items-center gap-1.5 bg-neutral-900 px-2 py-1.5 font-sans text-[13px] text-white">
-          <select
-            aria-label="Ansicht als"
-            className={feld}
-            value={e.ich}
-            onChange={(ev) => aendere({ ich: ev.target.value })}
-          >
-            {MITGLIEDER.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.name}
-              </option>
-            ))}
-          </select>
-          <button className={feld} onClick={() => aendere({ dunkel: !e.dunkel })}>
-            {e.dunkel ? 'Hell' : 'Dunkel'}
-          </button>
-          <button
-            className={feld}
-            aria-label="Beispieldaten zurücksetzen"
-            onClick={() => {
-              setzeZurueck();
-              setRunde((r) => r + 1);
-            }}
-          >
-            Reset
-          </button>
-          <button
-            className={`${feld} ml-auto`}
-            aria-label="Testleiste ausblenden"
-            onClick={() => aendere({ leiste: false })}
-          >
-            ✕
-          </button>
+    <main className="relative h-dvh w-full overflow-hidden">
+      <div className="mx-auto flex h-full max-w-[640px] flex-col lg:max-w-[1440px] lg:flex-row">
+        {breit && <Seitenleiste />}
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+          <Outlet />
         </div>
-      ) : (
-        <button
-          className="h-5 shrink-0 bg-neutral-900 text-[11px] leading-none text-neutral-300"
-          onClick={() => aendere({ leiste: true })}
-        >
-          Testleiste
-        </button>
-      )}
-      <div className="flex min-h-0 flex-1 justify-center">
-        <main
-          key={`${e.ich}-${runde}`}
-          data-thema={e.dunkel ? 'dunkel' : 'hell'}
-          className="relative h-full w-full overflow-hidden"
-        >
-          <IchKontext value={e.ich}>
-            <div className="mx-auto flex h-full max-w-[640px] flex-col lg:max-w-[1440px] lg:flex-row">
-              {breit && <Seitenleiste />}
-              <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-                <Outlet />
-              </div>
-              {!breit && <Leiste />}
-            </div>
-            <TabTitel />
-          </IchKontext>
-        </main>
+        {!breit && <Leiste />}
       </div>
-    </div>
+      <TabTitel />
+    </main>
   );
 }
 
@@ -158,32 +79,40 @@ function Seitenleiste() {
           <CalendarDays size={21} />
           Start
         </Link>
-        <Link to="/chat" className={punkt} aria-label={chatName}>
-          <MessageCircle size={21} />
-          Chat
-          {zahl(neu)}
-        </Link>
-        <Link to="/geld" className={punkt} aria-label={geldName}>
-          <Wallet size={21} />
-          Geld
-          {zahl(klaeren)}
-        </Link>
+        {SICHTBAR.chat && (
+          <Link to="/chat" className={punkt} aria-label={chatName}>
+            <MessageCircle size={21} />
+            Chat
+            {zahl(neu)}
+          </Link>
+        )}
+        {SICHTBAR.geld && (
+          <Link to="/geld" className={punkt} aria-label={geldName}>
+            <Wallet size={21} />
+            Geld
+            {zahl(klaeren)}
+          </Link>
+        )}
       </div>
-      <Link
-        to="/neu"
-        className="mt-6 flex h-11 shrink-0 items-center justify-center gap-2 rounded-full bg-eigene font-semibold hover:bg-tint/25 active:scale-[.98]"
-      >
-        <Plus size={20} />
-        Termin anlegen
-      </Link>
-      <Link
-        to="/profil"
-        aria-label={`Profil von ${ich.name}`}
-        className={`${punkt} mt-auto h-13 shrink-0`}
-      >
-        <Bild m={ich} />
-        {ich.name}
-      </Link>
+      {SICHTBAR.termine && (
+        <Link
+          to="/neu"
+          className="mt-6 flex h-11 shrink-0 items-center justify-center gap-2 rounded-full bg-eigene font-semibold hover:bg-tint/25 active:scale-[.98]"
+        >
+          <Plus size={20} />
+          Termin anlegen
+        </Link>
+      )}
+      {SICHTBAR.profil && (
+        <Link
+          to="/profil"
+          aria-label={`Profil von ${ich.name}`}
+          className={`${punkt} mt-auto h-13 shrink-0`}
+        >
+          <Bild m={ich} />
+          {ich.name}
+        </Link>
+      )}
     </nav>
   );
 }
@@ -200,27 +129,33 @@ function Leiste() {
         <CalendarDays size={23} />
         Start
       </Link>
-      <Link to="/chat" className={punkt} aria-label={chatName}>
-        <span className="relative">
-          <MessageCircle size={23} />
-          <Zaehler anzahl={neu} />
-        </span>
-        Chat
-      </Link>
-      <Link to="/geld" className={punkt} aria-label={geldName}>
-        <span className="relative">
-          <Wallet size={23} />
-          <Zaehler anzahl={klaeren} />
-        </span>
-        Geld
-      </Link>
-      <Link
-        to="/neu"
-        aria-label="Termin anlegen"
-        className="ml-2 grid h-11 w-16 place-items-center rounded-full bg-accent text-on-accent active:scale-95"
-      >
-        <Plus size={24} />
-      </Link>
+      {SICHTBAR.chat && (
+        <Link to="/chat" className={punkt} aria-label={chatName}>
+          <span className="relative">
+            <MessageCircle size={23} />
+            <Zaehler anzahl={neu} />
+          </span>
+          Chat
+        </Link>
+      )}
+      {SICHTBAR.geld && (
+        <Link to="/geld" className={punkt} aria-label={geldName}>
+          <span className="relative">
+            <Wallet size={23} />
+            <Zaehler anzahl={klaeren} />
+          </span>
+          Geld
+        </Link>
+      )}
+      {SICHTBAR.termine && (
+        <Link
+          to="/neu"
+          aria-label="Termin anlegen"
+          className="ml-2 grid h-11 w-16 place-items-center rounded-full bg-accent text-on-accent active:scale-95"
+        >
+          <Plus size={24} />
+        </Link>
+      )}
     </nav>
   );
 }

@@ -1,51 +1,44 @@
 import { useSyncExternalStore } from 'react';
-import { zeitIso } from './datum';
-import { startdaten } from './seed';
-import type { Schuld } from './geld';
+import { zeitIso } from '@cdp/regeln/datum';
+import type { Schuld } from '@cdp/regeln/geld';
 import type {
   Antwort,
   Ausgabe,
   Foto,
   MitgliedId,
+  Nachricht,
+  NeuesDatum,
   Stimme,
   Termin,
   Zahlung,
   Zeitraum,
   Sprache,
-} from './types';
+} from '@cdp/regeln/typen';
 
-// Ersetzt im Designtest den Server. Alles bleibt in diesem Browser.
-const SCHLUESSEL = 'cdp-designtest-5';
-type Zustand = ReturnType<typeof startdaten>;
-
-function lade(): Zustand {
-  try {
-    const roh = localStorage.getItem(SCHLUESSEL);
-    // Felder, die ein älterer Stand noch nicht kennt, kommen aus den Startdaten.
-    if (roh) {
-      const stand = { ...startdaten(), ...(JSON.parse(roh) as Partial<Zustand>) };
-      // Früher hieß eine ungeklärte Zahlung „abgelehnt“.
-      const zahlungen = stand.zahlungen.map((z): Zahlung =>
-        (z.status as string) === 'abgelehnt' ? { ...z, status: 'ungeklaert', ablehnungen: 1 } : z,
-      );
-      return { ...stand, zahlungen };
-    }
-  } catch {
-    // Ohne Speicher startet der Prototyp mit den Beispieldaten.
-  }
-  return startdaten();
+// Platzhalter für den Server: anfangs leer, und nach dem Neuladen ist alles weg. Jeder Bereich
+// ersetzt seinen Teil durch Anfragen an den Server, bevor er in `bereiche.ts` sichtbar wird.
+interface Zustand {
+  termine: Termin[];
+  ausgaben: Ausgabe[];
+  zahlungen: Zahlung[];
+  nachrichten: Nachricht[];
+  /** Nachrichten, die ein Mitglied nur für sich gelöscht hat. */
+  versteckt: Record<MitgliedId, string[]>;
+  gelesenBis: Record<MitgliedId, string>;
 }
 
-let zustand = lade();
+let zustand: Zustand = {
+  termine: [],
+  ausgaben: [],
+  zahlungen: [],
+  nachrichten: [],
+  versteckt: {},
+  gelesenBis: {},
+};
 const hoerer = new Set<() => void>();
 
 function setze(neu: Zustand) {
   zustand = neu;
-  try {
-    localStorage.setItem(SCHLUESSEL, JSON.stringify(neu));
-  } catch {
-    // Speicher voll, etwa durch viele Fotos: der Stand hält dann nur bis zum Neuladen.
-  }
   hoerer.forEach((h) => h());
 }
 
@@ -77,8 +70,6 @@ export function stimmeAb(terminId: string, zeitraumId: string, ich: MitgliedId, 
     ),
   }));
 }
-
-export type NeuesDatum = Pick<Zeitraum, 'von' | 'bis' | 'uhrzeit'>;
 
 /** Wer etwas vorschlägt, kann dann auch. */
 const alsVorschlag = (d: NeuesDatum, ich: MitgliedId): Zeitraum => ({
@@ -299,5 +290,3 @@ export function ungelesene(z: Zustand, ich: MitgliedId) {
   const bis = z.nachrichten.findIndex((n) => n.id === z.gelesenBis[ich]);
   return z.nachrichten.slice(bis + 1).filter((n) => n.von !== ich);
 }
-
-export const setzeZurueck = () => setze(startdaten());

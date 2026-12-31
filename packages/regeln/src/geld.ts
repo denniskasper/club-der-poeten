@@ -1,4 +1,4 @@
-import type { Ausgabe, MitgliedId, Zahlung } from './types';
+import type { Ausgabe, MitgliedId, Zahlung } from './typen.ts';
 
 const euro = new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' });
 

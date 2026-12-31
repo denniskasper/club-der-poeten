@@ -3,14 +3,17 @@
   "private": true,
   "type": "module",
   "engines": {
-    "node": ">=22"
+    "node": ">=22.18"
   },
   "scripts": {
-    "dev": "pnpm --filter @cdp/web dev",
+    "dev": "node packages/werkzeug/src/dev.ts",
+    "db:generate": "pnpm --filter @cdp/server db:generate",
     "tickets": "node .sandcastle/main.ts",
     "typecheck": "tsc -p .sandcastle && pnpm -r typecheck",
     "test": "pnpm -r test",
-    "format": "prettier --write apps .sandcastle/main.ts"
+    "test:e2e": "pnpm --filter @cdp/web test:e2e",
+    "format": "prettier --write apps packages .github .sandcastle/main.ts README.md tsconfig.basis.json",
+    "format:check": "prettier --check apps packages .github .sandcastle/main.ts README.md tsconfig.basis.json"
   },
   "devDependencies": {
     "@ai-hero/sandcastle": "^0.21.0",

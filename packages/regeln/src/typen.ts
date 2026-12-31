@@ -28,6 +28,8 @@ export interface Zeitraum {
   stimmen: Partial<Record<MitgliedId, Stimme>>;
 }
 
+export type NeuesDatum = Pick<Zeitraum, 'von' | 'bis' | 'uhrzeit'>;
+
 export interface Termin {
   art: 'treffen' | 'ausflug';
   id: string;

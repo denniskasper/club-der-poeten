@@ -1,4 +1,4 @@
-import type { Antwort, Mitglied, MitgliedId, Stimme, Termin, Zeitraum } from './types';
+import type { Antwort, Mitglied, MitgliedId, Stimme, Termin, Zeitraum } from './typen.ts';
 
 export function zaehle(zeitraum: Zeitraum, mitglieder: Mitglied[]) {
   const mit = (stimme: Stimme) => mitglieder.filter((m) => zeitraum.stimmen[m.id] === stimme);

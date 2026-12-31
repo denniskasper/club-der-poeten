@@ -1,8 +1,8 @@
 import { Link } from '@tanstack/react-router';
 import { useState, type ReactNode } from 'react';
-import { uhrzeit, verlaufTagText, zeitIso } from '@/domain/datum';
-import { euroText, liesBetrag, wegText } from '@/domain/geld';
-import { mitglied } from '@/domain/seed';
+import { uhrzeit, verlaufTagText, zeitIso } from '@cdp/regeln/datum';
+import { euroText, liesBetrag, wegText } from '@cdp/regeln/geld';
+import { mitglied } from '@/domain/mitglieder';
 import {
   bestaetige,
   frageErneut,
@@ -13,7 +13,7 @@ import {
   stelleInChat,
   useZustand,
 } from '@/domain/store';
-import type { Foto, Zahlung } from '@/domain/types';
+import type { Foto, Zahlung } from '@cdp/regeln/typen';
 import { Bild, feldStil } from './bausteine';
 import { BelegBild, BelegWahl } from './Beleg';
 import { useIch } from './ich';

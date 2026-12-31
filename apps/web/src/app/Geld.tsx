@@ -1,11 +1,11 @@
 import { Link } from '@tanstack/react-router';
 import { ChevronDown, ReceiptText } from 'lucide-react';
 import { useState } from 'react';
-import { aufzaehlung, verlaufTagText } from '@/domain/datum';
-import { anteile, euroText, schulden, wegText, type Schuld } from '@/domain/geld';
-import { MITGLIEDER, mitglied } from '@/domain/seed';
+import { aufzaehlung, verlaufTagText } from '@cdp/regeln/datum';
+import { anteile, euroText, schulden, wegText, type Schuld } from '@cdp/regeln/geld';
+import { MITGLIEDER, mitglied } from '@/domain/mitglieder';
 import { begleiche, loescheAusgabe, nimmZahlungZurueck, useZustand } from '@/domain/store';
-import type { Ausgabe, Termin, Zahlung, Zahlungsart } from '@/domain/types';
+import type { Ausgabe, Termin, Zahlung, Zahlungsart } from '@cdp/regeln/typen';
 import { Bild, feldStil, Wahl } from './bausteine';
 import { BelegBild } from './Beleg';
 import { useIch } from './ich';

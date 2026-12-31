@@ -1,6 +1,6 @@
 import { Camera, Images, X } from 'lucide-react';
 import { useRef, useState, type ChangeEvent } from 'react';
-import type { Foto } from '@/domain/types';
+import type { Foto } from '@cdp/regeln/typen';
 import { FOTO_FEHLER, liesFoto } from '@/foto';
 
 /** Größer als Fotos im Chat, damit auch Kleingedrucktes lesbar bleibt. */

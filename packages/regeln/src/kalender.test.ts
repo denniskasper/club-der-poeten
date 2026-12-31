@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { pruefeDaten, tippeAn, type Eingabe, type Modus } from './Datumswahl';
+import { pruefeDaten, tippeAn, type Eingabe, type Modus } from './kalender.ts';
 
 const tippe = (modus: Modus, ...tage: string[]) =>
   tage.reduce<Eingabe[]>((daten, tag) => tippeAn(daten, tag, modus), []);
