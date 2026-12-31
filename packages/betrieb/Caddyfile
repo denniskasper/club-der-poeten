@@ -21,7 +21,7 @@
 	}
 
 	handle /api/* {
-		reverse_proxy server:3000 {
+		reverse_proxy {$SERVER:server:3000} {
 			# Genau eine Adresse, nie etwas, das der Besucher selbst geschickt hat.
 			header_up X-Forwarded-For {client_ip}
 		}

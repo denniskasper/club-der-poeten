@@ -38,7 +38,7 @@ Einstellungen erklärt [.env.example](.env.example).
 | `apps/server`       | Der Server, ein Router je Bereich in `src/bereiche`                |
 | `packages/regeln`   | Regeln für Termine und Geld, Verschlüsselung, Schnittstelle        |
 | `packages/werkzeug` | Startet alles für Entwicklung und Tests                            |
-| `packages/betrieb`  | Docker Compose und Sicherung für den eigenen Server                |
+| `packages/betrieb`  | Docker Compose, Sicherung und Deploy für den eigenen Server        |
 
 Hat sich etwas geändert, ruft der Server nach dem Speichern `aenderungen.melde('<bereich>')` auf. Die
 App lädt dann alle Abfragen neu, deren `queryKey` mit diesem Bereich beginnt.
@@ -75,14 +75,15 @@ Web Crypto und Kamera gibt es im Browser nur über HTTPS oder auf `localhost`.
 ## Betreiben
 
 Einrichten, Aktualisieren und Wiederherstellen auf dem eigenen Server beschreibt
-[docs/betrieb.md](docs/betrieb.md).
+[docs/betrieb.md](docs/betrieb.md). Wie jeder grüne Stand von `main` von selbst auf einen Server mit
+Dokploy kommt und wie eine frühere Fassung wieder startet, steht in [docs/deploy.md](docs/deploy.md).
 
 ## Prüfen
 
 ```sh
 pnpm typecheck
 pnpm format:check
-pnpm test       # Regeln, Server, Werkzeug und Sicherung
+pnpm test       # Regeln, Server, Werkzeug, Sicherung und Deploy
 pnpm test:e2e   # die ganze App mit echtem Server, in Handy- und Desktopgröße
 ```
 

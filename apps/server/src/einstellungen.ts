@@ -29,6 +29,7 @@ export const EINSTELLUNGEN = z.object({
     .default([]),
   MAIL_URL: z.url({ protocol: /^smtps?$/ }).optional(),
   MAIL_VON: z.string().min(1).optional(),
+  FASSUNG: z.string().min(1).default('unbekannt'),
 });
 
 export type Einstellungen = z.infer<typeof EINSTELLUNGEN>;
