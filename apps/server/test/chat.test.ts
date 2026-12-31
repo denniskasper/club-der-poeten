@@ -185,7 +185,8 @@ it('bekommt weder Text noch Schlüssel zu sehen: nicht in der Leitung, in Adress
   // Die Probe greift: Verschlüsselt ist die Nachricht überall angekommen, und es gab ein Protokoll.
   const [, daten] = gesehen.leitung.match(/"daten":"([\w-]+)"/)!;
   expect(gesehen.datenbank).toContain(daten);
-  expect(gesehen.protokoll).toContain('nachrichten');
+  expect(gesehen.protokoll).toContain('42P01');
+  expect(gesehen.protokoll).toMatch(/chat\.ts:\d+/);
 
   const bytes = Buffer.from(schluessel.geheimnis, 'base64url');
   const verraeter = [text, 'Leuchtturm', schluessel.geheimnis].flatMap((wort) => [

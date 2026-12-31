@@ -16,12 +16,17 @@ import { oeffneDatenbank } from './db/datenbank.ts';
 import type { Dienste } from './dienste.ts';
 import type { Einstellungen } from './einstellungen.ts';
 import { neuePost } from './post.ts';
+import { beschreibe } from './protokoll.ts';
 import { neueUhr } from './uhr.ts';
 import { nurMitglieder, sitzungVon } from './zugang/sitzung.ts';
 
 /** Übersetzt, was ein Bereich wirft. Eingaben prüft er einfach mit `Schema.parse`. */
-const beiFehler: ErrorRequestHandler = (fehler, _req, res, next) => {
-  if (res.headersSent) return next(fehler);
+const beiFehler: ErrorRequestHandler = (fehler, _req, res, _next) => {
+  if (res.headersSent) {
+    // Express schriebe die ganze Meldung ins Protokoll. Die halbe Antwort bricht hier ab.
+    console.error(beschreibe(fehler));
+    return void res.destroy();
+  }
   if (fehler instanceof ZodError) {
     const felder = fehler.issues.map((i) => i.path.join('.'));
     return void res.status(400).json({ fehler: 'Eingabe ungültig', felder });
@@ -29,8 +34,7 @@ const beiFehler: ErrorRequestHandler = (fehler, _req, res, next) => {
   // Kein lesbares JSON oder zu groß, das meldet Express selbst.
   if (fehler.status >= 400 && fehler.status < 500)
     return void res.status(fehler.status).json({ fehler: 'Eingabe ungültig' });
-  // Die Meldung von Drizzle enthält alle Werte der Abfrage, die Ursache darunter nicht.
-  console.error((fehler.cause ?? fehler).stack);
+  console.error(beschreibe(fehler));
   res.status(500).json({ fehler: 'Da ist etwas schiefgegangen' });
 };
 

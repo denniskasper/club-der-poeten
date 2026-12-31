@@ -24,8 +24,7 @@ pnpm einrichten --name Merle --email merle@example.org
 ```
 
 In der Entwicklung verschickt der Server keine E-Mails. Der Code zum Anmelden steht in der Ausgabe
-von `pnpm dev`. Im Betrieb richtet `node src/einrichten.ts` in `apps/server` das erste Mitglied ein,
-mit denselben Angaben und `DATABASE_URL` in der Umgebung.
+von `pnpm dev`. Wie das erste Mitglied im Betrieb dazukommt, steht in [docs/betrieb.md](docs/betrieb.md).
 
 Steht `DATABASE_URL` in der Umgebung oder in `.env`, nutzen `pnpm dev` und die Tests statt Docker
 dieses PostgreSQL und legen dort eigene Datenbanken an. Für die Tests zählt nur die Umgebung. Alle
@@ -39,6 +38,7 @@ Einstellungen erklärt [.env.example](.env.example).
 | `apps/server`       | Der Server, ein Router je Bereich in `src/bereiche`                |
 | `packages/regeln`   | Regeln für Termine und Geld, Verschlüsselung, Schnittstelle        |
 | `packages/werkzeug` | Startet alles für Entwicklung und Tests                            |
+| `packages/betrieb`  | Docker Compose und Sicherung für den eigenen Server                |
 
 Hat sich etwas geändert, ruft der Server nach dem Speichern `aenderungen.melde('<bereich>')` auf. Die
 App lädt dann alle Abfragen neu, deren `queryKey` mit diesem Bereich beginnt.
@@ -49,6 +49,9 @@ Zeitabhängiges im Server fragt `uhr.jetzt()`, nie `new Date()`. In Playwright s
 Was der Server nach `nurMitglieder` einhängt, ist nur mit Sitzung erreichbar, und `sitzung(res).ich`
 sagt, wer fragt. In Servertests legt `mitglied('Merle')` ein angemeldetes Mitglied an. In Playwright
 ist `page` als Merle angemeldet.
+
+Fehler schreibt der Server nur über `beschreibe(…)` ins Protokoll, nie mit ihrer Meldung. Die kann
+Inhalte und E-Mail-Adressen enthalten.
 
 ## Verschlüsseln
 
@@ -63,14 +66,23 @@ Für einen weiteren verschlüsselten Inhalt verschlüsselt die App mit `verschlu
 
 Web Crypto und Kamera gibt es im Browser nur über HTTPS oder auf `localhost`.
 
+## Betreiben
+
+Einrichten, Aktualisieren und Wiederherstellen auf dem eigenen Server beschreibt
+[docs/betrieb.md](docs/betrieb.md).
+
 ## Prüfen
 
 ```sh
 pnpm typecheck
 pnpm format:check
-pnpm test       # Regeln, Server und Werkzeug
+pnpm test       # Regeln, Server, Werkzeug und Sicherung
 pnpm test:e2e   # die ganze App mit echtem Server, in Handy- und Desktopgröße
 ```
+
+Die Tests der Sicherung brauchen Linux und `pg_dump` 18, sonst werden sie übersprungen. Den ganzen
+Betrieb in Docker prüft `BETRIEB_IN_DOCKER=1 pnpm --filter @cdp/betrieb test`. Bei jedem Pull Request
+läuft beides.
 
 Vor dem ersten `pnpm test:e2e`: `pnpm --filter @cdp/web exec playwright install chromium`.
 
