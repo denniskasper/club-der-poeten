@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { richteEin } from '@cdp/werkzeug/server';
 import { expect, it as basis } from 'vitest';
@@ -73,6 +73,40 @@ it('lässt den alten Stand stehen, wenn die Sicherung fehlt oder beschädigt ist
 
   expect(await quelle.sql('SELECT name FROM mitglieder')).toBe('Merle');
   expect(await readdir(quelle.dateien)).toEqual(['fotos']);
+});
+
+it('lässt auch die Dateien stehen, wenn die Datenbank das Ersetzen ablehnt', async () => {
+  const quelle = await mitMerle();
+  await quelle.skript('sichern');
+  const [name] = await liste(quelle.sicherungen);
+  await rm(join(quelle.dateien, 'fotos'), { recursive: true });
+  await writeFile(join(quelle.dateien, 'spaeter'), 'x');
+  await quelle.sql(`UPDATE mitglieder SET name = 'Spaeter';
+    CREATE FUNCTION lehnt_ab() RETURNS event_trigger LANGUAGE plpgsql AS
+      $$ BEGIN RAISE EXCEPTION 'abgelehnt'; END $$;
+    CREATE EVENT TRIGGER lehnt_ab ON ddl_command_start WHEN TAG IN ('DROP SCHEMA')
+      EXECUTE FUNCTION lehnt_ab();`);
+
+  await expect(quelle.skript('wiederherstellen', name!)).rejects.toThrow(/abgelehnt/);
+
+  expect(await quelle.sql('SELECT name FROM mitglieder')).toBe('Spaeter');
+  expect(await readdir(quelle.dateien)).toEqual(['spaeter']);
+});
+
+it('lässt auch die Datenbank stehen, wenn sich die Dateien nicht ersetzen lassen', async () => {
+  const quelle = await mitMerle();
+  await quelle.skript('sichern');
+  const [name] = await liste(quelle.sicherungen);
+  await quelle.sql("UPDATE mitglieder SET name = 'Spaeter'");
+  await writeFile(join(quelle.dateien, 'spaeter'), 'x');
+  // Einen Ordner ohne Schreibrecht kann nur root verschieben oder leeren.
+  await chmod(join(quelle.dateien, 'fotos'), 0o500);
+
+  await expect(quelle.skript('wiederherstellen', name!)).rejects.toThrow();
+  await chmod(join(quelle.dateien, 'fotos'), 0o700);
+
+  expect(await quelle.sql('SELECT name FROM mitglieder')).toBe('Spaeter');
+  expect((await readdir(quelle.dateien)).sort()).toEqual(['fotos', 'spaeter']);
 });
 
 it('hinterlässt keine halbe Sicherung, wenn das Sichern scheitert', async () => {

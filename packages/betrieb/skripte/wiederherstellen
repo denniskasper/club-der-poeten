@@ -10,14 +10,33 @@ if [ ! -f "$quelle/datenbank.dump" ] || [ ! -f "$quelle/dateien.tar" ]; then
   exit 1
 fi
 
-# Erst alles auspacken. Ist die Sicherung beschädigt, bleibt so der alte Stand.
-neu=$DATEIEN/.wiederherstellung
+# Bis zum Schluss liegt hier der alte Stand der Dateien. Scheitert ein Schritt, kommt er zurück.
+arbeit=$DATEIEN/.wiederherstellung
+neu=$arbeit/neu
+alt=$arbeit/alt
 sql=$(mktemp)
-trap 'rm -rf "$sql" "$neu"' EXIT
-rm -rf "$neu"
-mkdir "$neu"
+schritt=unveraendert
+
+verschiebe() { find "$1" -mindepth 1 -maxdepth 1 ! -name .wiederherstellung -exec mv -t "$2" {} +; }
+
+raeume_auf() {
+  # Schon eingesetzte neue Dateien gehen zurück, bevor die alten wieder an ihren Platz kommen.
+  if [ "$schritt" = einsetzen ]; then verschiebe "$DATEIEN" "$neu" || return; fi
+  case $schritt in beiseitelegen | einsetzen) verschiebe "$alt" "$DATEIEN" || return ;; esac
+  rm -rf "$sql" "$arbeit"
+}
+trap raeume_auf EXIT
+
+# Erst alles auspacken. Ist die Sicherung beschädigt, bleibt so der alte Stand.
+rm -rf "$arbeit"
+mkdir "$arbeit" "$neu" "$alt"
 tar --extract --file="$quelle/dateien.tar" --directory="$neu"
 pg_restore --no-owner --no-acl --file="$sql" "$quelle/datenbank.dump"
+
+schritt=beiseitelegen
+verschiebe "$DATEIEN" "$alt"
+schritt=einsetzen
+verschiebe "$neu" "$DATEIEN"
 
 # Ganz oder gar nicht. Die Schemas kommen weg, damit keine Tabelle einer neueren Fassung übrig bleibt.
 PGOPTIONS='--client-min-messages=warning' psql --no-psqlrc --quiet --output=/dev/null \
@@ -27,6 +46,6 @@ PGOPTIONS='--client-min-messages=warning' psql --no-psqlrc --quiet --output=/dev
   --command='CREATE SCHEMA public AUTHORIZATION pg_database_owner' \
   --file="$sql"
 
-find "$DATEIEN" -mindepth 1 -maxdepth 1 ! -name .wiederherstellung -exec rm -rf {} +
-find "$neu" -mindepth 1 -maxdepth 1 -exec mv -t "$DATEIEN" {} +
+# Die Datenbank kam zuletzt. Jetzt gilt der neue Stand und der alte darf weg.
+schritt=fertig
 echo "Wiederhergestellt: $1"

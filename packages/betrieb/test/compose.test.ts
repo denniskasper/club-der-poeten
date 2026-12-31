@@ -48,7 +48,7 @@ COMPOSE_PROJECT_NAME=cdp-probe
     const compose = (...argumente: string[]) => rufe('docker', 'compose', ...argumente);
     const sql = async (befehl: string) =>
       (await compose('exec', '-T', 'db', 'psql', '-U', 'cdp', '-Atqc', befehl)).trim();
-    const zustand = async () => (await fetch(`${ADRESSE}/api/zustand`)).status;
+    const zustand = async () => (await fetch(`${ADRESSE}/api/zustand?geheim=1`)).status;
     // Die Sicherungen gehören im Container root, deshalb räumt auch einer auf.
     onTestFinished(async () => {
       await compose(
@@ -83,6 +83,14 @@ COMPOSE_PROJECT_NAME=cdp-probe
     // Der Server darf wiederhergestellte Dateien lesen und neue anlegen.
     await compose('exec', '-T', 'server', 'sh', '-c', 'cat /dateien/eins && touch /dateien/zwei');
 
+    // Fehlt die Sicherung von heute, holt der Container sie von selbst nach.
+    const imOrdner = (befehl: string) => compose('exec', '-T', 'sicherung', 'bash', '-c', befehl);
+    await imOrdner('rm -rf /sicherungen/2*');
+    await compose('restart', 'sicherung');
+    await expect
+      .poll(() => imOrdner('ls /sicherungen').catch(String), { timeout: 60_000 })
+      .toMatch(/^\d{4}-\d\d-\d\dT\S+Z$/m);
+
     // Ein Code, eine E-Mail, die nicht hinausgeht, und ein Fehler in der Datenbank.
     const anmeldung = () =>
       fetch(`${ADRESSE}/api/anmeldung?geheim=1`, {
@@ -106,5 +114,7 @@ COMPOSE_PROJECT_NAME=cdp-probe
     expect(protokolle).toContain('22P02');
     for (const geheim of ['merle', 'Merle', 'geheim=1', passwort])
       expect(protokolle).not.toContain(geheim);
+    // So sieht ein Code in der E-Mail aus.
+    expect(protokolle).not.toMatch(/\b\d{4} \d{4}\b/);
   },
 );

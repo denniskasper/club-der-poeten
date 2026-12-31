@@ -97,7 +97,8 @@ Sicherung.
 ```
 
 `<SICHERUNG>` ist der Name des Ordners, etwa `2030-01-31T00-00-00Z`. Der Befehl sichert erst den
-jetzigen Stand und ersetzt ihn dann. Ist die Sicherung beschädigt, bleibt der jetzige Stand.
+jetzigen Stand und ersetzt ihn dann. Scheitert das, etwa an einer beschädigten Sicherung, bleibt der
+jetzige Stand. Reißt dabei die Verbindung ab oder geht der Server aus, führe den Befehl noch einmal aus.
 
 Auf einem neuen Server: richte ihn ein wie oben, aber ohne `start` und `einrichten`. Kopiere die
 Sicherung stattdessen nach `sicherungen/<SICHERUNG>` und stelle sie wieder her. Behalte das Original,

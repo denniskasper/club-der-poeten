@@ -17,16 +17,20 @@ TEXT
 
 skript() { docker compose run --rm -T sicherung "$@"; }
 
-# Hält alles an, was schreibt, und führt die Schritte aus. Scheitert einer, läuft die bisherige
-# Fassung weiter: Ihre Container gibt es dann noch.
+# Hält alles an, was schreibt, und führt die Schritte aus. Scheitert einer oder bricht jemand ab,
+# läuft die bisherige Fassung weiter: Ihre Container gibt es dann noch.
 bei_stillstand() {
   docker compose up --detach --wait db
+  trap laufe_weiter EXIT
   docker compose stop server sicherung
-  if ! "$@"; then
-    echo 'Gescheitert. Der bisherige Stand läuft weiter, falls es einen gab.' >&2
-    docker compose start server sicherung || true
-    exit 1
-  fi
+  "$@"
+  trap - EXIT
+}
+
+laufe_weiter() {
+  # Ist das Terminal weg, scheitert schon die Ausgabe.
+  echo 'Gescheitert. Der bisherige Stand läuft weiter, falls es einen gab.' >&2 || true
+  docker compose start server sicherung || true
 }
 
 ersetze() { skript sichern && skript wiederherstellen "$1"; }

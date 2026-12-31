@@ -7,6 +7,8 @@ import { expect, inject, it, onTestFinished, vi } from 'vitest';
 import { oeffneDatenbank } from '../src/db/datenbank.ts';
 import { testserver } from './hilfe.ts';
 
+// Ein eigener Prozess braucht auf einem ausgelasteten Rechner länger als die üblichen fünf Sekunden.
+const PROZESS = { timeout: 30_000 };
 const SERVER = fileURLToPath(new URL('..', import.meta.url));
 
 /** Startet den Server als eigenen Prozess und gibt zurück, was er beim Abbruch geschrieben hat. */
@@ -41,7 +43,7 @@ it('nennt bei einem Fehler Art und Stelle, aber weder Eingabe noch E-Mail-Adress
   expect(protokoll).not.toContain('merle');
 });
 
-it('verrät beim Abbruch einer Migration nichts aus der Datenbank', async () => {
+it('verrät beim Abbruch einer Migration nichts aus der Datenbank', PROZESS, async () => {
   const datenbank = await neueTestdatenbank(inject('postgres'));
   onTestFinished(datenbank.loesche);
   await (await oeffneDatenbank(datenbank.url)).schliesse();
@@ -61,7 +63,7 @@ it('verrät beim Abbruch einer Migration nichts aus der Datenbank', async () => 
   expect(protokoll).not.toMatch(/merle/i);
 });
 
-it('sagt beim Start, welche Einstellung fehlt', async () => {
+it('sagt beim Start, welche Einstellung fehlt', PROZESS, async () => {
   const protokoll = await abbruch({ DATABASE_URL: 'geheim' });
   expect(protokoll).toContain('DATABASE_URL');
   expect(protokoll).not.toContain('geheim');

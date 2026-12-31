@@ -24,8 +24,7 @@ pnpm einrichten --name Merle --email merle@example.org
 ```
 
 In der Entwicklung verschickt der Server keine E-Mails. Der Code zum Anmelden steht in der Ausgabe
-von `pnpm dev`. Im Betrieb richtet `node src/einrichten.ts` in `apps/server` das erste Mitglied ein,
-mit denselben Angaben und `DATABASE_URL` in der Umgebung.
+von `pnpm dev`. Wie das erste Mitglied im Betrieb dazukommt, steht in [docs/betrieb.md](docs/betrieb.md).
 
 Steht `DATABASE_URL` in der Umgebung oder in `.env`, nutzen `pnpm dev` und die Tests statt Docker
 dieses PostgreSQL und legen dort eigene Datenbanken an. Für die Tests zählt nur die Umgebung. Alle
@@ -64,7 +63,7 @@ Einrichten, Aktualisieren und Wiederherstellen auf dem eigenen Server beschreibt
 ```sh
 pnpm typecheck
 pnpm format:check
-pnpm test       # Regeln, Server und Werkzeug
+pnpm test       # Regeln, Server, Werkzeug und Sicherung
 pnpm test:e2e   # die ganze App mit echtem Server, in Handy- und Desktopgröße
 ```
 
