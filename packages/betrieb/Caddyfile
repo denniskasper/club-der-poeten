@@ -16,7 +16,7 @@
 	}
 
 	handle /api/* {
-		reverse_proxy server:3000
+		reverse_proxy {$SERVER:server:3000}
 	}
 	# Vite gibt jeder Fassung dieser Dateien einen eigenen Namen.
 	handle /assets/* {

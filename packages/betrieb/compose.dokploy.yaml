@@ -1,0 +1,122 @@
+# Der Betrieb mit Dokploy. `deploy.ts` setzt Fassung und Images ein und gibt die Datei an Dokploy
+# weiter, siehe docs/deploy.md. Die Werte zu `${…}` stehen dort unter „Environment“.
+# Ohne Dokploy gilt compose.yaml. Was sich dort ändert, gehört auch hierher, ein Test vergleicht beide.
+x-fassung: '<FASSUNG>'
+
+x-einmal: &einmal
+  init: true
+  logging:
+    driver: json-file
+    options:
+      max-size: 10m
+      max-file: '3'
+
+x-immer: &immer
+  <<: *einmal
+  restart: unless-stopped
+
+x-sicherung: &sicherung
+  image: '<IMAGE_SICHERUNG>'
+  environment:
+    PGHOST: db
+    PGUSER: cdp
+    PGPASSWORD: ${DB_PASSWORT:?}
+    PGDATABASE: cdp
+    DATEIEN: /dateien
+    SICHERUNGEN: /sicherungen
+  # Nur benannte Volumes: Den Ordner dieser Datei leert Dokploy bei jedem Deploy.
+  volumes:
+    - dateien:/dateien
+    - sicherungen:/sicherungen
+  networks: [innen]
+  depends_on:
+    db: { condition: service_healthy }
+
+services:
+  # HTTPS macht Traefik. Er erreicht die App über `dokploy-network` an Port 80.
+  app:
+    <<: *immer
+    image: '<IMAGE_APP>'
+    environment:
+      ADRESSE: ':80'
+      # In `dokploy-network` kann auch eine andere App einen Dienst namens `server` haben.
+      SERVER: club-der-poeten-server:3000
+    networks: [dokploy-network, aussen]
+    depends_on:
+      server: { condition: service_healthy }
+
+  server:
+    <<: *immer
+    image: '<IMAGE_SERVER>'
+    environment:
+      DATABASE_URL: postgres://cdp:${DB_PASSWORT:?}@db:5432/cdp
+      HOST: 0.0.0.0
+      MAIL_URL: ${MAIL_URL:?}
+      MAIL_VON: ${MAIL_VON:?}
+      # Hier legt der Server alles ab, was nicht in die Datenbank kommt. Der Ordner wird mitgesichert.
+      DATEIEN: /dateien
+    volumes:
+      - dateien:/dateien
+    networks:
+      aussen: { aliases: [club-der-poeten-server] }
+      innen:
+    depends_on:
+      db: { condition: service_healthy }
+      # Der Server migriert beim Start. Scheitert die Sicherung davor, startet er nicht.
+      sicherung-vorher: { condition: service_completed_successfully }
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3000/api/zustand').then((a) => process.exit(a.ok ? 0 : 1), () => process.exit(1))"
+      interval: 10s
+      timeout: 8s
+      retries: 3
+      start_period: 60s
+
+  db:
+    <<: *immer
+    image: postgres:18
+    # Meldungen zu einzelnen Abfragen können Inhalte und E-Mail-Adressen wiederholen. Fehler meldet
+    # der Server selbst, ohne Werte. Hier bleiben Start, Ende und Abstürze.
+    command:
+      - postgres
+      - -c
+      - log_min_messages=log
+      - -c
+      - log_min_error_statement=panic
+      - -c
+      - log_error_verbosity=terse
+    environment:
+      POSTGRES_USER: cdp
+      POSTGRES_PASSWORD: ${DB_PASSWORT:?}
+    volumes:
+      - datenbank:/var/lib/postgresql
+    networks: [innen]
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -h 127.0.0.1 -U cdp']
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  # Läuft bei jedem Deploy einmal. Compose hält den bisherigen Server an, bevor es Dienste startet, in
+  # der Sicherung fehlt also nichts.
+  sicherung-vorher:
+    <<: [*einmal, *sicherung]
+    command: [sichern]
+
+  sicherung:
+    <<: [*immer, *sicherung]
+
+networks:
+  dokploy-network:
+    external: true
+  aussen:
+  innen:
+    internal: true
+
+volumes:
+  datenbank:
+  dateien:
+  sicherungen:

@@ -4,6 +4,9 @@ So läuft die App auf einem eigenen Server. Alle Befehle gelten im Ordner `packa
 `<…>` ersetzt du. Echte Werte stehen nur in `.env` auf dem Server, nie im Repo, in Issues oder in
 kopierten Protokollen.
 
+Mit Dokploy kommt jeder grüne Stand von `main` von selbst auf den Server. Dann gilt für Einrichten,
+Aktualisieren und Wiederherstellen [deploy.md](deploy.md).
+
 ## Einrichten
 
 Du brauchst einen Linux-Server mit Git und Docker samt Compose ab 2.24, eine Domain, die auf ihn
@@ -58,7 +61,8 @@ Alte Images bleiben liegen. `docker image prune` räumt sie weg, aber für alles
 
 ## Prüfen, ob alles läuft
 
-`https://<DOMAIN>/api/zustand` ist ohne Anmeldung erreichbar und verrät nichts über die Gruppe:
+`https://<DOMAIN>/api/zustand` ist ohne Anmeldung erreichbar, nennt die laufende Fassung und
+verrät nichts über die Gruppe:
 
 | Antwort         | Bedeutung                             |
 | --------------- | ------------------------------------- |
