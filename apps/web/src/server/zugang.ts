@@ -1,5 +1,7 @@
 import type { Codeanfrage, Einladungsstand, Ich } from '@cdp/regeln/schnittstelle';
 import { useQuery } from '@tanstack/react-query';
+import { codespeicher } from '@/geraet/codespeicher';
+import { schluesselspeicher } from '@/geraet/schluesselspeicher';
 import { abfragen, Ablehnung, frage, sende } from './anfrage';
 
 export const SERVER_FEHLT = 'Der Server ist nicht erreichbar. Versuche es gleich noch einmal.';
@@ -38,9 +40,21 @@ export async function bestaetige(versuch: string, code: string) {
 
 /** Lädt die App danach neu, damit nichts von der Gruppe im Speicher bleibt. */
 export async function meldeAb() {
-  await sende('DELETE', '/sitzung').catch((fehler) => {
+  await beende('/sitzung');
+  location.assign('/');
+}
+
+const beende = (pfad: string) =>
+  sende('DELETE', pfad).catch((fehler) => {
     // Schon abgemeldet, etwa in einem anderen Tab.
     if (!(fehler instanceof Ablehnung && fehler.status === 401)) throw fehler;
   });
+
+/** Beendet die Mitgliedschaft. Anders als beim Abmelden bleibt auch der Zugang zu Altem nicht hier. */
+export async function verlasseGruppe(ich: string) {
+  await beende('/ich');
+  const [code] = codespeicher.alle(ich);
+  if (code) codespeicher.vergiss(ich, code.kennung);
+  await schluesselspeicher.leere().catch(() => {});
   location.assign('/');
 }

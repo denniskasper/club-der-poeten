@@ -9,16 +9,19 @@ import { entschluessle, verschluessle } from '@cdp/regeln/verschluesselung';
 import { useQuery } from '@tanstack/react-query';
 import { schluesselspeicher } from '@/geraet/schluesselspeicher';
 import { abfragen, frage, sende } from '@/server/anfrage';
-import { aktuellerSchluessel } from '@/server/schluessel';
+import { ladeSchluessel, mitSchluessel } from '@/server/schluessel';
 
 /** Was schon entschlüsselt ist. Nachrichten ändern sich nicht. */
 const gelesen = new Map<string, Nachricht>();
 
 async function lade(): Promise<Nachricht[]> {
-  const [alle, schluessel] = await Promise.all([
-    frage<GesendeteNachricht[]>('/nachrichten'),
-    schluesselspeicher.alle(),
-  ]);
+  const alle = await frage<GesendeteNachricht[]>('/nachrichten');
+  let schluessel = await schluesselspeicher.alle();
+  // Gab es einen neuen Schlüssel, ist er vielleicht noch unterwegs.
+  if (alle.some(({ inhalt }) => !schluessel.some((s) => s.version === inhalt.version))) {
+    await ladeSchluessel();
+    schluessel = await schluesselspeicher.alle();
+  }
   const lies = async ({ id, von, zeit, inhalt }: GesendeteNachricht): Promise<Nachricht> => {
     const bekannt = gelesen.get(id);
     if (bekannt) return bekannt;
@@ -41,10 +44,11 @@ export const useNachrichten = () => useQuery({ queryKey: ['chat', 'nachrichten']
 
 /** Mit derselben `id` noch einmal gesendet, kommt die Nachricht trotzdem nur einmal an. */
 export async function sendeText(ich: MitgliedId, id: string, text: string) {
-  const inhalt = await verschluessle(aktuellerSchluessel(), stelleImChat(id, ich), {
-    text,
-  } satisfies Nachrichteninhalt);
-  await sende('POST', '/nachrichten', { id, inhalt });
+  const klar: Nachrichteninhalt = { text };
+  await mitSchluessel(async (schluessel) => {
+    const inhalt = await verschluessle(schluessel, stelleImChat(id, ich), klar);
+    await sende('POST', '/nachrichten', { id, inhalt });
+  });
   // Auch ohne offene Verbindung steht sie danach im Verlauf.
   void abfragen.invalidateQueries({ queryKey: ['chat'] });
 }

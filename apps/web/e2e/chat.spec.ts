@@ -279,7 +279,8 @@ test('ein fremder Code und eine gesperrte Kamera erklären, was zu tun ist', asy
   let stand: unknown = null;
   await fremder.route('**/api/schluessel', async (r) => {
     if (r.request().method() === 'GET') return r.fulfill({ json: stand });
-    stand = r.request().postDataJSON();
+    const geraet = { id: 'y', ausweis: null, umschlag: null };
+    stand = { ...r.request().postDataJSON(), gesperrt: false, vorherige: [], geraet };
     await r.fulfill({ status: 204 });
   });
   await fremder.goto('/geraet');

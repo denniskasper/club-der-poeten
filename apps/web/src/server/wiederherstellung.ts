@@ -5,11 +5,11 @@ import {
   oeffneMitCode,
   verschliesseMitCode,
 } from '@cdp/regeln/wiederherstellung';
-import { useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useIch } from '@/app/ich';
 import { codespeicher, type GemerkterCode } from '@/geraet/codespeicher';
 import { abfragen, Ablehnung, frage, sende } from './anfrage';
-import { aktuellerSchluessel, uebernimm, useZugriff } from './schluessel';
+import { mitSchluessel, uebernimm, useZugriff } from './schluessel';
 
 interface Codestand {
   /** Ob es für dieses Mitglied einen Code gibt. */
@@ -35,11 +35,14 @@ async function lege(ich: string, schluessel: Gruppenschluessel, ersetzt: string 
   });
 }
 
-async function lade(ich: string, hatZugang: boolean): Promise<Codestand> {
+async function lade(ich: string, schluessel?: Gruppenschluessel): Promise<Codestand> {
   let stand = await hole();
-  if (!stand && hatZugang) {
-    await lege(ich, aktuellerSchluessel(), null).catch((fehler) => {
-      // Ein anderes Gerät war schneller. Dann zeigt jenes den Code.
+  // Codes aus der Zeit, als es noch keine neuen Schlüssel gab, enthalten nur den alten.
+  const veraltet = stand && !stand.umschlag && stand.inhalt.version !== schluessel?.version;
+  if (schluessel && (!stand || veraltet)) {
+    await lege(ich, schluessel, stand?.kennung ?? null).catch((fehler) => {
+      // Ein anderes Gerät war schneller. Dann zeigt jenes den Code. Oder der Schlüssel ist schon
+      // wieder ein anderer, dann lädt die App auch das hier neu.
       if (!(fehler instanceof Ablehnung && fehler.status === 409)) throw fehler;
     });
     stand = await hole();
@@ -52,19 +55,20 @@ async function lade(ich: string, hatZugang: boolean): Promise<Codestand> {
 export function useWiederherstellung() {
   const ich = useIch();
   const { data: zugriff } = useZugriff();
-  const hatZugang = !!zugriff?.schluessel;
+  const schluessel = zugriff?.schluessel;
   return useQuery({
-    queryKey: [BEREICH, hatZugang],
-    queryFn: () => nacheinander(() => lade(ich, hatZugang)),
+    queryKey: [BEREICH, schluessel?.version],
+    queryFn: () => nacheinander(() => lade(ich, schluessel)),
     enabled: !!zugriff,
+    placeholderData: keepPreviousData,
   });
 }
 
 /** Danach gilt der alte Code nicht mehr. */
 export async function erstelleNeuenCode(ich: string) {
   try {
-    await nacheinander(async () =>
-      lege(ich, aktuellerSchluessel(), (await hole())?.kennung ?? null),
+    await nacheinander(() =>
+      mitSchluessel(async (s) => lege(ich, s, (await hole())?.kennung ?? null)),
     );
   } finally {
     // Auch nach einem Fehler: Vielleicht ging nur die Antwort verloren.

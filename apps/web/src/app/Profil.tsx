@@ -6,6 +6,7 @@ import { useZugriff } from '@/server/schluessel';
 import { meldeAb, SERVER_FEHLT, useAngemeldet } from '@/server/zugang';
 import { Bild, Kopf } from './bausteine';
 import { SICHTBAR } from './bereiche';
+import { Geraete, Verlassen } from './Geraete';
 import { useIch } from './ich';
 
 export function Profil() {
@@ -60,6 +61,8 @@ export function Profil() {
             {fehler}
           </p>
         )}
+        <Geraete />
+        <Verlassen />
       </div>
     </>
   );

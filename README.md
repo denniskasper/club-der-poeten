@@ -50,6 +50,9 @@ Was der Server nach `nurMitglieder` einhängt, ist nur mit Sitzung erreichbar, u
 sagt, wer fragt. In Servertests legt `mitglied('Merle')` ein angemeldetes Mitglied an. In Playwright
 ist `page` als Merle angemeldet.
 
+Wer die Gruppe verlassen hat, steht weiter in der Liste der Mitglieder, mit `ausgeschieden`. Name und
+Farbe bleiben so erhalten. Wo es um Neues geht, etwa um offene Antworten, zählt dieses Mitglied nicht.
+
 Den Service Worker gibt es nur in der gebauten App, nicht mit `pnpm dev`. Er speichert allein die
 Dateien der App, nie eine Antwort des Servers. Für eine neue Version lädt die Seite von selbst
 neu, beim Verlassen der App oder beim Wechsel der Seite, aber nur, wenn nichts offen ist. Was beim
@@ -65,13 +68,22 @@ Texte im Chat kann der Server nicht lesen. Der Schlüssel entsteht in der App de
 liegt in `src/geraet/schluesselspeicher.ts` und wandert als QR-Code auf andere Geräte. Der Server
 kennt davon Version und Kennung.
 
+Wird ein Gerät abgemeldet oder verlässt jemand die Gruppe, sperrt der Server den Schlüssel für alles
+Weitere. Ein verbleibendes Gerät erzeugt dann von selbst den nächsten und legt ihn für jedes andere
+Gerät und jeden Wiederherstellungscode in einen eigenen Umschlag. Den hebt der Server auf, bis das
+Gerät wieder da ist. Einen Umschlag bekommt nur, wer mit dem bisherigen Schlüssel einen Ausweis
+ausgestellt hat, also nie ein Gerät, das bloß angemeldet ist. Der bisherige Schlüssel liegt mit dem
+neuen verschlüsselt daneben, deshalb bleibt Älteres lesbar. Das alles steht in
+`@cdp/regeln/schluesselwechsel`.
+
 Für jedes Mitglied bewahrt der Server außerdem den Schlüssel auf, verschlüsselt mit dessen
 Wiederherstellungscode. Den Code erzeugt und prüft `@cdp/regeln/wiederherstellung` auf dem Gerät, der
-Server bekommt ihn nie. Gibt es einmal einen neuen Schlüssel, enthält der alte Code nur den bisherigen.
+Server bekommt ihn nie. Nach einem Wechsel gilt derselbe Code weiter.
 
 Für einen weiteren verschlüsselten Inhalt verschlüsselt die App mit `verschluessle` aus
-`@cdp/regeln/verschluesselung` und `aktuellerSchluessel()`. Der Server prüft ihn mit
-`Verschluesselt(…)` und speichert Version und Daten. Was er dabei nie sehen darf, prüft
+`@cdp/regeln/verschluesselung` und sendet ihn in `mitSchluessel(…)`, das nach einem Wechsel den neuen
+Schlüssel holt. Der Server prüft ihn mit `Verschluesselt(…)`, fragt im selben Vorgang
+`giltFuerNeues(…)`, antwortet sonst mit 409 und speichert Version und Daten. Was er dabei nie sehen darf, prüft
 `apps/server/test/chat.test.ts`.
 
 Web Crypto und Kamera gibt es im Browser nur über HTTPS oder auf `localhost`.

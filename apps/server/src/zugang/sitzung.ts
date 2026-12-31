@@ -12,7 +12,6 @@ import { oeffentlich } from './mitglied.ts';
 /** Ein angemeldetes Gerät und das Mitglied, dem es gehört. */
 export interface Sitzung {
   id: string;
-  zuletzt: Date | null;
   ich: Ich;
 }
 
@@ -26,17 +25,22 @@ const cookieVon = (anfrage: IncomingMessage) =>
 export async function sitzungVon(
   db: Datenbank,
   anfrage: IncomingMessage,
-): Promise<Sitzung | undefined> {
+): Promise<(Sitzung & { zuletzt: Date | null; name: string | null }) | undefined> {
   const cookie = cookieVon(anfrage);
   if (!cookie) return;
   const [zeile] = await db
-    .select({ id: sitzungen.id, zuletzt: sitzungen.zuletzt, mitglied: mitglieder })
+    .select({
+      id: sitzungen.id,
+      zuletzt: sitzungen.zuletzt,
+      name: sitzungen.name,
+      mitglied: mitglieder,
+    })
     .from(sitzungen)
     .innerJoin(mitglieder, eq(mitglieder.id, sitzungen.mitglied))
     .where(and(eq(sitzungen.hash, hash(cookie)), isNull(mitglieder.ausgeschiedenAm)));
   if (!zeile) return;
-  const { id, zuletzt, mitglied } = zeile;
-  return { id, zuletzt, ich: { ...oeffentlich(mitglied), email: mitglied.email ?? '' } };
+  const { id, zuletzt, name, mitglied } = zeile;
+  return { id, zuletzt, name, ich: { ...oeffentlich(mitglied), email: mitglied.email ?? '' } };
 }
 
 /** So genau weiß die Liste der Geräte, wann eines zuletzt benutzt wurde. */
@@ -50,11 +54,13 @@ export const nurMitglieder =
     if (!gefunden) return void res.status(401).json({ fehler: 'Nicht angemeldet' });
     const { id, zuletzt } = gefunden;
     const jetzt = uhr.jetzt();
-    if (!zuletzt || Math.abs(jetzt.getTime() - zuletzt.getTime()) > GENAU_MS)
-      await db
-        .update(sitzungen)
-        .set({ zuletzt: jetzt, name: geraetename(req.headers['user-agent']) })
-        .where(eq(sitzungen.id, id));
+    const name = geraetename(req.headers['user-agent']);
+    if (
+      name !== gefunden.name ||
+      !zuletzt ||
+      Math.abs(jetzt.getTime() - zuletzt.getTime()) > GENAU_MS
+    )
+      await db.update(sitzungen).set({ zuletzt: jetzt, name }).where(eq(sitzungen.id, id));
     res.locals.sitzung = gefunden;
     next();
   };
