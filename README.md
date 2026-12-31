@@ -37,7 +37,7 @@ Einstellungen erklärt [.env.example](.env.example).
 | ------------------- | ------------------------------------------------------------------ |
 | `apps/web`          | Die App. `src/app/bereiche.ts` sagt, welche Bereiche sichtbar sind |
 | `apps/server`       | Der Server, ein Router je Bereich in `src/bereiche`                |
-| `packages/regeln`   | Regeln für Termine und Geld, für App und Server                    |
+| `packages/regeln`   | Regeln für Termine und Geld, Verschlüsselung, Schnittstelle        |
 | `packages/werkzeug` | Startet alles für Entwicklung und Tests                            |
 
 Hat sich etwas geändert, ruft der Server nach dem Speichern `aenderungen.melde('<bereich>')` auf. Die
@@ -49,6 +49,19 @@ Zeitabhängiges im Server fragt `uhr.jetzt()`, nie `new Date()`. In Playwright s
 Was der Server nach `nurMitglieder` einhängt, ist nur mit Sitzung erreichbar, und `sitzung(res).ich`
 sagt, wer fragt. In Servertests legt `mitglied('Merle')` ein angemeldetes Mitglied an. In Playwright
 ist `page` als Merle angemeldet.
+
+## Verschlüsseln
+
+Texte im Chat kann der Server nicht lesen. Der Schlüssel entsteht in der App des ersten Mitglieds,
+liegt in `src/geraet/schluesselspeicher.ts` und wandert nur als QR-Code auf andere Geräte. Der Server
+kennt davon Version und Kennung.
+
+Für einen weiteren verschlüsselten Inhalt verschlüsselt die App mit `verschluessle` aus
+`@cdp/regeln/verschluesselung` und `aktuellerSchluessel()`. Der Server prüft ihn mit
+`Verschluesselt(…)` und speichert Version und Daten. Was er dabei nie sehen darf, prüft
+`apps/server/test/chat.test.ts`.
+
+Web Crypto und Kamera gibt es im Browser nur über HTTPS oder auf `localhost`.
 
 ## Prüfen
 

@@ -3,7 +3,7 @@ import { Profilbild } from './bausteine';
 
 export const TEXTE = {
   wartet: { titel: 'Verbinde mit dem Server …', text: '' },
-  offen: { titel: 'Der Server ist erreichbar.', text: 'Termine, Chat und Geld kommen noch dazu.' },
+  offen: { titel: 'Der Server ist erreichbar.', text: 'Termine und Geld kommen noch dazu.' },
   getrennt: {
     titel: 'Der Server ist nicht erreichbar.',
     text: 'Die App verbindet sich von selbst wieder.',

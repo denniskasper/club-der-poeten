@@ -1,25 +1,27 @@
 import { Link } from '@tanstack/react-router';
 import { Wallet } from 'lucide-react';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Abspieler } from '@/chat/Sprache';
 import { Aktionen, Eingabe, Reaktionen, Zitat } from '@/chat/teile';
-import { useChat } from '@/chat/useChat';
+import { useNachrichten } from '@/chat/nachrichten';
+import { useChat, type Chat as ChatStand } from '@/chat/useChat';
 import { uhrzeit, wannText } from '@cdp/regeln/datum';
 import { anteile, euroText } from '@cdp/regeln/geld';
 import { mitglied } from '@/domain/mitglieder';
 import { useZustand } from '@/domain/store';
+import { useZugriff } from '@/server/schluessel';
+import { SERVER_FEHLT } from '@/server/zugang';
 import { antwortVon, festgelegterZeitraum, hatOffeneAntwort } from '@cdp/regeln/termine';
-import type { Ausgabe, Termin } from '@cdp/regeln/typen';
+import type { Ausgabe, Nachricht, Termin } from '@cdp/regeln/typen';
 import { Abstimmung, Antwortknoepfe, Bild, farbeVon, Ort, Rueckmeldung } from './bausteine';
+import { IM_CHAT, SICHTBAR } from './bereiche';
 import { useBreit } from './breit';
+import { SoBekommstDuDenCode } from './Geraet';
 import { useIch } from './ich';
 import { KlaerungKarte } from './Klaerung';
 import { TermineSpalte } from './Start';
 
 export function Chat() {
-  const ich = useIch();
-  const { termine, ausgaben } = useZustand();
-  const chat = useChat(ich);
   const breit = useBreit();
   return (
     <div className="flex min-h-0 flex-1">
@@ -27,138 +29,216 @@ export function Chat() {
         <header className="flex h-14 shrink-0 items-center border-b border-line px-5">
           <h1 className="text-xl font-bold tracking-tight">Chat</h1>
         </header>
-        <div ref={chat.verlauf} className="verlauf px-4 pb-5 lg:px-5">
-          {chat.eintraege.map((e) => {
-            if (e.typ === 'tag')
-              return (
-                <p key={e.id} className="pt-7 pb-1 text-center text-[15px] font-semibold text-soft">
-                  {e.text}
-                </p>
-              );
-            if (e.typ === 'neu')
-              return (
-                <p
-                  key={e.id}
-                  data-neu
-                  className="mt-6 flex items-center gap-3 text-[15px] font-semibold text-accent before:h-px before:flex-1 before:bg-accent after:h-px after:flex-1 after:bg-accent"
-                >
-                  {e.text}
-                </p>
-              );
-            const n = e.nachricht;
-            const m = mitglied(n.von);
-            const termin = termine.find((t) => t.id === n.terminId);
-            if (termin)
-              return (
-                <div key={e.id} data-nachricht={n.id} className="pt-6 pb-1 lg:max-w-[30rem]">
-                  <Karte termin={termin} von={n.von === ich ? 'Du' : m.name} />
-                </div>
-              );
-            if (n.ausgabeId)
-              return (
-                <div key={e.id} data-nachricht={n.id} className="pt-5 lg:max-w-[30rem]">
-                  <Ausgabezeile ausgabe={ausgaben.find((a) => a.id === n.ausgabeId)} />
-                </div>
-              );
-            if (n.zahlungId)
-              return (
-                <div key={e.id} data-nachricht={n.id} className="pt-6 pb-1 lg:max-w-[30rem]">
-                  <KlaerungKarte zahlungId={n.zahlungId} von={n.von} />
-                </div>
-              );
-            const eigene = n.von === ich;
+        <Inhalt />
+      </div>
+      {breit && SICHTBAR.termine && <TermineSpalte />}
+    </div>
+  );
+}
+
+function Inhalt() {
+  const zugriff = useZugriff();
+  if (zugriff.data) return zugriff.data.schluessel ? <Geladen /> : <OhneZugang />;
+  return zugriff.isError ? <Getrennt /> : null;
+}
+
+function Geladen() {
+  const { data, isError } = useNachrichten();
+  if (data) return <Gespraech nachrichten={data} />;
+  return isError ? <Getrennt /> : null;
+}
+
+const Getrennt = () => (
+  <p role="alert" className="p-5 text-[17px] text-soft">
+    {SERVER_FEHLT}
+  </p>
+);
+
+/** Angemeldet, aber ohne Schlüssel: Statt eines leeren Chats steht hier der Weg hinein. */
+function OhneZugang() {
+  return (
+    <div className="verlauf px-5 pt-8 pb-10 lg:pr-[calc(100%-32rem)] lg:pl-10">
+      <h2 className="text-3xl font-bold tracking-tight text-balance">
+        Dieses Gerät kann den Chat noch nicht lesen
+      </h2>
+      <p className="mt-3 text-[17px] text-soft">
+        Nachrichten sind verschlüsselt. Mit einem Code von einem anderen Gerät siehst du alle, auch
+        die alten.
+      </p>
+      <SoBekommstDuDenCode />
+      <Link
+        to="/geraet"
+        className="mt-8 grid h-13 w-full place-items-center rounded-full bg-accent text-lg font-semibold text-on-accent active:scale-[.98]"
+      >
+        Code scannen
+      </Link>
+    </div>
+  );
+}
+
+function Gespraech({ nachrichten }: { nachrichten: Nachricht[] }) {
+  const ich = useIch();
+  const { termine, ausgaben } = useZustand();
+  const chat = useChat(ich, nachrichten);
+  return (
+    <>
+      <div
+        ref={chat.verlauf}
+        role="log"
+        aria-label="Chat"
+        tabIndex={0}
+        className="verlauf px-4 pb-5 focus-visible:-outline-offset-2 lg:px-5"
+        onScroll={chat.beimScrollen}
+      >
+        {!chat.eintraege.length && (
+          <p className="pt-7 text-center text-[17px] text-soft">
+            Noch keine Nachrichten. Schreib die erste.
+          </p>
+        )}
+        {chat.eintraege.map((e) => {
+          if (e.typ === 'tag')
             return (
-              <div
+              <p key={e.id} className="pt-7 pb-1 text-center text-[15px] font-semibold text-soft">
+                {e.text}
+              </p>
+            );
+          if (e.typ === 'neu')
+            return (
+              <p
                 key={e.id}
-                data-nachricht={n.id}
-                className={`flex gap-2.5 ${e.anfang ? 'pt-5' : 'pt-1'} ${eigene ? 'justify-end' : ''}`}
+                data-neu
+                className="mt-6 flex items-center gap-3 text-[15px] font-semibold text-accent before:h-px before:flex-1 before:bg-accent after:h-px after:flex-1 after:bg-accent"
               >
-                {!eigene &&
-                  (e.anfang ? <Bild m={m} /> : <span className="w-9 shrink-0" aria-hidden />)}
-                <div
-                  className={`relative flex max-w-[82%] min-w-0 flex-col lg:max-w-[min(82%,30rem)] ${eigene ? 'items-end' : 'items-start'}`}
-                >
-                  {e.anfang && (
-                    <p className="flex items-baseline gap-2 px-1 pb-1 text-[15px]">
-                      {!eigene && (
-                        <span className="font-bold" style={{ color: farbeVon(m.id) }}>
-                          {m.name}
-                        </span>
-                      )}
-                      <span className="text-[13px] text-soft tabular-nums">{uhrzeit(n.zeit)}</span>
-                    </p>
-                  )}
-                  <div
-                    className={`max-w-full overflow-hidden rounded-[18px] ${eigene ? 'bg-eigene' : 'bg-surface'} ${e.anfang ? (eigene ? 'rounded-tr-md' : 'rounded-tl-md') : ''}`}
-                  >
-                    <Zitat
-                      chat={chat}
-                      n={n}
-                      className="border-b border-ink/10 px-4 py-2 text-[15px] text-soft"
-                    />
-                    {n.sprache ? (
-                      <Abspieler
-                        sprache={n.sprache}
-                        offen={chat.aktiv === n.id}
-                        umschalten={() => chat.umschalten(n.id)}
-                      />
-                    ) : (
-                      <button
-                        className="block w-full text-left hover:bg-tint/8"
-                        aria-expanded={chat.aktiv === n.id}
-                        onClick={() => chat.umschalten(n.id)}
-                      >
-                        {n.geloescht && (
-                          <span className="block px-4 py-2.5 text-soft italic">
-                            {eigene
-                              ? 'Du hast diese Nachricht gelöscht'
-                              : 'Diese Nachricht wurde gelöscht'}
-                          </span>
-                        )}
-                        {n.foto && (
-                          <img
-                            src={n.foto.src}
-                            alt={n.foto.alt}
-                            width={n.foto.breite}
-                            height={n.foto.hoehe}
-                            className="w-full"
-                          />
-                        )}
-                        {n.text && (
-                          <span className="block px-4 py-2.5 text-[17px] leading-[1.45] wrap-anywhere whitespace-pre-wrap">
-                            {n.text}
-                          </span>
-                        )}
-                      </button>
-                    )}
-                  </div>
-                  <Reaktionen
-                    chat={chat}
-                    n={n}
-                    className="mt-1.5"
-                    knopf="h-8 rounded-full bg-surface px-2.5"
-                    eigene="bg-eigene font-semibold"
-                  />
-                  <Aktionen
-                    chat={chat}
-                    n={n}
-                    className={`rounded-2xl bg-ground shadow-xl ring-1 ring-line ${eigene ? 'right-0' : 'left-0'}`}
-                  />
-                </div>
+                {e.text}
+              </p>
+            );
+          const n = e.nachricht;
+          const m = mitglied(n.von);
+          const termin = termine.find((t) => t.id === n.terminId);
+          if (termin)
+            return (
+              <div key={e.id} data-nachricht={n.id} className="pt-6 pb-1 lg:max-w-[30rem]">
+                <Karte termin={termin} von={n.von === ich ? 'Du' : m.name} />
               </div>
             );
-          })}
-        </div>
-        <Eingabe
-          chat={chat}
-          className="border-t border-line px-3 py-2 lg:py-3"
-          feld="rounded-[22px] bg-surface px-4 py-2.5"
-          knopf="rounded-full text-accent"
-          senden="rounded-full bg-accent text-on-accent"
-        />
+          if (n.ausgabeId)
+            return (
+              <div key={e.id} data-nachricht={n.id} className="pt-5 lg:max-w-[30rem]">
+                <Ausgabezeile ausgabe={ausgaben.find((a) => a.id === n.ausgabeId)} />
+              </div>
+            );
+          if (n.zahlungId)
+            return (
+              <div key={e.id} data-nachricht={n.id} className="pt-6 pb-1 lg:max-w-[30rem]">
+                <KlaerungKarte zahlungId={n.zahlungId} von={n.von} />
+              </div>
+            );
+          const eigene = n.von === ich;
+          return (
+            <div
+              key={e.id}
+              data-nachricht={n.id}
+              className={`flex gap-2.5 ${e.anfang ? 'pt-5' : 'pt-1'} ${eigene ? 'justify-end' : ''}`}
+            >
+              {!eigene &&
+                (e.anfang ? <Bild m={m} /> : <span className="w-9 shrink-0" aria-hidden />)}
+              <div
+                className={`relative flex max-w-[82%] min-w-0 flex-col lg:max-w-[min(82%,30rem)] ${eigene ? 'items-end' : 'items-start'}`}
+              >
+                {e.anfang && (
+                  <p className="flex items-baseline gap-2 px-1 pb-1 text-[15px]">
+                    {!eigene && (
+                      <span className="font-bold" style={{ color: farbeVon(m.id) }}>
+                        {m.name}
+                      </span>
+                    )}
+                    <span className="text-[13px] text-soft tabular-nums">{uhrzeit(n.zeit)}</span>
+                  </p>
+                )}
+                <div
+                  className={`max-w-full overflow-hidden rounded-[18px] ${eigene ? 'bg-eigene' : 'bg-surface'} ${e.anfang ? (eigene ? 'rounded-tr-md' : 'rounded-tl-md') : ''}`}
+                >
+                  <Zitat
+                    chat={chat}
+                    n={n}
+                    className="border-b border-ink/10 px-4 py-2 text-[15px] text-soft"
+                  />
+                  {n.sprache ? (
+                    <Abspieler
+                      sprache={n.sprache}
+                      offen={chat.aktiv === n.id}
+                      umschalten={() => chat.umschalten(n.id)}
+                    />
+                  ) : (
+                    <Blase chat={chat} n={n}>
+                      {n.geloescht && (
+                        <span className="block px-4 py-2.5 text-soft italic">
+                          {eigene
+                            ? 'Du hast diese Nachricht gelöscht'
+                            : 'Diese Nachricht wurde gelöscht'}
+                        </span>
+                      )}
+                      {n.unlesbar && (
+                        <span className="block px-4 py-2.5 text-soft italic">
+                          Dieses Gerät kann diese Nachricht nicht lesen
+                        </span>
+                      )}
+                      {n.foto && (
+                        <img
+                          src={n.foto.src}
+                          alt={n.foto.alt}
+                          width={n.foto.breite}
+                          height={n.foto.hoehe}
+                          className="w-full"
+                        />
+                      )}
+                      {n.text && (
+                        <span className="block px-4 py-2.5 text-[17px] leading-[1.45] wrap-anywhere whitespace-pre-wrap">
+                          {n.text}
+                        </span>
+                      )}
+                    </Blase>
+                  )}
+                </div>
+                <Reaktionen
+                  chat={chat}
+                  n={n}
+                  className="mt-1.5"
+                  knopf="h-8 rounded-full bg-surface px-2.5"
+                  eigene="bg-eigene font-semibold"
+                />
+                <Aktionen
+                  chat={chat}
+                  n={n}
+                  className={`rounded-2xl bg-ground shadow-xl ring-1 ring-line ${eigene ? 'right-0' : 'left-0'}`}
+                />
+              </div>
+            </div>
+          );
+        })}
       </div>
-      {breit && <TermineSpalte />}
-    </div>
+      <Eingabe
+        chat={chat}
+        className="border-t border-line px-3 py-2 lg:py-3"
+        feld="rounded-[22px] bg-surface px-4 py-2.5"
+        knopf="rounded-full text-accent"
+        senden="rounded-full bg-accent text-on-accent"
+      />
+    </>
+  );
+}
+
+/** Antippen öffnet die Aktionen, sobald der Chat welche hat. */
+function Blase({ chat, n, children }: { chat: ChatStand; n: Nachricht; children: ReactNode }) {
+  if (!IM_CHAT.aktionen) return children;
+  return (
+    <button
+      className="block w-full text-left hover:bg-tint/8"
+      aria-expanded={chat.aktiv === n.id}
+      onClick={() => chat.umschalten(n.id)}
+    >
+      {children}
+    </button>
   );
 }
 

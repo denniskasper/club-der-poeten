@@ -4,6 +4,7 @@ import { zeitIso } from '@cdp/regeln/datum';
 import { zuKlaeren } from '@cdp/regeln/geld';
 import { mitglied } from '@/domain/mitglieder';
 import { ungelesene, useZustand } from '@/domain/store';
+import { useZugriff } from '@/server/schluessel';
 import { Bild } from './bausteine';
 import { SICHTBAR } from './bereiche';
 import { useBreit } from './breit';
@@ -12,6 +13,8 @@ import { useIch } from './ich';
 /** Navigation und Platz für die Seite, am Handy untereinander, am Computer nebeneinander. */
 export function Rahmen() {
   const breit = useBreit();
+  // Auf dem Gerät des ersten Mitglieds entsteht dabei der Schlüssel, egal welche Seite offen ist.
+  useZugriff();
   return (
     <main className="relative h-dvh w-full overflow-hidden">
       <div className="mx-auto flex h-full max-w-[640px] flex-col lg:max-w-[1440px] lg:flex-row">

@@ -9,7 +9,7 @@ export const SICHTBAR: Record<Bereich, boolean> = {
   termine: false,
 
   // Chat
-  chat: false,
+  chat: true,
 
   // Geld und „Ausgabe eintragen“
   geld: false,
@@ -18,5 +18,13 @@ export const SICHTBAR: Record<Bereich, boolean> = {
   profil: true,
 
   // „Gerät hinzufügen“
-  geraet: false,
+  geraet: true,
+};
+
+/** Was der Chat schon kann. Der Rest folgt dem Prototyp, ist aber noch nicht mit dem Server verbunden. */
+export const IM_CHAT: Record<'aktionen' | 'fotos' | 'sprache', boolean> = {
+  // Antworten, reagieren, kopieren und löschen
+  aktionen: false,
+  fotos: false,
+  sprache: false,
 };
