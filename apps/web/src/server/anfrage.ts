@@ -24,6 +24,9 @@ export async function frage<T>(pfad: string, init?: RequestInit): Promise<T> {
   return (antwort.status === 204 ? undefined : await antwort.json()) as T;
 }
 
+/** Bei schlechtem Netz bleibt eine Anfrage sonst minutenlang hängen. */
+export const zeitgrenze = () => AbortSignal.timeout(20_000);
+
 let unterwegs = 0;
 /** Ein Neuladen könnte jetzt verlieren, was gerade zum Server geht. */
 export const sendetGerade = () => unterwegs > 0;
@@ -33,12 +36,14 @@ export const sende = <T = void>(
   methode: 'POST' | 'PUT' | 'DELETE',
   pfad: string,
   inhalt?: unknown,
+  abbruch?: AbortSignal,
 ) => {
   unterwegs++;
   return frage<T>(pfad, {
     method: methode,
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(inhalt),
+    signal: abbruch,
   }).finally(() => unterwegs--);
 };
 

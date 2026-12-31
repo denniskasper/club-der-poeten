@@ -2,13 +2,15 @@ import { Link, Outlet, useRouterState } from '@tanstack/react-router';
 import { CalendarDays, MessageCircle, Plus, Wallet } from 'lucide-react';
 import { zeitIso } from '@cdp/regeln/datum';
 import { zuKlaeren } from '@cdp/regeln/geld';
+import { useUngelesen } from '@/chat/gelesen';
 import { mitglied } from '@/domain/mitglieder';
-import { ungelesene, useZustand } from '@/domain/store';
+import { useZustand } from '@/domain/store';
 import { useZugriff } from '@/server/schluessel';
 import { Bild } from './bausteine';
 import { SICHTBAR } from './bereiche';
 import { useBreit } from './breit';
 import { useIch } from './ich';
+import { Verbindungshinweis } from './Verbindungshinweis';
 
 /** Navigation und Platz für die Seite, am Handy untereinander, am Computer nebeneinander. */
 export function Rahmen() {
@@ -20,6 +22,7 @@ export function Rahmen() {
       <div className="mx-auto flex h-full max-w-[640px] flex-col lg:max-w-[1440px] lg:flex-row">
         {breit && <Seitenleiste />}
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+          <Verbindungshinweis />
           <Outlet />
         </div>
         {!breit && <Leiste />}
@@ -42,7 +45,7 @@ function Zaehler({ anzahl }: { anzahl: number }) {
 function useZahlen() {
   const ich = useIch();
   const zustand = useZustand();
-  const neu = ungelesene(zustand, ich).length;
+  const neu = useUngelesen();
   const klaeren = zuKlaeren(zustand.zahlungen, ich, zeitIso(new Date())).length;
   return {
     neu,

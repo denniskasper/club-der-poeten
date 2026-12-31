@@ -13,7 +13,7 @@ import { mitglied } from '@/domain/mitglieder';
 import { loescheFuerAlle, loescheFuerMich, reagiere, sende } from '@/domain/store';
 import type { Foto, Nachricht } from '@cdp/regeln/typen';
 import { FOTO_FEHLER, liesFoto } from '@/foto';
-import { sendeText } from './nachrichten';
+import { sendeText } from './postausgang';
 import { Aufnahmeleiste } from './Sprache';
 import { useAufnahme } from './useAufnahme';
 import type { Chat } from './useChat';
@@ -232,29 +232,12 @@ export function Eingabe({
   const aufnahme = useAufnahme();
   const hinweis = fehler || aufnahme.fehler;
 
-  const [laeuft, setLaeuft] = useState(false);
-  /** Was zuletzt nicht ankam. Vielleicht fehlte nur die Antwort, dann hat der Server es schon. */
-  const gescheitert = useRef<{ id: string; text: string }>(undefined);
-
-  async function abschicken() {
-    if (!bereit || laeuft) return;
-    const neu = text.trim();
-    const id = gescheitert.current?.text === neu ? gescheitert.current.id : crypto.randomUUID();
-    setLaeuft(true);
+  function abschicken() {
+    if (!bereit) return;
     setFehler('');
     setText('');
     textfeld.current?.focus();
-    try {
-      await sendeText(chat.ich, id, neu);
-      gescheitert.current = undefined;
-    } catch {
-      gescheitert.current = { id, text: neu };
-      // Inzwischen Getipptes bleibt darunter stehen.
-      setText((t) => (t ? `${neu}\n${t}` : neu));
-      setFehler('Die Nachricht wurde nicht gesendet. Versuche es gleich noch einmal.');
-    } finally {
-      setLaeuft(false);
-    }
+    sendeText(chat.ich, text.trim());
   }
 
   async function sendeAufnahme() {
@@ -283,7 +266,7 @@ export function Eingabe({
       data-entwurf={bereit || undefined}
       onSubmit={(e) => {
         e.preventDefault();
-        void abschicken();
+        abschicken();
       }}
     >
       {chat.antwortAuf && (
@@ -377,7 +360,7 @@ export function Eingabe({
             const tastatur = matchMedia('(pointer: fine)').matches;
             if (e.key === 'Enter' && !e.shiftKey && tastatur && !e.nativeEvent.isComposing) {
               e.preventDefault();
-              void abschicken();
+              abschicken();
             }
           }}
         />

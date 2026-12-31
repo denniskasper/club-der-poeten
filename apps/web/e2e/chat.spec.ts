@@ -303,27 +303,6 @@ test('ein fremder Code und eine gesperrte Kamera erklären, was zu tun ist', asy
   for (const p of [tarek, fremder, gesperrt]) await p.context().close();
 });
 
-test('was nicht gesendet wurde, bleibt im Textfeld und kommt danach nur einmal an', async ({
-  page,
-}) => {
-  await page.goto('/chat');
-  await expect(verlauf(page)).toBeVisible();
-  // Der Server speichert die Nachricht, seine Antwort geht aber verloren.
-  await page.route('**/api/nachrichten', async (r) => {
-    if (r.request().method() !== 'POST') return r.fallback();
-    await r.fetch();
-    await r.abort();
-  });
-  await schreibe(page, 'Kommt das an?');
-  await expect(page.getByRole('alert')).toContainText('nicht gesendet');
-  await expect(page.getByRole('textbox', { name: 'Nachricht' })).toHaveValue('Kommt das an?');
-  await page.unroute('**/api/nachrichten');
-  await page.getByRole('button', { name: 'Senden' }).click();
-  await expect(page.getByRole('textbox', { name: 'Nachricht' })).toHaveValue('');
-  await expect(verlauf(page).getByText('Kommt das an?')).toHaveCount(1);
-  await expect(page.getByRole('alert')).toHaveCount(0);
-});
-
 test('Neues holt niemanden weg, der weiter oben liest', async ({ page, browser, server }) => {
   const tarek = await tritBei(page, browser, server, 'Tarek');
   await scanne(tarek, await zeigeCode(page));

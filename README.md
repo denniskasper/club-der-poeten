@@ -41,7 +41,12 @@ Einstellungen erklärt [.env.example](.env.example).
 | `packages/betrieb`  | Docker Compose und Sicherung für den eigenen Server                |
 
 Hat sich etwas geändert, ruft der Server nach dem Speichern `aenderungen.melde('<bereich>')` auf. Die
-App lädt dann alle Abfragen neu, deren `queryKey` mit diesem Bereich beginnt.
+App lädt dann alle Abfragen neu, deren `queryKey` mit diesem Bereich beginnt. `chat/gelesen` meint
+darin nur `['chat', 'gelesen']`. Was andere nicht erfahren sollen, geht mit `aenderungen.meldeNur(…)`
+allein an die Geräte eines Mitglieds.
+
+`GET /api/nachrichten` liefert nur den neuesten Teil des Chats, ältere Nachrichten kommen beim
+Hochscrollen dazu. In Playwright legt `server.schreibeAls(…)` auch tausende auf einmal an.
 
 Zeitabhängiges im Server fragt `uhr.jetzt()`, nie `new Date()`. In Playwright stellt
 `server.stelleUhr(…)` diese Uhr, in Servertests `PUT /api/test/uhr`.

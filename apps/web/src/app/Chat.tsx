@@ -1,9 +1,10 @@
 import { Link } from '@tanstack/react-router';
-import { Wallet } from 'lucide-react';
+import { CircleAlert, Wallet } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { Abspieler } from '@/chat/Sprache';
 import { Aktionen, Eingabe, Reaktionen, Zitat } from '@/chat/teile';
-import { useNachrichten } from '@/chat/nachrichten';
+import { useNachrichten, type Verlauf } from '@/chat/nachrichten';
+import { sendeErneut, verwirf } from '@/chat/postausgang';
 import { useChat, type Chat as ChatStand } from '@/chat/useChat';
 import { uhrzeit, wannText } from '@cdp/regeln/datum';
 import { anteile, euroText } from '@cdp/regeln/geld';
@@ -43,9 +44,9 @@ function Inhalt() {
 }
 
 function Geladen() {
-  const { data, isError } = useNachrichten();
-  if (data) return <Gespraech nachrichten={data} />;
-  return isError ? <Getrennt /> : null;
+  const { data, isError, isFetching, isPaused } = useNachrichten();
+  if (data) return <Gespraech daten={data} frisch={!isFetching} />;
+  return isError || isPaused ? <Getrennt /> : null;
 }
 
 const Getrennt = () => (
@@ -76,12 +77,12 @@ function OhneZugang() {
   );
 }
 
-function Gespraech({ nachrichten }: { nachrichten: Nachricht[] }) {
+function Gespraech({ daten, frisch }: { daten: Verlauf; frisch: boolean }) {
   const ich = useIch();
   const { termine, ausgaben } = useZustand();
   // Kommt jemand Neues erst nach seiner Nachricht an, steht dann doch der Name da.
   useMitglieder();
-  const chat = useChat(ich, nachrichten);
+  const chat = useChat(ich, daten, frisch);
   return (
     <>
       <div
@@ -89,9 +90,20 @@ function Gespraech({ nachrichten }: { nachrichten: Nachricht[] }) {
         role="log"
         aria-label="Chat"
         tabIndex={0}
-        className="verlauf px-4 pb-5 focus-visible:-outline-offset-2 lg:px-5"
+        className="verlauf px-4 pb-5 [overflow-anchor:none] focus-visible:-outline-offset-2 lg:px-5"
         onScroll={chat.beimScrollen}
       >
+        {chat.aeltere && (
+          <div className="grid h-13 place-items-center text-[15px] text-soft">
+            {chat.aeltere.stand === 'fehler' ? (
+              <button className="h-11 font-semibold text-accent" onClick={chat.aeltere.lade}>
+                Ältere Nachrichten laden
+              </button>
+            ) : (
+              chat.aeltere.stand && 'Ältere Nachrichten werden geladen …'
+            )}
+          </div>
+        )}
         {!chat.eintraege.length && (
           <p className="pt-7 text-center text-[17px] text-soft">
             Noch keine Nachrichten. Schreib die erste.
@@ -158,7 +170,7 @@ function Gespraech({ nachrichten }: { nachrichten: Nachricht[] }) {
                   </p>
                 )}
                 <div
-                  className={`max-w-full overflow-hidden rounded-[18px] ${eigene ? 'bg-eigene' : 'bg-surface'} ${e.anfang ? (eigene ? 'rounded-tr-md' : 'rounded-tl-md') : ''}`}
+                  className={`max-w-full overflow-hidden rounded-[18px] ${e.ungesendet === 'unterwegs' ? 'opacity-60' : ''} ${eigene ? 'bg-eigene' : 'bg-surface'} ${e.anfang ? (eigene ? 'rounded-tr-md' : 'rounded-tl-md') : ''}`}
                 >
                   <Zitat
                     chat={chat}
@@ -172,7 +184,7 @@ function Gespraech({ nachrichten }: { nachrichten: Nachricht[] }) {
                       umschalten={() => chat.umschalten(n.id)}
                     />
                   ) : (
-                    <Blase chat={chat} n={n}>
+                    <Blase chat={chat} n={n} fest={!!e.ungesendet}>
                       {n.geloescht && (
                         <span className="block px-4 py-2.5 text-soft italic">
                           {eigene
@@ -202,6 +214,8 @@ function Gespraech({ nachrichten }: { nachrichten: Nachricht[] }) {
                     </Blase>
                   )}
                 </div>
+                {e.ungesendet === 'unterwegs' && <span className="sr-only">Wird gesendet</span>}
+                {e.ungesendet === 'gescheitert' && <NichtGesendet id={n.id} />}
                 <Reaktionen
                   chat={chat}
                   n={n}
@@ -230,9 +244,37 @@ function Gespraech({ nachrichten }: { nachrichten: Nachricht[] }) {
   );
 }
 
+function NichtGesendet({ id }: { id: string }) {
+  return (
+    <p className="flex w-max max-w-[calc(100vw-2rem)] flex-wrap items-center justify-end gap-x-3 px-1 text-sm">
+      <span className="flex items-center gap-1.5 font-semibold text-aufnahme">
+        <CircleAlert size={16} aria-hidden />
+        Nicht gesendet
+      </span>
+      <button className="h-11 font-semibold text-accent" onClick={() => sendeErneut(id)}>
+        Erneut senden
+      </button>
+      <button className="h-11 text-soft" onClick={() => verwirf(id)}>
+        Verwerfen
+      </button>
+    </p>
+  );
+}
+
 /** Antippen öffnet die Aktionen, sobald der Chat welche hat. */
-function Blase({ chat, n, children }: { chat: ChatStand; n: Nachricht; children: ReactNode }) {
-  if (!IM_CHAT.aktionen) return children;
+function Blase({
+  chat,
+  n,
+  fest,
+  children,
+}: {
+  chat: ChatStand;
+  n: Nachricht;
+  /** Noch nicht gesendet, dann gibt es darauf auch keine Aktionen. */
+  fest: boolean;
+  children: ReactNode;
+}) {
+  if (!IM_CHAT.aktionen || fest) return children;
   return (
     <button
       className="block w-full text-left hover:bg-tint/8"
