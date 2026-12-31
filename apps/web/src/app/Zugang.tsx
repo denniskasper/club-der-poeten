@@ -141,7 +141,7 @@ export function Zugang({
               autoComplete="one-time-code"
               placeholder="0000 0000"
               value={code}
-              className="w-full bg-transparent text-[44px] leading-tight font-bold tracking-[-0.035em] tabular-nums placeholder:text-soft/60"
+              className="h-20 w-full min-w-0 rounded-2xl bg-tint/6 px-4 text-center text-[40px] font-bold tracking-[-0.02em] tabular-nums caret-accent outline-offset-0 placeholder:text-soft/40 focus-visible:outline-accent"
               onChange={(e) => {
                 const ziffern = e.target.value.replaceAll(/\D/g, '').slice(0, 8);
                 setCode(ziffern.replace(/^(\d{4})(?=\d)/, '$1 '));
