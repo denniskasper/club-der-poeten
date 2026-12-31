@@ -3,7 +3,15 @@ import type { Mitglied, MitgliedId } from './typen.ts';
 
 /** Jeder Bereich der App lädt seine Daten für sich. */
 export type Bereich =
-  'zustand' | 'mitglieder' | 'einladungen' | 'schluessel' | 'chat' | 'termine' | 'geld';
+  | 'zustand'
+  | 'mitglieder'
+  | 'einladungen'
+  | 'schluessel'
+  | 'chat'
+  // Nur, was dieses Mitglied gelesen hat. Der Verlauf selbst ist gleich geblieben.
+  | 'chat/gelesen'
+  | 'termine'
+  | 'geld';
 
 /** Antwort auf `GET /api/zustand`. */
 export interface Zustand {
@@ -60,6 +68,19 @@ export interface GesendeteNachricht {
   /** ISO 8601 in UTC. */
   zeit: string;
   inhalt: Verschluesselt;
+}
+
+/**
+ * So viele Nachrichten liefert `GET /api/nachrichten` auf einmal. Kommen weniger, gibt es keine
+ * älteren. Mit `?vor=<id>` kommen die davor, mit `?ab=<id>` alle ab dieser.
+ */
+export const NACHRICHTEN_JE_SEITE = 100;
+
+/** Antwort auf `GET /api/gelesen`. Sie gilt für alle Geräte des Mitglieds, andere sehen sie nicht. */
+export interface Ungelesen {
+  anzahl: number;
+  /** Die erste ungelesene Nachricht. */
+  ab: string | null;
 }
 
 export interface Nachrichteninhalt {

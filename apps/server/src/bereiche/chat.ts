@@ -1,14 +1,24 @@
-import type { GesendeteNachricht } from '@cdp/regeln/schnittstelle';
-import { asc, eq } from 'drizzle-orm';
-import { Router } from 'express';
+import {
+  NACHRICHTEN_JE_SEITE,
+  type GesendeteNachricht,
+  type Ungelesen,
+} from '@cdp/regeln/schnittstelle';
+import { and, asc, count, desc, eq, gt, gte, lt, min, ne } from 'drizzle-orm';
+import { Router, type Response } from 'express';
 import { z } from 'zod';
-import { nachrichten as tabelle, schluessel } from '../db/schema.ts';
+import { mitglieder, nachrichten as tabelle, schluessel } from '../db/schema.ts';
 import type { Dienste } from '../dienste.ts';
 import { sitzung } from '../zugang/sitzung.ts';
 import { Verschluesselt } from '../zugang/verschluesselt.ts';
 
 // `strictObject`, damit nie Klartext neben dem Verschlüsselten ankommt.
 const Neu = z.strictObject({ id: z.uuid(), inhalt: Verschluesselt(60_000) });
+
+const Teil = z.strictObject({ vor: z.uuid().optional(), ab: z.uuid().optional() });
+const Gelesen = z.strictObject({ bis: z.uuid() });
+
+/** So viel Ungelesenes lädt die App höchstens auf einmal, damit der Chat schnell öffnet. */
+const UNGELESEN_HOECHSTENS = 500;
 
 const alsNachricht = (n: typeof tabelle.$inferSelect): GesendeteNachricht => ({
   id: n.id,
@@ -21,9 +31,80 @@ const alsNachricht = (n: typeof tabelle.$inferSelect): GesendeteNachricht => ({
 export function chat({ db, uhr, aenderungen }: Dienste) {
   const router = Router();
 
-  router.get('/nachrichten', async (_req, res) => {
-    const alle = await db.select().from(tabelle).orderBy(asc(tabelle.nummer));
-    res.json(alle.map(alsNachricht));
+  const nummerVon = async (id: string) =>
+    (await db.select({ nummer: tabelle.nummer }).from(tabelle).where(eq(tabelle.id, id)))[0]
+      ?.nummer;
+  const unbekannt = (res: Response) =>
+    void res.status(404).json({ fehler: 'Diese Nachricht gibt es nicht' });
+
+  /** Was andere seit dem Beitritt geschrieben haben und dieses Mitglied noch nicht gelesen hat. */
+  const ungelesene = async (ich: string) => {
+    const [zeile] = await db
+      .select({ anzahl: count(), ab: min(tabelle.nummer) })
+      .from(tabelle)
+      .innerJoin(mitglieder, eq(mitglieder.id, ich))
+      .where(
+        and(
+          gt(tabelle.nummer, mitglieder.gelesenBis),
+          gte(tabelle.zeit, mitglieder.dabeiSeit),
+          ne(tabelle.von, ich),
+        ),
+      );
+    return zeile!;
+  };
+
+  /** Die neuesten vor einer Nummer, aufsteigend. */
+  const neueste = async (anzahl: number, vor?: number) =>
+    (
+      await db
+        .select()
+        .from(tabelle)
+        .where(vor === undefined ? undefined : lt(tabelle.nummer, vor))
+        .orderBy(desc(tabelle.nummer))
+        .limit(anzahl)
+    ).reverse();
+  const alleAb = (nummer: number) =>
+    db.select().from(tabelle).where(gte(tabelle.nummer, nummer)).orderBy(asc(tabelle.nummer));
+
+  router.get('/nachrichten', async (req, res) => {
+    const teil = Teil.parse(req.query);
+    const grenze = teil.vor ?? teil.ab;
+    if (grenze) {
+      const nummer = await nummerVon(grenze);
+      if (nummer === undefined) return unbekannt(res);
+      const zeilen = teil.vor ? await neueste(NACHRICHTEN_JE_SEITE, nummer) : await alleAb(nummer);
+      return void res.json(zeilen.map(alsNachricht));
+    }
+    let zeilen = await neueste(NACHRICHTEN_JE_SEITE);
+    // Reicht das nicht bis zum Ungelesenen, kommt es mit, damit man dort anfangen kann zu lesen.
+    const { anzahl, ab } = await ungelesene(sitzung(res).ich.id);
+    if (ab !== null && zeilen[0] && ab < zeilen[0].nummer && anzahl <= UNGELESEN_HOECHSTENS)
+      zeilen = await alleAb(ab);
+    res.json(zeilen.map(alsNachricht));
+  });
+
+  router.get('/gelesen', async (_req, res) => {
+    const { anzahl, ab } = await ungelesene(sitzung(res).ich.id);
+    const [erste] =
+      ab === null
+        ? []
+        : await db.select({ id: tabelle.id }).from(tabelle).where(eq(tabelle.nummer, ab));
+    res.json({ anzahl, ab: erste?.id ?? null } satisfies Ungelesen);
+  });
+
+  router.put('/gelesen', async (req, res) => {
+    const { bis } = Gelesen.parse(req.body);
+    const { ich } = sitzung(res);
+    const nummer = await nummerVon(bis);
+    if (nummer === undefined) return unbekannt(res);
+    // Nur vorwärts: Ein Gerät, das hinterherhinkt, macht nichts wieder ungelesen.
+    const weiter = await db
+      .update(mitglieder)
+      .set({ gelesenBis: nummer })
+      .where(and(eq(mitglieder.id, ich.id), lt(mitglieder.gelesenBis, nummer)))
+      .returning({ id: mitglieder.id });
+    if (weiter.length) aenderungen.meldeNur(ich.id, 'chat/gelesen');
+    res.status(204).end();
   });
 
   router.post('/nachrichten', async (req, res) => {

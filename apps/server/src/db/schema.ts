@@ -7,6 +7,8 @@ export const mitglieder = pgTable('mitglieder', {
   /** Immer klein geschrieben. */
   email: text().notNull().unique(),
   dabeiSeit: timestamp('dabei_seit', { withTimezone: true }).notNull(),
+  /** Die `nummer` der letzten gelesenen Nachricht. Andere Mitglieder erfahren sie nicht. */
+  gelesenBis: bigint('gelesen_bis', { mode: 'number' }).notNull().default(0),
 });
 
 // Einladungslinks, Codes und Sitzungen sind Geheimnisse. Hier steht davon nur ein Hash.
