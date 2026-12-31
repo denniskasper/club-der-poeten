@@ -17,7 +17,7 @@ export const SICHTBAR: Record<Bereich, boolean> = {
   // Profil und „Leute einladen“
   profil: true,
 
-  // „Gerät hinzufügen“
+  // „Gerät hinzufügen“ und Wiederherstellungscode
   geraet: true,
 };
 

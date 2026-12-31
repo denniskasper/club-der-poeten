@@ -134,3 +134,19 @@ export const antworten = pgTable(
   },
   (t) => [primaryKey({ columns: [t.termin, t.mitglied] })],
 );
+
+/** Höchstens eine je Mitglied. Ein neuer Wiederherstellungscode ersetzt sie. */
+export const wiederherstellungen = pgTable('wiederherstellungen', {
+  mitglied: uuid()
+    .primaryKey()
+    .references(() => mitglieder.id),
+  /** Vergibt das Gerät. Daran erkennt es, ob der Code, den es noch zeigt, der gültige ist. */
+  kennung: uuid().notNull(),
+  /** Welcher Schlüssel darin steckt. */
+  version: integer()
+    .notNull()
+    .references(() => schluessel.version),
+  /** Der Schlüssel, verschlüsselt mit dem Code. Der Code selbst kommt hier nie an. */
+  daten: text().notNull(),
+  seit: timestamp({ withTimezone: true }).notNull(),
+});

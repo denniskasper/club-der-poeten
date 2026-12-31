@@ -127,7 +127,8 @@ export function Zugang({
               gleich per E-Mail. Er gilt zehn Minuten.
             </>
           )}{' '}
-          Mehr als fünf Codes je Stunde schicken wir nicht an eine Adresse.
+          Über denselben Internetanschluss schicken wir einer Adresse höchstens fünf Codes je
+          Stunde. Kommt keiner mehr, versuche es über ein anderes Netz oder in einer Stunde wieder.
         </p>
         <form
           noValidate

@@ -3,12 +3,21 @@ import type { Mitglied, MitgliedId, Termin } from './typen.ts';
 
 /** Jeder Bereich der App lädt seine Daten für sich. */
 export type Bereich =
-  'zustand' | 'mitglieder' | 'einladungen' | 'schluessel' | 'chat' | 'termine' | 'geld';
+  | 'zustand'
+  | 'mitglieder'
+  | 'einladungen'
+  | 'schluessel'
+  | 'wiederherstellung'
+  | 'chat'
+  | 'termine'
+  | 'geld';
 
 /** Antwort auf `GET /api/zustand`. */
 export interface Zustand {
   /** Die Uhr des Servers, ISO 8601 in UTC. */
   zeit: string;
+  /** Der Commit, aus dem der Server gebaut ist, oder „unbekannt“. */
+  fassung: string;
 }
 
 /** Antwort auf `GET /api/ich` und auf den richtigen Code. */
@@ -51,6 +60,16 @@ export interface Verschluesselt {
 export interface Schluesselstand {
   version: number;
   kennung: string;
+}
+
+/**
+ * Der Schlüssel, verschlüsselt mit dem Wiederherstellungscode eines Mitglieds. Der Code selbst
+ * erreicht den Server nie. `GET /api/wiederherstellung` antwortet damit oder mit `null`.
+ */
+export interface Wiederherstellung {
+  /** Zufällig und nicht geheim. Jeder neue Code bekommt eine neue. */
+  kennung: string;
+  inhalt: Verschluesselt;
 }
 
 /** Eine Nachricht, wie der Server sie kennt. Verschlüsselt ist ein `Nachrichteninhalt`. */

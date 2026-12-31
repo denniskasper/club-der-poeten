@@ -1,5 +1,5 @@
 import { alsZugangscode, type Gruppenschluessel } from '@cdp/regeln/verschluesselung';
-import { useNavigate } from '@tanstack/react-router';
+import { Link, useNavigate } from '@tanstack/react-router';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { encode } from 'uqr';
 import { qrScan } from '@/geraet/qrscan';
@@ -108,7 +108,7 @@ function QrCode({ inhalt }: { inhalt: string }) {
 
 const FALSCH =
   'Dieser Code gehört nicht zu diesem Club. Den richtigen findest du unter „Gerät hinzufügen“.';
-const SPEICHERN =
+export const SPEICHERN =
   'Der Zugang ließ sich auf diesem Gerät nicht speichern. Öffne die App nicht im privaten Modus.';
 
 /** Woran es liegt, dass kein Kamerabild kommt. */
@@ -183,6 +183,12 @@ function Scannen() {
         </p>
       )}
       <SoBekommstDuDenCode />
+      <Link
+        to="/wiederherstellung"
+        className="mt-4 flex min-h-11 w-fit items-center font-semibold text-accent"
+      >
+        Wiederherstellungscode eingeben
+      </Link>
     </Rahmen>
   );
 }

@@ -180,6 +180,7 @@ test.describe('ohne Anmeldung', () => {
       await page.evaluate(() => sessionStorage.clear());
       await page.reload();
       await fordereCode(page, email);
+      await expect(page.getByText('höchstens fünf Codes je Stunde')).toBeVisible();
       await gibCodeEin(page, '1234 5678', 'Anmelden');
       await expect(page.getByRole('alert')).toHaveText(
         'Der Code stimmt nicht. Schau noch einmal nach.',

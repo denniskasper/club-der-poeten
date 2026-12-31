@@ -36,6 +36,8 @@ test('Bereiche ohne Verbindung zum Server sind nicht sichtbar', async ({ page })
 test('Testleiste und Beispieldaten sind weg', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByRole('heading', { name: leer })).toBeVisible();
+  // Der Wiederherstellungscode kommt zuerst und gehört nicht zu den Beispieldaten.
+  await page.getByRole('button', { name: 'Ich habe ihn aufbewahrt' }).click();
   await expect(page.getByRole('button')).toHaveCount(0);
   await expect(page.getByRole('combobox')).toHaveCount(0);
   await expect(page.getByText(/Jonte|Tarek|Testleiste/)).toHaveCount(0);

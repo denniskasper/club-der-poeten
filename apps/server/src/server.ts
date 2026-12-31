@@ -12,6 +12,7 @@ import { schluessel } from './bereiche/schluessel.ts';
 import { termine } from './bereiche/termine.ts';
 import { testpost } from './bereiche/testpost.ts';
 import { testuhr } from './bereiche/testuhr.ts';
+import { wiederherstellung } from './bereiche/wiederherstellung.ts';
 import { zustand } from './bereiche/zustand.ts';
 import { oeffneDatenbank } from './db/datenbank.ts';
 import type { Dienste } from './dienste.ts';
@@ -41,14 +42,14 @@ const beiFehler: ErrorRequestHandler = (fehler, _req, res, _next) => {
 
 export async function starteServer(einstellungen: Einstellungen) {
   const { db, schliesse } = await oeffneDatenbank(einstellungen.DATABASE_URL);
-  const app = express().disable('x-powered-by');
+  const app = express().disable('x-powered-by').set('trust proxy', einstellungen.PROXY);
   const http = createServer(app);
   const aenderungen = neueAenderungen(http, (anfrage) => sitzungVon(db, anfrage));
   const dienste: Dienste = { db, uhr: neueUhr(), aenderungen, post: neuePost(einstellungen) };
 
   const api = express.Router();
   api.use(express.json());
-  api.use(zustand(dienste));
+  api.use(zustand(dienste, einstellungen.FASSUNG));
   if (einstellungen.TESTUHR === 'an') api.use(testuhr(dienste));
   if (einstellungen.TESTPOST === 'an') api.use(testpost(dienste));
   api.use(anmeldung(dienste, einstellungen.NODE_ENV === 'production'));
@@ -57,6 +58,7 @@ export async function starteServer(einstellungen: Einstellungen) {
   api.use(mitglieder(dienste));
   api.use(einladungen(dienste));
   api.use(schluessel(dienste));
+  api.use(wiederherstellung(dienste));
   api.use(chat(dienste));
   api.use(termine(dienste));
   api.use((_req, res) => void res.status(404).json({ fehler: 'Nicht gefunden' }));

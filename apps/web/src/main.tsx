@@ -23,6 +23,7 @@ import { Profil } from './app/Profil';
 import { Start } from './app/Start';
 import { TerminSeite } from './app/TerminSeite';
 import { starteVersionswechsel } from './app/version';
+import { Wiederherstellung } from './app/Wiederherstellung';
 import { abfragen } from './server/anfrage';
 import './styles.css';
 
@@ -103,6 +104,12 @@ const router = createRouter({
       path: '/geraet',
       beforeLoad: nurWenn('geraet'),
       component: Geraet,
+    }),
+    createRoute({
+      getParentRoute: () => wurzel,
+      path: '/wiederherstellung',
+      beforeLoad: nurWenn('geraet'),
+      component: Wiederherstellung,
     }),
   ]),
 });
