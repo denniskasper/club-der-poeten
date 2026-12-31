@@ -13,14 +13,15 @@ import { Anfang } from './app/Anfang';
 import { AusgabeNeu } from './app/AusgabeNeu';
 import { SICHTBAR } from './app/bereiche';
 import { Chat } from './app/Chat';
+import { Einladen } from './app/Einladen';
+import { Einlass } from './app/Einlass';
 import { Geld } from './app/Geld';
+import { Beitreten } from './app/Beitreten';
 import { Neu } from './app/Neu';
 import { Geraet, Profil } from './app/Profil';
-import { Rahmen } from './app/Rahmen';
 import { Start } from './app/Start';
 import { TerminSeite } from './app/TerminSeite';
 import { abfragen } from './server/anfrage';
-import { starteVerbindung } from './server/verbindung';
 import './styles.css';
 
 /** Führt zum Start, solange der Bereich noch nicht mit dem Server verbunden ist. */
@@ -29,7 +30,7 @@ const nurWenn = (bereich: keyof typeof SICHTBAR) => () => {
 };
 
 const wurzel = createRootRoute({
-  component: Rahmen,
+  component: Einlass,
   notFoundComponent: () => <Navigate to="/" replace />,
 });
 const termin = createRoute({
@@ -85,6 +86,13 @@ const router = createRouter({
     }),
     createRoute({
       getParentRoute: () => wurzel,
+      path: '/einladen',
+      beforeLoad: nurWenn('profil'),
+      component: Einladen,
+    }),
+    createRoute({ getParentRoute: () => wurzel, path: '/einladung', component: Beitreten }),
+    createRoute({
+      getParentRoute: () => wurzel,
       path: '/geraet',
       beforeLoad: nurWenn('geraet'),
       component: Geraet,
@@ -98,7 +106,6 @@ declare module '@tanstack/react-router' {
   }
 }
 
-starteVerbindung();
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <QueryClientProvider client={abfragen}>

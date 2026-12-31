@@ -1,30 +1,53 @@
 import { Link } from '@tanstack/react-router';
-import { ChevronRight, Smartphone } from 'lucide-react';
+import { ChevronRight, LogOut, Smartphone, UserPlus } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { mitglied } from '@/domain/mitglieder';
+import { meldeAb, SERVER_FEHLT, useAngemeldet } from '@/server/zugang';
 import { Bild, Kopf } from './bausteine';
 import { SICHTBAR } from './bereiche';
 import { useIch } from './ich';
 
 export function Profil() {
   const m = mitglied(useIch());
+  const { data: ich } = useAngemeldet();
+  const [fehler, setFehler] = useState('');
+  const zeile = 'flex min-h-14 w-full items-center gap-3 text-left';
   return (
     <>
       <Kopf titel="Profil" />
       <div className="verlauf px-5 pt-3 pb-10 lg:pr-[calc(100%-32rem)] lg:pl-10 xl:pl-14">
         <div className="flex items-center gap-4">
           <Bild m={m} className="size-16 text-2xl" />
-          <h1 className="text-3xl font-bold tracking-tight">{m.name}</h1>
+          <div className="min-w-0">
+            <h1 className="text-3xl font-bold tracking-tight wrap-anywhere">{m.name}</h1>
+            <p className="wrap-anywhere text-soft">{ich?.email}</p>
+          </div>
         </div>
-        {SICHTBAR.geraet && (
-          <Link
-            to="/geraet"
-            className="mt-10 flex min-h-14 items-center gap-3 border-y border-line"
-          >
-            <Smartphone size={22} className="text-accent" />
-            <span className="flex-1 font-semibold">Gerät hinzufügen</span>
+        <div className="mt-10 divide-y divide-line border-y border-line">
+          <Link to="/einladen" className={zeile}>
+            <UserPlus size={22} className="text-accent" />
+            <span className="flex-1 font-semibold">Leute einladen</span>
             <ChevronRight size={20} className="text-soft" />
           </Link>
+          {SICHTBAR.geraet && (
+            <Link to="/geraet" className={zeile}>
+              <Smartphone size={22} className="text-accent" />
+              <span className="flex-1 font-semibold">Gerät hinzufügen</span>
+              <ChevronRight size={20} className="text-soft" />
+            </Link>
+          )}
+          <button
+            className={zeile}
+            onClick={() => void meldeAb().catch(() => setFehler(SERVER_FEHLT))}
+          >
+            <LogOut size={22} className="text-accent" />
+            <span className="font-semibold">Abmelden</span>
+          </button>
+        </div>
+        {fehler && (
+          <p role="alert" className="mt-4 font-semibold">
+            {fehler}
+          </p>
         )}
       </div>
     </>

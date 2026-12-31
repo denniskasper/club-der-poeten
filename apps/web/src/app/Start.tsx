@@ -1,6 +1,5 @@
 import { Link } from '@tanstack/react-router';
 import { nochTageText, tagIso, teile, wannText, zeitraumText } from '@cdp/regeln/datum';
-import { mitglied } from '@/domain/mitglieder';
 import { useZustand } from '@/domain/store';
 import type { Termin } from '@cdp/regeln/typen';
 import {
@@ -9,7 +8,7 @@ import {
   hatOffeneAntwort,
   uebersicht,
 } from '@cdp/regeln/termine';
-import { Abstimmung, Antwortknoepfe, Bild, Ort, Rueckmeldung } from './bausteine';
+import { Abstimmung, Antwortknoepfe, Ort, Profilbild, Rueckmeldung } from './bausteine';
 import { useIch } from './ich';
 
 /** Was auf mich wartet, steht vor dem, was schon beantwortet ist. */
@@ -29,13 +28,7 @@ export function Start() {
     <div className="verlauf px-5 pb-10 lg:px-10 lg:pt-8 xl:px-14">
       <header className="flex h-16 items-center justify-between lg:hidden">
         <p className="font-bold">Club der Poeten</p>
-        <Link
-          to="/profil"
-          aria-label={`Profil von ${mitglied(ich).name}`}
-          className="-mr-1 grid size-11 place-items-center"
-        >
-          <Bild m={mitglied(ich)} />
-        </Link>
+        <Profilbild />
       </header>
 
       <div className="grid grid-cols-1 gap-y-14 lg:grid-cols-2 lg:grid-rows-[auto_1fr] lg:gap-x-10 xl:grid-cols-[minmax(0,1fr)_minmax(0,26rem)] xl:gap-x-16">

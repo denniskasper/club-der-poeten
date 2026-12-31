@@ -2,16 +2,19 @@ import { Link, useRouter } from '@tanstack/react-router';
 import { ArrowLeft, MapPin } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { aufzaehlung, zeitraumText } from '@cdp/regeln/datum';
-import { MITGLIEDER } from '@/domain/mitglieder';
+import { MITGLIEDER, mitglied } from '@/domain/mitglieder';
 import { suchlink } from '@cdp/regeln/ort';
 import { antworte, legeFest, stimmeAb } from '@/domain/store';
 import { antwortVon, besterZeitraum, rueckmeldungen, zaehle } from '@cdp/regeln/termine';
 import type { Mitglied, Stimme, Termin } from '@cdp/regeln/typen';
 import { useIch } from './ich';
 
+export const beschriftung = 'mb-1.5 block text-[15px] font-semibold';
 export const feldStil = 'h-12 w-full min-w-0 rounded-xl bg-tint/6 px-4 placeholder:text-soft';
 
-export const farbeVon = (id: string) => `var(--m${MITGLIEDER.findIndex((m) => m.id === id) + 1})`;
+/** Es gibt sechs Farben, danach beginnen sie von vorn. */
+export const farbeVon = (id: string) =>
+  `var(--m${(MITGLIEDER.findIndex((m) => m.id === id) % 6) + 1})`;
 
 export function Bild({ m, className = 'size-9 text-[13px]' }: { m: Mitglied; className?: string }) {
   const farbe = farbeVon(m.id);
@@ -41,6 +44,20 @@ export function Kopf({ titel }: { titel: string }) {
       </button>
       <p className="font-semibold">{titel}</p>
     </header>
+  );
+}
+
+/** Der eigene Weg zum Profil. Am Computer steht er in der Seitenleiste. */
+export function Profilbild() {
+  const m = mitglied(useIch());
+  return (
+    <Link
+      to="/profil"
+      aria-label={`Profil von ${m.name}`}
+      className="-mr-1 grid size-11 place-items-center"
+    >
+      <Bild m={m} />
+    </Link>
   );
 }
 
