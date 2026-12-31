@@ -115,7 +115,11 @@ export function useChat(ich: MitgliedId, nachrichten: Nachricht[]) {
     finde,
     springeZu: (id: string) => {
       setZiel(id);
-      if (!finde(id)) versuche(ladeVerlauf());
+      if (finde(id)) return;
+      const geladen = ladeVerlauf();
+      versuche(geladen);
+      // Sonst spränge der Chat irgendwann später von selbst.
+      geladen.catch(() => setZiel(undefined));
     },
   };
 }
