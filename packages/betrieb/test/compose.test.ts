@@ -109,6 +109,14 @@ COMPOSE_PROJECT_NAME=cdp-probe
     const gefaelscht: number[] = [];
     for (let i = 0; i < 25; i++) gefaelscht.push((await anmeldung(`203.0.113.${i}`)).status);
     expect(gefaelscht.at(-1)).toBe(429);
+    // Caddy glaubt nur sich selbst. Von dort kommt ein anderer Absender beim Server auch als anderer
+    // an und scheitert erst an der Datenbank.
+    const andererAbsender = compose(
+      ...['exec', '-T', 'app', 'wget', '-O', '-', '--header', 'Content-Type: application/json'],
+      ...['--header', 'X-Forwarded-For: 203.0.113.200', '--post-data', `{"email":"${EMAIL}"}`],
+      'http://127.0.0.1/api/anmeldung',
+    );
+    await expect(andererAbsender).rejects.toThrow(/HTTP\/1\.1 500/);
 
     await compose('stop', 'db');
     await expect.poll(zustand, { timeout: 30_000 }).toBe(503);

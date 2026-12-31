@@ -1,5 +1,6 @@
 import { Client as Pg } from 'pg';
 import { expect, it, onTestFinished, vi } from 'vitest';
+import { neueAbsendergrenze } from '../src/zugang/absender.ts';
 import { testserver } from './hilfe.ts';
 
 const MERLE = 'merle@example.org';
@@ -138,4 +139,18 @@ it('schreibt Absender weder in die Datenbank noch ins Protokoll', async () => {
   const protokoll = ausgabe.flatMap((a) => a.mock.calls.flat().map(String)).join('\n');
   expect(protokoll).toContain('22P02');
   expect(protokoll).not.toMatch(/203\.0\.113|198\.51\.100|cb00:|c633:/);
+});
+
+it('behält Absender nach einer Stunde nicht im Speicher', () => {
+  vi.useFakeTimers();
+  onTestFinished(() => void vi.useRealTimers());
+  // Diese Uhr steht. Platz gibt es also nur, wenn die alten Anfragen wirklich gelöscht sind.
+  const jetzt = new Date();
+  const grenze = neueAbsendergrenze({ jetzt: () => jetzt, stelle: () => {} });
+  const zaehle = (i: number) => grenze.zaehle('203.0.113.7', `${i}`, `fremd${i}@example.org`);
+  for (let i = 0; i < 20; i++) expect(zaehle(i)).toBe('frei');
+  vi.advanceTimersByTime(3_599_000);
+  expect(zaehle(20)).toBe('absender voll');
+  vi.advanceTimersByTime(1000);
+  expect(zaehle(21)).toBe('frei');
 });

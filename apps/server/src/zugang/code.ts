@@ -11,7 +11,8 @@ const HOECHSTENS_VERSUCHE = 5;
 const HOECHSTENS_JE_EINLADUNG = 5;
 /**
  * So viele Codes gibt es je Stunde für eine Adresse, egal von wie vielen Absendern. Wer ein Mitglied
- * aussperren will, braucht dafür sechs Anschlüsse. Raten lässt sich höchstens 150-mal in der Stunde.
+ * aussperren will, braucht dafür sechs Absender, also drei Anschlüsse mit IPv4 und IPv6. Raten lässt
+ * sich höchstens 150-mal in der Stunde.
  */
 const HOECHSTENS_JE_ADRESSE = 30;
 

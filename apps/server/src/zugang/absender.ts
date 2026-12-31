@@ -3,14 +3,16 @@ import type { Request } from 'express';
 import type { Uhr } from '../uhr.ts';
 
 /** So viele Codes schickt der Server je Stunde an eine Adresse, wenn ein Absender sie anfordert. */
-const HOECHSTENS_JE_ADRESSE = 5;
+const HOECHSTENS_JE_ADRESSE_UND_ABSENDER = 5;
 /** So oft fragt ein Absender je Stunde überhaupt, egal für wen. Reicht für alle in einem WLAN. */
 const HOECHSTENS_JE_ABSENDER = 20;
 export const STUNDE_MS = 3_600_000;
 
 /**
  * Der Anschluss, von dem eine Anfrage kommt. `req.ip` beachtet nur, was der eingestellte Proxy sagt.
- * Bei IPv6 zählen die ersten 48 Bit: Mehr bekommt ein einzelner Anschluss nicht, viele aber genau das.
+ * Bei IPv6 zählen die ersten 48 Bit: Mehr Adressen bekommt ein einzelner Anschluss üblicherweise nicht.
+ * Bekommt er weniger, zählen auch Nachbarn mit. IPv4 und IPv6 desselben Anschlusses sind von hier aus
+ * nicht als zusammengehörig zu erkennen und zählen getrennt.
  */
 export function absenderVon(req: Request): string {
   const ip = [req.ip, req.socket.remoteAddress]
@@ -54,7 +56,7 @@ export function neueAbsendergrenze(uhr: Uhr) {
       absender.set(von, anfragen.set(versuch, { email, am }));
       setTimeout(vergiss, STUNDE_MS, von, versuch).unref();
       const fuerAdresse = letzte.filter((a) => a.email === email).length;
-      return fuerAdresse < HOECHSTENS_JE_ADRESSE ? 'frei' : 'adresse voll';
+      return fuerAdresse < HOECHSTENS_JE_ADRESSE_UND_ABSENDER ? 'frei' : 'adresse voll';
     },
   };
 }
