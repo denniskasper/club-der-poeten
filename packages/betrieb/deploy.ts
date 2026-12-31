@@ -21,12 +21,12 @@ const einstellung = (name: string) => {
   if (!wert) throw new Abbruch(`Es fehlt: ${name}. Siehe docs/deploy.md.`);
   return wert;
 };
-const sekunden = (name: string, sonst: number) => Number(process.env[name] ?? sonst) * 1000;
+const fristInMs = (name: string, sonst: number) => Number(process.env[name] ?? sonst) * 1000;
 
-const DEPLOY_FRIST = sekunden('DEPLOY_FRIST_S', 15 * 60);
-const PRUEF_FRIST = sekunden('PRUEF_FRIST_S', 3 * 60);
-const ANTWORT_FRIST = sekunden('ANTWORT_FRIST_S', 30);
-const TAKT = sekunden('TAKT_S', 5);
+const DEPLOY_FRIST = fristInMs('DEPLOY_FRIST_S', 15 * 60);
+const PRUEF_FRIST = fristInMs('PRUEF_FRIST_S', 3 * 60);
+const ANTWORT_FRIST = fristInMs('ANTWORT_FRIST_S', 30);
+const TAKT = fristInMs('TAKT_S', 5);
 
 async function hole(wer: string, url: URL, optionen: RequestInit = {}) {
   try {

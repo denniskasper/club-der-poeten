@@ -64,7 +64,7 @@ Dokploy kommt und wie eine frühere Fassung wieder startet, steht in [docs/deplo
 ```sh
 pnpm typecheck
 pnpm format:check
-pnpm test       # Regeln, Server, Werkzeug und Sicherung
+pnpm test       # Regeln, Server, Werkzeug, Sicherung und Deploy
 pnpm test:e2e   # die ganze App mit echtem Server, in Handy- und Desktopgröße
 ```
 

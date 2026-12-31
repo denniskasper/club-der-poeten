@@ -117,7 +117,11 @@ gh workflow run deploy.yml -f commit=<COMMIT>
 ```
 
 Es geht jeder Commit auf `main`, zu dem es Images gibt. Der nächste Merge bringt wieder den neuesten
-Stand. Mach den Fehler also vorher auf `main` rückgängig, oder setze `DEPLOY` auf `aus`.
+Stand. Mach den Fehler also vorher auf `main` rückgängig. Oder setze `DEPLOY` auf `aus`, aber erst,
+wenn die frühere Fassung läuft: Der Schalter überspringt auch den Start von Hand.
+
+Starte danach keinen alten Lauf von `Prüfung` noch einmal. Ist sein Commit neuer als die frühere
+Fassung, geht er sonst online.
 
 **Migrationen bleiben.** Die frühere Fassung läuft mit der Datenbank, wie sie jetzt ist. Welche
 Migrationen dazwischen liegen, zeigt:

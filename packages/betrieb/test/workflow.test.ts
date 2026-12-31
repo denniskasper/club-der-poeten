@@ -10,7 +10,14 @@ interface Job {
   environment?: string;
   permissions?: Record<string, string>;
   concurrency?: Record<string, unknown>;
-  steps?: { run?: string; if?: string; uses?: string }[];
+  with?: Record<string, string>;
+  steps?: {
+    run?: string;
+    if?: string;
+    uses?: string;
+    with?: Record<string, string>;
+    env?: Record<string, string>;
+  }[];
 }
 interface Workflow {
   on: Record<string, unknown>;
@@ -48,6 +55,40 @@ it('lädt bei einem Pull Request keine Images hoch', async () => {
     .filter(({ run }) => /docker (push|login)|--push/.test(run ?? ''));
   expect(hochladen).toHaveLength(1);
   expect(hochladen[0]!.if).toBe(NUR_MAIN);
+});
+
+it('baut, lädt hoch und deployt genau den geprüften Commit', async () => {
+  const { jobs } = await lies('pruefung.yml');
+  const befehle = jobs.images!.steps!.map(({ run }) => run ?? '').join('\n');
+  const images = befehle.match(/ghcr\.io\/\S+/g);
+  // Einmal beim Bauen, einmal beim Hochladen.
+  expect(images).toHaveLength(2);
+  for (const image of images!) expect(image).toMatch(/\/\$teil:\$GITHUB_SHA"$/);
+  expect(befehle).toContain('--build-arg "FASSUNG=$GITHUB_SHA"');
+  expect(jobs.deploy!.with).toEqual({ commit: '${{ github.sha }}' });
+});
+
+it('geht nur von Hand auf eine frühere Fassung zurück', async () => {
+  const { on, jobs } = await lies('deploy.yml');
+  expect(Object.keys(on).sort()).toEqual(['workflow_call', 'workflow_dispatch']);
+  const skript = jobs.deploy!.steps!.find(({ run }) => run?.includes('deploy.ts'))!;
+  expect(skript.run).toContain('deploy.ts "$COMMIT" $ZURUECK');
+  expect(skript.env).toMatchObject({
+    COMMIT: '${{ inputs.commit }}',
+    ZURUECK: "${{ github.event_name == 'workflow_dispatch' && '--zurueck' || '' }}",
+  });
+});
+
+it('meldet sich bei Tailscale ohne gespeichertes Secret an', async () => {
+  const { jobs } = await lies('deploy.yml');
+  const tailscale = jobs.deploy!.steps!.find(({ uses }) => uses?.startsWith('tailscale/'))!;
+  // Genau diese Angaben: weder `oauth-secret` oder `authkey` noch `ping`, das den Server nennt.
+  expect(tailscale.with).toEqual({
+    'oauth-client-id': '${{ secrets.TS_OAUTH_CLIENT_ID }}',
+    audience: '${{ secrets.TS_AUDIENCE }}',
+    tags: 'tag:deploy',
+    'log-mode': 'quiet',
+  });
 });
 
 it('gibt nur dem Deploy ein Token für Tailscale', async () => {
