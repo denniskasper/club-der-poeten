@@ -8,6 +8,8 @@ export type Bereich = 'zustand' | 'mitglieder' | 'einladungen' | 'chat' | 'termi
 export interface Zustand {
   /** Die Uhr des Servers, ISO 8601 in UTC. */
   zeit: string;
+  /** Der Commit, aus dem der Server gebaut ist, oder „unbekannt“. */
+  fassung: string;
 }
 
 /** Antwort auf `GET /api/ich` und auf den richtigen Code. */

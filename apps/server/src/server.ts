@@ -45,7 +45,7 @@ export async function starteServer(einstellungen: Einstellungen) {
 
   const api = express.Router();
   api.use(express.json());
-  api.use(zustand(dienste));
+  api.use(zustand(dienste, einstellungen.FASSUNG));
   if (einstellungen.TESTUHR === 'an') api.use(testuhr(dienste));
   if (einstellungen.TESTPOST === 'an') api.use(testpost(dienste));
   api.use(anmeldung(dienste, einstellungen.NODE_ENV === 'production'));

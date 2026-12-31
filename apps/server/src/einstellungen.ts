@@ -10,6 +10,7 @@ export const EINSTELLUNGEN = z.object({
   TESTPOST: z.enum(['an', 'aus']).default('aus'),
   MAIL_URL: z.url({ protocol: /^smtps?$/ }).optional(),
   MAIL_VON: z.string().min(1).optional(),
+  FASSUNG: z.string().min(1).default('unbekannt'),
 });
 
 export type Einstellungen = z.infer<typeof EINSTELLUNGEN>;
