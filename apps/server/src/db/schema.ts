@@ -1,5 +1,17 @@
 // Nach jeder Änderung hier: `pnpm db:generate` und die neue Datei in `drizzle/` mit committen.
-import { bigint, integer, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import { sql } from 'drizzle-orm';
+import {
+  bigint,
+  boolean,
+  date,
+  integer,
+  pgTable,
+  primaryKey,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+} from 'drizzle-orm/pg-core';
 
 export const mitglieder = pgTable('mitglieder', {
   id: uuid().primaryKey().defaultRandom(),
@@ -67,12 +79,63 @@ export const nachrichten = pgTable('nachrichten', {
     .notNull()
     .references(() => mitglieder.id),
   zeit: timestamp({ withTimezone: true }).notNull(),
-  version: integer()
-    .notNull()
-    .references(() => schluessel.version),
-  /** Verschlüsselt, siehe `Verschluesselt`. */
-  daten: text().notNull(),
+  version: integer().references(() => schluessel.version),
+  /** Verschlüsselt, siehe `Verschluesselt`. Fehlt bei einer Terminkarte. */
+  daten: text(),
+  /** Gesetzt, wenn die Nachricht eine Terminkarte ist. */
+  termin: uuid().references(() => termine.id),
 });
+
+export const termine = pgTable('termine', {
+  /** Vergibt das Gerät, damit doppelt Gesendetes auffällt. */
+  id: uuid().primaryKey(),
+  art: text({ enum: ['treffen', 'ausflug'] }).notNull(),
+  titel: text().notNull(),
+  ort: text(),
+  kartenlink: text(),
+  notiz: text(),
+  organisator: uuid()
+    .notNull()
+    .references(() => mitglieder.id),
+  angelegtAm: timestamp('angelegt_am', { withTimezone: true }).notNull(),
+  abgesagtAm: timestamp('abgesagt_am', { withTimezone: true }),
+});
+
+export const zeitraeume = pgTable(
+  'zeitraeume',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    termin: uuid()
+      .notNull()
+      .references(() => termine.id),
+    /** Ganze Tage, beide eingeschlossen. */
+    von: date().notNull(),
+    bis: date().notNull(),
+    /** HH:mm in der Zeit der Gruppe, nur bei Treffen. */
+    uhrzeit: text(),
+    festgelegt: boolean().notNull().default(false),
+  },
+  (t) => [
+    uniqueIndex('zeitraeume_ein_festgelegter')
+      .on(t.termin)
+      .where(sql`${t.festgelegt}`),
+  ],
+);
+
+/** Ausdrücklich gegebene Zu- und Absagen. */
+export const antworten = pgTable(
+  'antworten',
+  {
+    termin: uuid()
+      .notNull()
+      .references(() => termine.id),
+    mitglied: uuid()
+      .notNull()
+      .references(() => mitglieder.id),
+    antwort: text({ enum: ['dabei', 'nichtDabei'] }).notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.termin, t.mitglied] })],
+);
 
 /** Höchstens eine je Mitglied. Ein neuer Wiederherstellungscode ersetzt sie. */
 export const wiederherstellungen = pgTable('wiederherstellungen', {

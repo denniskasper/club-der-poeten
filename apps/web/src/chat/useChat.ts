@@ -98,7 +98,7 @@ export function useChat(ich: MitgliedId, daten: Verlauf, frisch: boolean) {
       if (verpasst) setAeltere((a) => (a === 'fehler' ? undefined : a));
       if (!geprueft.current || gezeigt.current !== ungelesen) zeigeUngelesen(ungelesen);
       gezeigt.current = ungelesen;
-      geprueft.current = Date.now();
+      geprueft.current = performance.now();
     }
 
     const unterste = ungesendete.at(-1)?.nachricht ?? nachrichten.at(-1);

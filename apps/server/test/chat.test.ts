@@ -57,7 +57,7 @@ it('gibt Nachrichten mit Absender, Zeit und Schlüsselversion an alle Mitglieder
     { von: vonTarek, inhalt: { version: 1 } },
   ]);
   const texte = nachrichten.map(({ id, von, inhalt }) =>
-    entschluessle<Nachrichteninhalt>(schluessel, stelleImChat(id, von), inhalt),
+    entschluessle<Nachrichteninhalt>(schluessel, stelleImChat(id, von), inhalt!),
   );
   expect(await Promise.all(texte)).toEqual([{ text: 'Wer kommt mit?' }, { text: 'Ich!' }]);
 });

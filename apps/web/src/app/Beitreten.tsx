@@ -2,7 +2,7 @@ import type { Einladungsstand } from '@cdp/regeln/schnittstelle';
 import { Link, useNavigate, useRouterState } from '@tanstack/react-router';
 import { abfragen } from '@/server/anfrage';
 import { useAngemeldet, useEinladungsstand } from '@/server/zugang';
-import { TEXTE } from './Anfang';
+import { TEXTE } from './Verbindung';
 import { Tuer, Zugang } from './Zugang';
 
 const TITEL: Record<Exclude<Einladungsstand, 'gueltig'>, string> = {

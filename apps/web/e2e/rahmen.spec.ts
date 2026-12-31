@@ -1,10 +1,10 @@
 import { expect, test } from './hilfe';
 
-const erreichbar = 'Der Server ist erreichbar.';
+const leer = 'Nichts geplant. Leg das nächste Treffen an.';
 
 test('die App erreicht den Server', async ({ page }) => {
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: erreichbar })).toBeVisible();
+  await expect(page.getByRole('heading', { name: leer })).toBeVisible();
 });
 
 test('die Navigation steht am Handy unten und am Computer links', async ({ page }, { project }) => {
@@ -25,18 +25,17 @@ test('Bereiche ohne Verbindung zum Server sind nicht sichtbar', async ({ page })
   await page.goto('/');
   const navigation = page.getByRole('navigation');
   await expect(navigation.getByRole('link', { name: 'Start' })).toBeVisible();
-  for (const name of ['Geld', 'Termin anlegen'])
-    await expect(page.getByRole('link', { name })).toHaveCount(0);
-  for (const pfad of ['/geld', '/ausgabe', '/neu', '/termin/x']) {
+  await expect(page.getByRole('link', { name: 'Geld' })).toHaveCount(0);
+  for (const pfad of ['/geld', '/ausgabe']) {
     await page.goto(pfad);
     await expect(page, pfad).toHaveURL('/');
-    await expect(page.getByRole('heading', { name: erreichbar })).toBeVisible();
+    await expect(page.getByRole('heading', { name: leer })).toBeVisible();
   }
 });
 
 test('Testleiste und Beispieldaten sind weg', async ({ page }) => {
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: erreichbar })).toBeVisible();
+  await expect(page.getByRole('heading', { name: leer })).toBeVisible();
   // Der Wiederherstellungscode kommt zuerst und gehört nicht zu den Beispieldaten.
   await page.getByRole('button', { name: 'Ich habe ihn aufbewahrt' }).click();
   await expect(page.getByRole('button')).toHaveCount(0);

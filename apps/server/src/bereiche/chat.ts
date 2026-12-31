@@ -24,7 +24,8 @@ const alsNachricht = (n: typeof tabelle.$inferSelect): GesendeteNachricht => ({
   id: n.id,
   von: n.von,
   zeit: n.zeit.toISOString(),
-  inhalt: { version: n.version, daten: n.daten },
+  inhalt: n.version && n.daten ? { version: n.version, daten: n.daten } : undefined,
+  terminId: n.termin ?? undefined,
 });
 
 /** Speichert und verteilt Nachrichten, ohne sie lesen zu können. */

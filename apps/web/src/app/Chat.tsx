@@ -1,6 +1,6 @@
 import { Link } from '@tanstack/react-router';
 import { CircleAlert, Wallet } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { Abspieler } from '@/chat/Sprache';
 import { Aktionen, Eingabe, Reaktionen, Zitat } from '@/chat/teile';
 import { useNachrichten, type Verlauf } from '@/chat/nachrichten';
@@ -10,12 +10,13 @@ import { uhrzeit, wannText } from '@cdp/regeln/datum';
 import { anteile, euroText } from '@cdp/regeln/geld';
 import { mitglied, useMitglieder } from '@/domain/mitglieder';
 import { useZustand } from '@/domain/store';
+import { useTermine } from '@/domain/termine';
 import { useZugriff } from '@/server/schluessel';
 import { SERVER_FEHLT } from '@/server/zugang';
 import { antwortVon, festgelegterZeitraum, hatOffeneAntwort } from '@cdp/regeln/termine';
 import type { Ausgabe, Nachricht, Termin } from '@cdp/regeln/typen';
 import { Abstimmung, Antwortknoepfe, Bild, farbeVon, Ort, Rueckmeldung } from './bausteine';
-import { IM_CHAT, SICHTBAR } from './bereiche';
+import { IM_CHAT, IM_TERMIN, SICHTBAR } from './bereiche';
 import { useBreit } from './breit';
 import { SoBekommstDuDenCode } from './Geraet';
 import { useIch } from './ich';
@@ -43,10 +44,33 @@ function Inhalt() {
   return zugriff.isError ? <Getrennt /> : null;
 }
 
+/**
+ * Karte und Termin laden getrennt. Beide zusammen zu zeigen, hält den Verlauf unten. Fehlt noch ein
+ * Termin, gilt nichts als gelesen, sonst wäre es auch die Karte, die noch niemand sieht.
+ */
+function mitKarten(verlauf: Verlauf, termine: Termin[]) {
+  const ids = new Set(termine.map((t) => t.id));
+  const da = verlauf.nachrichten.filter((n) => !n.terminId || ids.has(n.terminId));
+  if (da.length === verlauf.nachrichten.length) return { verlauf, vollstaendig: true };
+  const ungelesen = { anzahl: 0, ab: null };
+  return { verlauf: { ...verlauf, nachrichten: da, ungelesen }, vollstaendig: false };
+}
+
 function Geladen() {
-  const { data, isError, isFetching, isPaused } = useNachrichten();
-  if (data) return <Gespraech daten={data} frisch={!isFetching && !isPaused && !isError} />;
-  return isError || isPaused ? <Getrennt /> : null;
+  const nachrichten = useNachrichten();
+  const termine = useTermine();
+  const daten = useMemo(
+    () => nachrichten.data && termine.data && mitKarten(nachrichten.data, termine.data),
+    [nachrichten.data, termine.data],
+  );
+  if (daten && termine.data) {
+    const { isError, isFetching, isPaused } = nachrichten;
+    const frisch = daten.vollstaendig && !isFetching && !isPaused && !isError;
+    return <Gespraech daten={daten.verlauf} termine={termine.data} frisch={frisch} />;
+  }
+  return [nachrichten, termine].some((a) => !a.data && (a.isError || a.isPaused)) ? (
+    <Getrennt />
+  ) : null;
 }
 
 const Getrennt = () => (
@@ -83,9 +107,17 @@ function OhneZugang() {
   );
 }
 
-function Gespraech({ daten, frisch }: { daten: Verlauf; frisch: boolean }) {
+function Gespraech({
+  daten,
+  termine,
+  frisch,
+}: {
+  daten: Verlauf;
+  termine: Termin[];
+  frisch: boolean;
+}) {
   const ich = useIch();
-  const { termine, ausgaben } = useZustand();
+  const { ausgaben } = useZustand();
   // Kommt jemand Neues erst nach seiner Nachricht an, steht dann doch der Name da.
   useMitglieder();
   const chat = useChat(ich, daten, frisch);
@@ -365,13 +397,15 @@ function Karte({ termin, von }: { termin: Termin; von: string }) {
           </button>
         </div>
       )}
-      <Link {...link} className="block text-[15px] font-semibold text-soft">
-        {kommentare === 0
-          ? 'Kommentieren'
-          : kommentare === 1
-            ? '1 Kommentar'
-            : `${kommentare} Kommentare`}
-      </Link>
+      {IM_TERMIN.kommentare && (
+        <Link {...link} className="block text-[15px] font-semibold text-soft">
+          {kommentare === 0
+            ? 'Kommentieren'
+            : kommentare === 1
+              ? '1 Kommentar'
+              : `${kommentare} Kommentare`}
+        </Link>
+      )}
     </section>
   );
 }

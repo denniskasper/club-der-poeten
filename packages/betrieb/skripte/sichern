@@ -13,6 +13,12 @@ neu=$SICHERUNGEN/.unfertig
 rm -rf "$neu"
 mkdir "$neu"
 
+# Unter Dokploy ist die Datenbank ein eigener Dienst, auf den Compose nicht wartet.
+for _ in {1..30}; do
+  if pg_isready --quiet; then break; fi
+  sleep 1
+done
+
 # Erst die Datenbank: Kommt währenddessen eine Datei dazu, ist sie höchstens zu viel, nie zu wenig.
 pg_dump --format=custom --no-owner --no-acl --file="$neu/datenbank.dump"
 # Mit 1 meldet tar nur, dass sich beim Lesen etwas geändert hat.

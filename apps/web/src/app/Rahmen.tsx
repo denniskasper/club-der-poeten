@@ -10,7 +10,7 @@ import { Bild } from './bausteine';
 import { SICHTBAR } from './bereiche';
 import { useBreit } from './breit';
 import { useIch } from './ich';
-import { Verbindungshinweis } from './Verbindungshinweis';
+import { Verbindungshinweis } from './Verbindung';
 import { CodeHinweis } from './Wiederherstellung';
 
 /** Navigation und Platz für die Seite, am Handy untereinander, am Computer nebeneinander. */

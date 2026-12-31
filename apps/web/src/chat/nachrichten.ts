@@ -27,12 +27,13 @@ export const VERLAUF = ['chat', 'nachrichten'];
 const entschluesselt = new Map<string, Nachricht>();
 
 async function lies(
-  { id, von, zeit, inhalt }: GesendeteNachricht,
+  { id, von, zeit, inhalt, terminId }: GesendeteNachricht,
   schluessel: Gruppenschluessel[],
 ): Promise<Nachricht> {
   const bekannt = entschluesselt.get(id);
   if (bekannt) return bekannt;
   const n = { id, von, zeit: zeitIso(new Date(zeit)), reaktionen: {} };
+  if (!inhalt) return { ...n, terminId };
   const passender = schluessel.find((s) => s.version === inhalt.version);
   try {
     if (!passender) throw new Error('Schlüssel fehlt');

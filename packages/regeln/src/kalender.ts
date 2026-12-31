@@ -1,5 +1,11 @@
 import type { NeuesDatum } from './typen.ts';
 
+/** Jede Viertelstunde von 08:00 bis 23:45, nachts trifft sich niemand. */
+export const UHRZEITEN = Array.from({ length: 16 * 4 }, (_, i) => {
+  const stunde = String(8 + Math.floor(i / 4)).padStart(2, '0');
+  return `${stunde}:${String((i % 4) * 15).padStart(2, '0')}`;
+});
+
 /** `bis` ist leer, solange beim Ausflug erst der erste Tag gewählt ist. */
 export interface Eingabe {
   id: number;

@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { abfragen, frage } from './anfrage';
 
-type Stand = 'wartet' | 'offen' | 'getrennt' | 'offline';
+type Stand = 'wartet' | 'offen' | 'getrennt';
 
 const HOECHSTENS_MS = 30_000;
 
@@ -32,8 +32,11 @@ async function ladeNeu(bereich?: string) {
   await abfragen.invalidateQueries(filter);
 }
 
-/** Wann zuletzt keine Verbindung stand. Was davor geladen wurde, kann etwas verpasst haben. */
-export const letzteLuecke = () => (verbunden ? luecke : Date.now());
+/**
+ * Wann zuletzt keine Verbindung stand, gemessen mit `performance.now()`, weil jemand die Uhr des
+ * Geräts verstellen kann. Was davor geladen wurde, kann etwas verpasst haben.
+ */
+export const letzteLuecke = () => (verbunden ? luecke : performance.now());
 
 function verbinde() {
   clearTimeout(naechster);
@@ -67,7 +70,7 @@ function verbinde() {
     if (ws !== aktuell) return;
     versuche = 0;
     verbunden = true;
-    luecke = Date.now();
+    luecke = performance.now();
     erwarteEtwasIn(2.5 * PULS_MS);
     setze('offen');
     // Was sich ohne Verbindung geändert hat, hat niemand gemeldet.
@@ -138,7 +141,15 @@ const useOnline = () =>
 /** Ob gerade Neues ankommen kann. Eine kurze Unterbrechung, etwa beim Aufwachen, zählt nicht. */
 export function useNetz(): 'da' | 'getrennt' | 'offline' {
   const online = useOnline();
-  const getrennt = useSocket() === 'getrennt';
+  const socket = useSocket();
+  // Erreichbar ist der Server erst, wenn auch seine Datenbank antwortet.
+  const zustand = useQuery({
+    queryKey: ['zustand'],
+    queryFn: () => frage<Zustand>('/zustand'),
+    retry: false,
+    refetchInterval: ({ state }) => (state.status === 'error' ? 5000 : 30_000),
+  });
+  const getrennt = socket === 'getrennt' || zustand.isError;
   const [lange, setLange] = useState(false);
   useEffect(() => {
     if (!getrennt) return;
@@ -150,19 +161,4 @@ export function useNetz(): 'da' | 'getrennt' | 'offline' {
   }, [getrennt]);
   if (!online) return 'offline';
   return getrennt && lange ? 'getrennt' : 'da';
-}
-
-/** Erreichbar ist der Server erst, wenn auch seine Datenbank antwortet. */
-export function useVerbindung(): Stand {
-  const online = useOnline();
-  const socket = useSocket();
-  const zustand = useQuery({
-    queryKey: ['zustand'],
-    queryFn: () => frage<Zustand>('/zustand'),
-    retry: false,
-    refetchInterval: ({ state }) => (state.status === 'error' ? 5000 : 30_000),
-  });
-  if (!online) return 'offline';
-  if (socket === 'getrennt' || zustand.isError) return 'getrennt';
-  return socket === 'offen' && zustand.isSuccess ? 'offen' : 'wartet';
 }
