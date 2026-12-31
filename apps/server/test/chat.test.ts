@@ -262,10 +262,11 @@ it('gibt Reaktionen verschlüsselt an alle weiter, bis das Mitglied sie zurückn
   // Eine Reaktion ersetzt nur die eigene, nie die eines anderen Mitglieds.
   await reagiere(merle, schluessel, id, ['🎉']);
   await reagiere(tarek, schluessel, id, ['👍', '❤️']);
-  expect(await gelesen()).toHaveLength(2);
-  expect(await gelesen()).toContainEqual(
-    expect.objectContaining({ von: vonTarek, emojis: ['👍', '❤️'] }),
-  );
+  // Wer länger dabei ist, steht vorn.
+  expect(await gelesen()).toMatchObject([
+    { emojis: ['🎉'] },
+    { von: vonTarek, emojis: ['👍', '❤️'] },
+  ]);
   // Auch an der Länge ist nicht zu erkennen, womit jemand reagiert.
   const [n] = await verlauf(merle);
   expect(new Set(n!.reaktionen.map((r) => r.inhalt.daten.length)).size).toBe(1);

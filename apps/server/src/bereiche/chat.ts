@@ -2,7 +2,13 @@ import type { GesendeteNachricht, GesendeteReaktion } from '@cdp/regeln/schnitts
 import { and, asc, eq, sql } from 'drizzle-orm';
 import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
-import { nachrichten as tabelle, reaktionen, schluessel, versteckte } from '../db/schema.ts';
+import {
+  mitglieder,
+  nachrichten as tabelle,
+  reaktionen,
+  schluessel,
+  versteckte,
+} from '../db/schema.ts';
 import type { Dienste } from '../dienste.ts';
 import { sitzung } from '../zugang/sitzung.ts';
 import { Verschluesselt } from '../zugang/verschluesselt.ts';
@@ -35,8 +41,9 @@ export function chat({ db, uhr, aenderungen }: Dienste) {
         daten: tabelle.daten,
         reaktionen: sql<GesendeteReaktion[]>`(
           SELECT coalesce(json_agg(json_build_object('von', r.von, 'inhalt',
-            json_build_object('version', r.version, 'daten', r.daten)) ORDER BY r.von), '[]')
-          FROM ${reaktionen} r WHERE r.nachricht = ${tabelle}.id)`,
+            json_build_object('version', r.version, 'daten', r.daten))
+            ORDER BY m.dabei_seit, m.id), '[]')
+          FROM ${reaktionen} r JOIN ${mitglieder} m ON m.id = r.von WHERE r.nachricht = ${tabelle}.id)`,
         versteckt: sql<boolean>`EXISTS (
           SELECT FROM ${versteckte} v WHERE v.nachricht = ${tabelle}.id AND v.mitglied = ${ich})`,
       })

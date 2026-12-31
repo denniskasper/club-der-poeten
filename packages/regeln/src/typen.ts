@@ -79,6 +79,8 @@ export interface Nachricht {
   reaktionen: Record<string, MitgliedId[]>;
   /** Vom Absender für alle gelöscht. Der Inhalt ist dann weg. */
   geloescht?: boolean;
+  /** Nur für sich gelöscht. Sie steht nicht mehr im Verlauf, höchstens noch als leeres Zitat. */
+  versteckt?: boolean;
   /** Dieses Gerät kann sie nicht entschlüsseln. */
   unlesbar?: boolean;
 }
