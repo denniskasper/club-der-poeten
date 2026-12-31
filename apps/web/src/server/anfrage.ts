@@ -24,17 +24,23 @@ export async function frage<T>(pfad: string, init?: RequestInit): Promise<T> {
   return (antwort.status === 204 ? undefined : await antwort.json()) as T;
 }
 
+let unterwegs = 0;
+/** Ein Neuladen könnte jetzt verlieren, was gerade zum Server geht. */
+export const sendetGerade = () => unterwegs > 0;
+
 /** Schickt dem Server etwas, sonst wie `frage`. */
 export const sende = <T = void>(
   methode: 'POST' | 'PUT' | 'DELETE',
   pfad: string,
   inhalt?: unknown,
-) =>
-  frage<T>(pfad, {
+) => {
+  unterwegs++;
+  return frage<T>(pfad, {
     method: methode,
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(inhalt),
-  });
+  }).finally(() => unterwegs--);
+};
 
 /**
  * Der erste Teil jedes `queryKey` ist der Bereich, etwa `['termine', id]`. Meldet der Server dort

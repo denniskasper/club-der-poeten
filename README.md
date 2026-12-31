@@ -50,6 +50,12 @@ Was der Server nach `nurMitglieder` einhängt, ist nur mit Sitzung erreichbar, u
 sagt, wer fragt. In Servertests legt `mitglied('Merle')` ein angemeldetes Mitglied an. In Playwright
 ist `page` als Merle angemeldet.
 
+Den Service Worker gibt es nur in der gebauten App, nicht mit `pnpm dev`. Er speichert allein die
+Dateien der App, nie eine Antwort des Servers. Für eine neue Version lädt die Seite von selbst
+neu, beim Verlassen der App oder beim Wechsel der Seite, aber nur, wenn nichts offen ist. Was beim
+Neuladen verloren ginge und nicht in einem Textfeld steht, braucht deshalb `data-entwurf`, solange
+es offen ist.
+
 Fehler schreibt der Server nur über `beschreibe(…)` ins Protokoll, nie mit ihrer Meldung. Die kann
 Inhalte und E-Mail-Adressen enthalten.
 

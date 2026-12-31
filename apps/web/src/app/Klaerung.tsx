@@ -234,7 +234,7 @@ function Widerspruch({ z }: { z: Zahlung }) {
       }
     >
       {fragt ? (
-        <div className="space-y-4">
+        <div data-entwurf className="space-y-4">
           <BelegWahl art="Nachweis" beleg={nachweis} setBeleg={setNachweis} />
           <div className="flex flex-wrap gap-2">
             <button className={haupt} onClick={() => frageErneut(z.id, nachweis)}>

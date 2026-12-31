@@ -124,7 +124,7 @@ function NeuerLink({ token }: { token: string }) {
   }
 
   return (
-    <section className="mt-6 rounded-3xl bg-eigene p-5">
+    <section data-entwurf className="mt-6 rounded-3xl bg-eigene p-5">
       <label>
         <span className={beschriftung}>Einladungslink</span>
         <input

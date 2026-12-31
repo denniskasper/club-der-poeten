@@ -144,7 +144,7 @@ function MeineSchuld({ schuld }: { schuld: Schuld }) {
         </p>
       )}
       {sicher && !wartet && (
-        <div className="mt-3 rounded-2xl bg-surface p-4">
+        <div data-entwurf className="mt-3 rounded-2xl bg-surface p-4">
           <p className="mb-3">
             {schuld.von === ich
               ? `Wie hast du ${gegenueber.name} die ${euroText(schuld.betrag)} gegeben?`
