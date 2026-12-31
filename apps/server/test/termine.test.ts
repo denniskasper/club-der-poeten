@@ -54,8 +54,8 @@ it('zeigt ein neues Treffen allen und stellt seine Terminkarte in den Chat', asy
     notiz: 'Bringt Hunger mit',
     organisator: vonMerle,
     zeitraeume: [{ von: '2031-05-10', bis: '2031-05-10', uhrzeit: '18:00' }],
-    // Wer einlädt, kommt auch.
-    antworten: { [vonMerle]: 'dabei' },
+    // Auch der Organisator antwortet selbst.
+    antworten: {},
   });
   expect(termin!.festgelegt).toBe(termin!.zeitraeume[0]!.id);
   expect(termin!.abgesagt).toBeFalsy();
@@ -114,6 +114,7 @@ it('nimmt Zu- und Absagen an, und jeder antwortet nur für sich', async () => {
   const { merle, tarek, vonMerle, vonTarek } = await gruppe();
   const { id } = pizza();
   await legeAn(merle, { ...pizza(), id });
+  await antworte(merle, id, { antwort: 'dabei' });
   const naechste = await merle.hoereZu();
   expect((await antworte(tarek, id, { antwort: 'nichtDabei' })).status).toBe(204);
   expect(await naechste()).toEqual({ art: 'aenderung', bereich: 'termine' });
@@ -138,6 +139,7 @@ it('lässt nur den Organisator absagen, danach antwortet niemand mehr', async ()
   const { merle, tarek, vonMerle } = await gruppe();
   const { id } = pizza();
   await legeAn(merle, { ...pizza(), id });
+  await antworte(merle, id, { antwort: 'dabei' });
   expect((await sageAb(tarek, id)).status).toBe(403);
   expect((await termine(tarek))[0]!.abgesagt).toBeFalsy();
 

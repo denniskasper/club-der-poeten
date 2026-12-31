@@ -86,8 +86,6 @@ export function termine({ db, uhr, aenderungen }: Dienste) {
       await tx
         .insert(zeitraeume)
         .values({ termin: id, von: tag, bis: tag, uhrzeit, festgelegt: true });
-      // Wer einlädt, kommt auch.
-      await tx.insert(antworten).values({ termin: id, mitglied: ich, antwort: 'dabei' });
       await tx.insert(nachrichten).values({ id: randomUUID(), von: ich, zeit: jetzt, termin: id });
       return true;
     });

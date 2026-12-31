@@ -138,15 +138,14 @@ test('die Terminkarte erscheint bei allen sofort, und man antwortet direkt darau
   await expect(beiTarek).toBeInViewport({ ratio: 1 });
   await expect(beiTarek).toContainText('Merle plant ein Treffen');
   await expect(beiTarek).toContainText('Samstag um 18:00');
-  await expect(beiTarek).toContainText('Merle dabei, 1\u00a0offen');
+  await expect(beiTarek).toContainText('Noch niemand dabei, 2\u00a0offen');
 
   await page.goto('/chat');
   const beiMerle = karte(page, 'Pizza essen');
   await expect(beiMerle).toContainText('Du planst ein Treffen');
-  await expect(beiMerle).toContainText('Du bist dabei');
-  await expect(beiMerle.getByRole('button', { name: 'Dabei', exact: true })).toHaveCount(0);
-  await beiMerle.getByRole('button', { name: 'Ändern' }).click();
-  await expect(beiMerle).toContainText('1\u00a0offen');
+  await beiMerle.getByRole('button', { name: 'Dabei', exact: true }).click();
+  await expect(beiMerle).toContainText('Merle dabei, 1\u00a0offen');
+  await expect(beiTarek).toContainText('Merle dabei, 1\u00a0offen');
 
   await beiTarek.getByRole('button', { name: 'Nicht dabei' }).click();
   await expect(beiTarek.getByRole('button', { name: 'Nicht dabei' })).toHaveAttribute(
@@ -174,6 +173,8 @@ test('Start zeigt den nächsten Termin mit allen Antworten und darunter die weit
 
   await expect(tarek!.getByRole('heading', { level: 1 })).toHaveText('Pizza essen');
   await expect(tarek!.getByText('Samstag um 18:00, noch 6 Tage')).toBeVisible();
+  await expect(tarek!.getByText('Noch niemand dabei, 3\u00a0offen')).toBeVisible();
+  await knopf(page, 'Dabei').click();
   await expect(tarek!.getByText('Merle dabei, 2\u00a0offen')).toBeVisible();
   await expect(tarek!.getByRole('heading', { name: 'Danach' })).toBeVisible();
   const weiterer = tarek!.getByRole('link', { name: /Grillen im Park/ });
@@ -196,6 +197,31 @@ test('Start zeigt den nächsten Termin mit allen Antworten und darunter die weit
   await page.goto('/');
   await expect(page.getByText('Merle dabei, Tarek und Ida nicht')).toBeVisible();
   for (const p of [tarek!, ida!]) await p.context().close();
+});
+
+test('kommt jemand dazu, fehlt überall sofort eine Antwort mehr', async ({
+  page,
+  browser,
+  server,
+}, { project }) => {
+  const [tarek] = await gruppe(page, browser, server, 'Tarek');
+  await legeAn(page, 'Pizza essen', 'Samstag, 10. Mai');
+  await tarek!.goto('/');
+  await expect(tarek!.getByText('Noch niemand dabei, 2\u00a0offen')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Antwort fehlt 2' })).toBeVisible();
+  const ida = await neuesMitglied(page, browser, server, 'Ida');
+  await expect(tarek!.getByText('Noch niemand dabei, 3\u00a0offen')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Antwort fehlt 3' })).toBeVisible();
+
+  if (project.name !== 'handy') {
+    await page.goto('/chat');
+    const spalte = page.getByRole('complementary', { name: 'Termine' });
+    await expect(spalte).toContainText('3\u00a0offen');
+    const jonte = await neuesMitglied(page, browser, server, 'Jonte');
+    await expect(spalte).toContainText('4\u00a0offen');
+    await jonte.context().close();
+  }
+  for (const p of [tarek!, ida]) await p.context().close();
 });
 
 test('nur der Organisator kann absagen, und die Karte im Chat zeigt es an', async ({
@@ -264,6 +290,8 @@ test('was nicht ankam, lässt sich wiederholen, ohne dass es doppelt entsteht', 
   await knopf(page, 'Treffen anlegen').click();
   await expect(page.getByRole('heading', { name: 'Pizza essen' })).toBeVisible();
 
+  await knopf(page, 'Dabei').click();
+  await expect(page.getByRole('heading', { name: 'Dabei 1', exact: true })).toBeVisible();
   await page.route('**/antwort', (r) => r.abort());
   await knopf(page, 'Nicht dabei').click();
   await expect(page.getByRole('alert')).toContainText('nicht erreichbar');

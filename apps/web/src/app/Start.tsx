@@ -1,5 +1,6 @@
 import { Link } from '@tanstack/react-router';
 import { nochTageText, teile, wannText, zeitraumText } from '@cdp/regeln/datum';
+import { useMitglieder } from '@/domain/mitglieder';
 import { useTermine } from '@/domain/termine';
 import { SERVER_FEHLT } from '@/server/zugang';
 import type { Termin } from '@cdp/regeln/typen';
@@ -48,6 +49,8 @@ const Fehlt = () => (
 
 function Uebersicht({ termine }: { termine: Termin[] }) {
   const ich = useIch();
+  // Kommt jemand dazu, fehlt eine Antwort mehr.
+  useMitglieder();
   const { naechster, weitere, abstimmungen } = useUebersicht(termine);
   return (
     <div className="grid grid-cols-1 gap-y-14 lg:grid-cols-2 lg:grid-rows-[auto_1fr] lg:gap-x-10 xl:grid-cols-[minmax(0,1fr)_minmax(0,26rem)] xl:gap-x-16">
@@ -100,6 +103,7 @@ export function TermineSpalte() {
   const { data: termine, isError } = useTermine();
   const { naechster, weitere, abstimmungen } = useUebersicht(termine ?? []);
   const ich = useIch();
+  useMitglieder();
   return (
     <aside
       aria-label="Termine"

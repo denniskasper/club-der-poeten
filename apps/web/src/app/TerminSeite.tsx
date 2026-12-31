@@ -1,7 +1,7 @@
 import { ArrowUp } from 'lucide-react';
 import { useState } from 'react';
 import { nochTageText, uhrzeit, verlaufTagText, wannText, zeitraumText } from '@cdp/regeln/datum';
-import { MITGLIEDER, mitglied } from '@/domain/mitglieder';
+import { MITGLIEDER, mitglied, useMitglieder } from '@/domain/mitglieder';
 import { kommentiere, schlageVor } from '@/domain/store';
 import { sageAb, useTermine } from '@/domain/termine';
 import { SERVER_FEHLT } from '@/server/zugang';
@@ -19,6 +19,8 @@ export function TerminSeite({ id }: { id: string }) {
   const ich = useIch();
   const { data: termine, isError, isFetching } = useTermine();
   useHeute();
+  // Kommt jemand dazu, fehlt eine Antwort mehr.
+  useMitglieder();
   const termin = termine?.find((t) => t.id === id);
   if (!termin)
     return (
