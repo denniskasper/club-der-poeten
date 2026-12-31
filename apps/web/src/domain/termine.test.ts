@@ -1,0 +1,79 @@
+import { describe, expect, it } from 'vitest';
+import { zeitraumText } from './datum';
+import { antwortVon, besterZeitraum, hatOffeneAntwort } from './termine';
+import type { Stimme, Termin, Zeitraum } from './types';
+
+const leute = ['a', 'b', 'c', 'd', 'e', 'f'].map((id) => ({ id, name: id, kuerzel: id }));
+
+function zeitraum(id: string, stimmen: (Stimme | undefined)[]): Zeitraum {
+  return {
+    id,
+    von: '2027-06-12',
+    bis: '2027-06-14',
+    stimmen: Object.fromEntries(leute.flatMap((m, i) => (stimmen[i] ? [[m.id, stimmen[i]]] : []))),
+  };
+}
+
+function ausflug(zeitraeume: Zeitraum[], festgelegt?: string): Termin {
+  return {
+    art: 'ausflug',
+    id: 'x',
+    titel: 'Test',
+    organisator: 'a',
+    antworten: {},
+    kommentare: [],
+    zeitraeume,
+    festgelegt,
+  };
+}
+
+describe('bester Zeitraum', () => {
+  it('zieht wenige Nein vielen Ja vor', () => {
+    const a = zeitraum('A', ['ja', 'ja', 'ja', 'ja', 'ja', 'nein']);
+    const b = zeitraum('B', ['ja', 'ja', 'ja', 'zurNot', 'zurNot', 'zurNot']);
+    expect(besterZeitraum(ausflug([a, b]), leute)?.id).toBe('B');
+  });
+
+  it('nimmt bei gleich vielen Nein den mit mehr Ja', () => {
+    const a = zeitraum('A', ['ja', 'zurNot', 'zurNot']);
+    const b = zeitraum('B', ['ja', 'ja', 'zurNot']);
+    expect(besterZeitraum(ausflug([a, b]), leute)?.id).toBe('B');
+  });
+
+  it('nennt keinen, solange niemand abgestimmt hat', () => {
+    expect(besterZeitraum(ausflug([zeitraum('A', [])]), leute)).toBeUndefined();
+  });
+});
+
+describe('Antwort nach dem Festlegen', () => {
+  const fest = ausflug([zeitraum('A', ['ja', 'zurNot', 'nein'])], 'A');
+
+  it('folgt aus der Stimme', () => {
+    expect(['a', 'b', 'c', 'd'].map((id) => antwortVon(fest, id))).toEqual([
+      'dabei',
+      'dabei',
+      'nichtDabei',
+      undefined,
+    ]);
+    expect(hatOffeneAntwort(fest, 'd')).toBe(true);
+  });
+
+  it('lässt sich ändern', () => {
+    expect(antwortVon({ ...fest, antworten: { a: 'nichtDabei' } }, 'a')).toBe('nichtDabei');
+  });
+});
+
+describe('Zeitraum als Text', () => {
+  it('nennt bei einem Tag nur diesen, mit Uhrzeit falls vorhanden', () => {
+    const tag = { von: '2027-06-12', bis: '2027-06-12' };
+    expect(zeitraumText(tag)).toBe('Sa 12. Juni');
+    expect(zeitraumText({ ...tag, uhrzeit: '19:00' })).toBe('Sa 12. Juni um 19:00');
+  });
+
+  it('nennt den Monat nur einmal, wenn er gleich bleibt', () => {
+    expect(zeitraumText({ von: '2027-06-11', bis: '2027-06-13' })).toBe('Fr 11. bis So 13. Juni');
+    expect(zeitraumText({ von: '2027-07-30', bis: '2027-08-01' })).toBe(
+      'Fr 30. Juli bis So 1. August',
+    );
+  });
+});

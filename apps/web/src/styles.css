@@ -1,0 +1,116 @@
+@import 'tailwindcss';
+@import '@fontsource-variable/hanken-grotesk';
+
+@custom-variant dark (&:where([data-thema='dunkel'] *));
+
+@theme inline {
+  --color-ground: var(--ground);
+  --color-surface: var(--surface);
+  --color-ink: var(--ink);
+  --color-soft: var(--soft);
+  --color-tint: var(--tint);
+  --color-aufnahme: var(--aufnahme);
+  --color-line: var(--line);
+  --color-accent: var(--accent);
+  --color-on-accent: var(--on-accent);
+  --color-ja: var(--ja);
+  --color-zur-not: var(--zur-not);
+  --color-nein: var(--nein);
+  --color-eigene: var(--eigene);
+  --font-app: 'Hanken Grotesk Variable', sans-serif;
+}
+
+[data-thema] {
+  --ground: #ffffff;
+  --surface: #eff3f9;
+  --ink: #0a1428;
+  --soft: #55617a;
+  /* Halb durchsichtig für Knöpfe und Felder, damit es keine zweite, neutrale Graufamilie gibt. */
+  --tint: #1c4fa8;
+  --aufnahme: #d3203a;
+  --line: #dde4ee;
+  --accent: #0b4dff;
+  --on-accent: #ffffff;
+  --ja: #0b4dff;
+  --zur-not: #8fb0ff;
+  --nein: #b9c2d0;
+  --eigene: #dbe6ff;
+  --m1: #0b6b57;
+  --m2: #a13a12;
+  --m3: #7336b0;
+  --m4: #9a1f5e;
+  --m5: #6b5700;
+  --m6: #1d5f8a;
+}
+[data-thema='dunkel'] {
+  --ground: #080d18;
+  --surface: #151d2d;
+  --ink: #f2f5fb;
+  --soft: #9ba8bf;
+  --tint: #a9c1ff;
+  --aufnahme: #ff6b7d;
+  --line: #263145;
+  --accent: #7c9eff;
+  --on-accent: #04102e;
+  --ja: #7c9eff;
+  --zur-not: #3d5796;
+  --nein: #4a5569;
+  --eigene: #1d3473;
+  --m1: #5fd0b5;
+  --m2: #ffa27a;
+  --m3: #c9a2ff;
+  --m4: #ff9cc6;
+  --m5: #e0c65a;
+  --m6: #85c5f0;
+}
+
+[data-thema] {
+  color-scheme: light;
+  background: var(--ground);
+  color: var(--ink);
+  font-family: 'Hanken Grotesk Variable', sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+[data-thema='dunkel'] {
+  color-scheme: dark;
+}
+
+body {
+  margin: 0;
+  -webkit-tap-highlight-color: transparent;
+}
+
+button {
+  cursor: pointer;
+  touch-action: manipulation;
+}
+@layer base {
+  :focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: 2px;
+  }
+}
+/* Im Textfeld zeigt der Cursor den Fokus, dazu ein feiner Rand. */
+textarea:focus-visible {
+  box-shadow: inset 0 0 0 1px var(--soft);
+}
+
+/* Der Bereich, der in jeder Ansicht scrollt. Ganz oben lädt der Browser beim Weiterziehen selbst neu. */
+.verlauf {
+  min-height: 0;
+  flex: 1;
+  overflow-y: auto;
+}
+/* Nicht, solange dabei Eingetipptes oder eine Aufnahme verloren ginge. */
+form.verlauf,
+main:has([data-entwurf]) .verlauf {
+  overscroll-behavior: contain;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}

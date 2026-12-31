@@ -1,0 +1,393 @@
+import { ArrowUp, Camera, Copy, ImagePlus, Mic, Reply, Trash2, X } from 'lucide-react';
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type ReactNode,
+} from 'react';
+import { mitglied } from '@/domain/seed';
+import { loescheFuerAlle, loescheFuerMich, reagiere, sende } from '@/domain/store';
+import type { Foto, Nachricht } from '@/domain/types';
+import { FOTO_FEHLER, liesFoto } from '@/foto';
+import { Aufnahmeleiste } from './Sprache';
+import { useAufnahme } from './useAufnahme';
+import type { Chat } from './useChat';
+
+const EMOJIS = ['👍', '❤️', '😂', '😍', '😮', '🎉'];
+
+export const kurzfassung = (n: Nachricht) =>
+  n.geloescht
+    ? 'Gelöschte Nachricht'
+    : (n.text ?? (n.foto ? 'Foto' : n.sprache ? 'Sprachnachricht' : 'Termin'));
+
+/** Schwebt über dem Verlauf, damit sich beim Öffnen nichts verschiebt. */
+export function Aktionen({ chat, n, className }: { chat: Chat; n: Nachricht; className: string }) {
+  return chat.aktiv === n.id ? <Auswahl chat={chat} n={n} className={className} /> : null;
+}
+
+function Auswahl({ chat, n, className }: { chat: Chat; n: Nachricht; className: string }) {
+  const menue = useRef<HTMLDivElement>(null);
+  const { verlauf, schliessen } = chat;
+  const [loeschen, setLoeschen] = useState(false);
+  const [kopiert, setKopiert] = useState<'ja' | 'fehler'>();
+
+  // Unter die Nachricht, sonst darüber, sonst an den unteren Rand des sichtbaren Verlaufs.
+  useLayoutEffect(() => {
+    const el = menue.current;
+    const nachricht = el?.offsetParent?.getBoundingClientRect();
+    const sichtbar = verlauf.current?.getBoundingClientRect();
+    if (!el || !nachricht || !sichtbar) return;
+    const abstand = 6;
+    const hoehe = el.offsetHeight;
+    let oben = nachricht.bottom + abstand;
+    if (oben + hoehe > sichtbar.bottom - abstand) oben = nachricht.top - hoehe - abstand;
+    if (oben < sichtbar.top + abstand) oben = sichtbar.bottom - hoehe - abstand;
+    el.style.top = `${oben - nachricht.top}px`;
+  }, [verlauf, loeschen]);
+
+  useEffect(() => {
+    const tippen = (e: PointerEvent) => {
+      const ziel = e.target as Element;
+      // Die Nachricht selbst schaltet beim Klick um.
+      if (!menue.current?.contains(ziel) && !ziel.closest('[aria-expanded="true"]')) schliessen();
+    };
+    const taste = (e: KeyboardEvent) => e.key === 'Escape' && schliessen();
+    document.addEventListener('pointerdown', tippen);
+    document.addEventListener('keydown', taste);
+    return () => {
+      document.removeEventListener('pointerdown', tippen);
+      document.removeEventListener('keydown', taste);
+    };
+  });
+
+  useEffect(() => {
+    if (kopiert !== 'ja') return;
+    const t = setTimeout(schliessen, 800);
+    return () => clearTimeout(t);
+    // Nur nach dem Kopieren, nicht bei jedem Neuzeichnen des Verlaufs.
+  }, [kopiert]);
+
+  const zeile = 'flex h-11 w-full items-center gap-3 px-4 text-left active:bg-tint/8';
+  const entferne = (weg: () => void) => () => {
+    weg();
+    if (chat.antwortAuf?.id === n.id) chat.setAntwortAuf(undefined);
+    schliessen();
+  };
+
+  return (
+    <div ref={menue} className={`absolute top-0 z-10 w-max overflow-hidden ${className}`}>
+      {loeschen ? (
+        <div className="py-1.5" role="group" aria-label="Nachricht löschen">
+          <p className="px-4 py-2 font-semibold">Nachricht löschen?</p>
+          {n.von === chat.ich && !n.geloescht && (
+            <button className={zeile} onClick={entferne(() => loescheFuerAlle(n.id))}>
+              Für alle löschen
+            </button>
+          )}
+          <button className={zeile} onClick={entferne(() => loescheFuerMich(n.id, chat.ich))}>
+            Nur für mich löschen
+          </button>
+          <button className={`${zeile} text-soft`} onClick={schliessen}>
+            Abbrechen
+          </button>
+        </div>
+      ) : (
+        <>
+          {!n.geloescht && (
+            <div className="flex border-b border-line px-2 py-1">
+              {EMOJIS.map((e) => (
+                <button
+                  key={e}
+                  className="grid h-11 w-10 place-items-center text-xl active:scale-90"
+                  aria-label={`Mit ${e} reagieren`}
+                  onClick={() => {
+                    reagiere(n.id, chat.ich, e);
+                    schliessen();
+                  }}
+                >
+                  {e}
+                </button>
+              ))}
+            </div>
+          )}
+          <div className="py-1.5">
+            {!n.geloescht && (
+              <button
+                className={zeile}
+                onClick={() => {
+                  chat.setAntwortAuf(n);
+                  schliessen();
+                }}
+              >
+                <Reply size={18} /> Antworten
+              </button>
+            )}
+            {n.text && (
+              <button
+                className={zeile}
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(n.text!);
+                    setKopiert('ja');
+                  } catch {
+                    setKopiert('fehler');
+                  }
+                }}
+              >
+                <Copy size={18} />
+                <span aria-live="polite">
+                  {kopiert === 'ja'
+                    ? 'Kopiert'
+                    : kopiert === 'fehler'
+                      ? 'Kopieren nicht erlaubt'
+                      : 'Text kopieren'}
+                </span>
+              </button>
+            )}
+            <button className={zeile} onClick={() => setLoeschen(true)}>
+              <Trash2 size={18} /> Löschen
+            </button>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+export function Reaktionen({
+  chat,
+  n,
+  className = '',
+  knopf,
+  eigene,
+}: {
+  chat: Chat;
+  n: Nachricht;
+  className?: string;
+  knopf: string;
+  eigene: string;
+}) {
+  const liste = Object.entries(n.reaktionen);
+  if (!liste.length) return null;
+  return (
+    <div className={`flex flex-wrap gap-1 ${className}`}>
+      {liste.map(([e, wer]) => (
+        <button
+          key={e}
+          className={`relative flex items-center gap-1 text-[13px] tabular-nums after:absolute after:-inset-2 ${knopf} ${wer.includes(chat.ich) ? eigene : ''}`}
+          aria-pressed={wer.includes(chat.ich)}
+          aria-label={`${e} von ${wer.map((id) => mitglied(id).name).join(', ')}`}
+          title={wer.map((id) => mitglied(id).name).join(', ')}
+          onClick={() => reagiere(n.id, chat.ich, e)}
+        >
+          <span>{e}</span>
+          <span>{wer.length}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function Zitat({ chat, n, className }: { chat: Chat; n: Nachricht; className: string }) {
+  const original = chat.finde(n.antwortAuf);
+  if (!original) return null;
+  return (
+    <button
+      className={`block w-full min-w-0 text-left ${className}`}
+      onClick={() => chat.springeZu(original.id)}
+    >
+      <span className="block font-semibold">{mitglied(original.von).name}</span>
+      <span className="block truncate">{kurzfassung(original)}</span>
+    </button>
+  );
+}
+
+export function Eingabe({
+  chat,
+  className,
+  feld,
+  knopf,
+  senden,
+  sendenInhalt = <ArrowUp size={20} />,
+}: {
+  chat: Chat;
+  className: string;
+  feld: string;
+  knopf: string;
+  senden: string;
+  sendenInhalt?: ReactNode;
+}) {
+  const [text, setText] = useState('');
+  const [foto, setFoto] = useState<Foto>();
+  const [fehler, setFehler] = useState('');
+  const datei = useRef<HTMLInputElement>(null);
+  const kamera = useRef<HTMLInputElement>(null);
+  const textfeld = useRef<HTMLTextAreaElement>(null);
+  const bereit = !!text.trim() || !!foto;
+  const aufnahme = useAufnahme();
+  const hinweis = fehler || aufnahme.fehler;
+
+  function abschicken() {
+    if (!bereit) return;
+    sende(chat.ich, {
+      text: text.trim() || undefined,
+      foto,
+      antwortAuf: chat.antwortAuf?.id,
+    });
+    setText('');
+    setFoto(undefined);
+    chat.setAntwortAuf(undefined);
+    textfeld.current?.focus();
+  }
+
+  async function sendeAufnahme() {
+    const antwortAuf = chat.antwortAuf?.id;
+    const sprache = await aufnahme.beende();
+    if (!sprache) return;
+    sende(chat.ich, { sprache, antwortAuf });
+    chat.setAntwortAuf(undefined);
+  }
+
+  async function uebernimm(e: ChangeEvent<HTMLInputElement>) {
+    const gewaehlt = e.target.files?.[0];
+    e.target.value = '';
+    if (!gewaehlt) return;
+    try {
+      setFoto(await liesFoto(gewaehlt, 'Gesendetes Foto'));
+      setFehler('');
+    } catch {
+      setFehler(FOTO_FEHLER);
+    }
+  }
+
+  return (
+    <form
+      className={className}
+      data-entwurf={bereit || undefined}
+      onSubmit={(e) => {
+        e.preventDefault();
+        abschicken();
+      }}
+    >
+      {chat.antwortAuf && (
+        <div className="flex items-center gap-2 pb-2 text-sm">
+          <p className="min-w-0 flex-1 truncate">
+            <span className="font-semibold">Antwort an {mitglied(chat.antwortAuf.von).name}: </span>
+            <span className="text-soft">{kurzfassung(chat.antwortAuf)}</span>
+          </p>
+          <button
+            type="button"
+            className="grid size-9 place-items-center"
+            aria-label="Antwort verwerfen"
+            onClick={() => chat.setAntwortAuf(undefined)}
+          >
+            <X size={18} />
+          </button>
+        </div>
+      )}
+      {foto && (
+        <div className="relative mb-2 w-fit">
+          <img src={foto.src} alt="Ausgewähltes Foto" className="h-24 rounded-md" />
+          <button
+            type="button"
+            className="absolute top-1 right-1 grid size-8 place-items-center rounded-full bg-black/70 text-white"
+            aria-label="Foto entfernen"
+            onClick={() => setFoto(undefined)}
+          >
+            <X size={16} />
+          </button>
+        </div>
+      )}
+      {hinweis && (
+        <p role="alert" className="pb-2 text-sm">
+          {hinweis}
+        </p>
+      )}
+      {aufnahme.stand && (
+        <Aufnahmeleiste
+          stand={aufnahme.stand}
+          verwirf={aufnahme.verwirf}
+          sende={sendeAufnahme}
+          feld={feld}
+          senden={senden}
+        />
+      )}
+      <div className={`relative flex items-end gap-2 ${aufnahme.stand ? 'hidden' : ''}`}>
+        {/* Am Handy liegen die Knöpfe im Textfeld und machen beim Schreiben Platz. */}
+        <div
+          className={`flex shrink-0 max-sm:absolute max-sm:right-14 max-sm:bottom-0 max-sm:transition-opacity max-sm:duration-150 sm:gap-2 ${text ? 'max-sm:invisible max-sm:opacity-0' : ''}`}
+        >
+          <button
+            type="button"
+            className={`grid size-11 shrink-0 place-items-center pointer-fine:hidden ${knopf}`}
+            aria-label="Foto aufnehmen"
+            onClick={() => kamera.current?.click()}
+          >
+            <Camera size={22} />
+          </button>
+          <button
+            type="button"
+            className={`grid size-11 shrink-0 place-items-center ${knopf}`}
+            aria-label="Foto auswählen"
+            onClick={() => datei.current?.click()}
+          >
+            <ImagePlus size={22} />
+          </button>
+        </div>
+        {/* Mit `capture` öffnet das Handy direkt die Kamera, ohne nur die Fotoauswahl. */}
+        <input
+          ref={kamera}
+          type="file"
+          accept="image/*"
+          capture="environment"
+          hidden
+          onChange={uebernimm}
+        />
+        <input ref={datei} type="file" accept="image/*" hidden onChange={uebernimm} />
+        <textarea
+          ref={textfeld}
+          rows={1}
+          value={text}
+          placeholder="Nachricht"
+          aria-label="Nachricht"
+          className={`field-sizing-content max-h-32 min-h-11 min-w-0 flex-1 resize-none text-base outline-none placeholder:text-soft ${feld} ${text ? '' : 'max-sm:pr-24'}`}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            // Am Handy macht Enter eine neue Zeile, gesendet wird mit dem Knopf.
+            const tastatur = matchMedia('(pointer: fine)').matches;
+            if (e.key === 'Enter' && !e.shiftKey && tastatur && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              abschicken();
+            }
+          }}
+        />
+        {/* Ohne Text gibt es nichts zu senden, dann nimmt derselbe Platz auf. */}
+        {bereit ? (
+          <button
+            key="senden"
+            type="submit"
+            aria-label="Senden"
+            className={`grid h-11 min-w-11 shrink-0 place-items-center ${senden}`}
+          >
+            {sendenInhalt}
+          </button>
+        ) : (
+          <button
+            key="aufnehmen"
+            type="button"
+            aria-label="Sprachnachricht aufnehmen"
+            className={`grid h-11 min-w-11 shrink-0 place-items-center ${senden}`}
+            onClick={() => {
+              setFehler('');
+              void aufnahme.starte();
+            }}
+          >
+            <Mic size={20} />
+          </button>
+        )}
+      </div>
+    </form>
+  );
+}
