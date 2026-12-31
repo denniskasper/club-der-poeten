@@ -17,6 +17,6 @@ Review and finish the work on ticket #{{NUMMER}}: {{TITEL}}. Another agent wrote
 2. Check yourself that each acceptance criterion holds, and that a test would fail without it.
 3. Fix the real problems and commit the fixes. Do not add anything the ticket does not ask for.
 4. These must pass: `{{PRUEFUNGEN}}`
-5. Call the Skill tool with "pr", and write the PR text in German to `/tmp/pr.md`. Say plainly what is open, what you decided, and what a human should try out.
+5. Call the Skill tool with "pr", and write the PR text in German to `/tmp/pr.md`. Say plainly what is open, what you decided, and what a human should try out. Leave out `Closes #{{NUMMER}}` and the "Generated with Claude Code" line: the script adds both.
 
 When all of this is done and committed, output <promise>COMPLETE</promise>. If a criterion is not met and you cannot fix it, say why, and do not output it.
