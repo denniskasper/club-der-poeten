@@ -4,6 +4,7 @@ import { Router, type Response } from 'express';
 import { z } from 'zod';
 import { codes, einladungen, mitglieder, sitzungen } from '../db/schema.ts';
 import type { Dienste } from '../dienste.ts';
+import { absenderVon, neueAbsendergrenze } from '../zugang/absender.ts';
 import { fordereCodeAn, pruefeCode } from '../zugang/code.ts';
 import { findeEinladung, istOffen, standVon } from '../zugang/einladung.ts';
 import { Email, Name, oeffentlich } from '../zugang/mitglied.ts';
@@ -34,6 +35,7 @@ class Abbruch extends Error {}
 export function anmeldung(dienste: Dienste, sicher: boolean) {
   const { db, uhr, aenderungen } = dienste;
   const router = Router();
+  const grenze = neueAbsendergrenze(uhr);
 
   const antworte = (res: Response, versuch: string | undefined) => {
     if (versuch) res.json({ versuch } satisfies Codeanfrage);
@@ -46,7 +48,7 @@ export function anmeldung(dienste: Dienste, sicher: boolean) {
   router.post('/anmeldung', async (req, res) => {
     const { email } = Anmeldung.parse(req.body);
     const [mitglied] = await db.select().from(mitglieder).where(eq(mitglieder.email, email));
-    antworte(res, await fordereCodeAn(dienste, { email }, !!mitglied));
+    antworte(res, await fordereCodeAn(dienste, grenze, absenderVon(req), { email }, !!mitglied));
   });
 
   // Der Link steht im Inhalt und nicht in der Adresse, damit er in keinem Protokoll landet.
@@ -60,7 +62,8 @@ export function anmeldung(dienste: Dienste, sicher: boolean) {
     const einladung = await findeEinladung(db, token);
     const stand = standVon(einladung, uhr.jetzt());
     if (!einladung || stand !== 'gueltig') return ungueltig(res, stand);
-    antworte(res, await fordereCodeAn(dienste, { email, einladung: einladung.id, name }, true));
+    const fuer = { email, einladung: einladung.id, name };
+    antworte(res, await fordereCodeAn(dienste, grenze, absenderVon(req), fuer, true));
   });
 
   router.post('/sitzung', async (req, res) => {
@@ -113,6 +116,8 @@ export function anmeldung(dienste: Dienste, sicher: boolean) {
       aenderungen.melde('mitglieder');
       aenderungen.melde('einladungen');
     }
+    // Wer den Code hat, liest die E-Mails dieser Adresse. Das zählt nicht gegen den Absender.
+    grenze.vergiss(absenderVon(req), versuch);
     const { mitglied, geheimnis } = eingeloest;
     setzeCookie(res, geheimnis, sicher);
     res.json({ ...oeffentlich(mitglied), email } satisfies Ich);

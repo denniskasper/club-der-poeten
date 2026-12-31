@@ -98,6 +98,10 @@ _Vermeiden_: Registrierungslink
 Acht Ziffern, die per E-Mail kommen und einmal, zehn Minuten lang, zum Beitreten oder Anmelden gelten.
 _Vermeiden_: Passwort, PIN
 
+**Absender**:
+Der Internetanschluss, von dem jemand einen **Code** anfordert. Alle Geräte daran zählen als einer.
+_Vermeiden_: IP-Adresse, Client
+
 **Chat**:
 Das eine gemeinsame Gespräch aller **Mitglieder**.
 _Vermeiden_: Gruppe, Kanal

@@ -92,10 +92,10 @@ COMPOSE_PROJECT_NAME=cdp-probe
       .toMatch(/^\d{4}-\d\d-\d\dT\S+Z$/m);
 
     // Ein Code, eine E-Mail, die nicht hinausgeht, und ein Fehler in der Datenbank.
-    const anmeldung = () =>
+    const anmeldung = (absender = '203.0.113.99') =>
       fetch(`${ADRESSE}/api/anmeldung?geheim=1`, {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
+        headers: { 'content-type': 'application/json', 'x-forwarded-for': absender },
         body: JSON.stringify({ email: EMAIL }),
       });
     expect((await anmeldung()).status).toBe(200);
@@ -105,6 +105,11 @@ COMPOSE_PROJECT_NAME=cdp-probe
     await sql('TRUNCATE codes; ALTER TABLE codes ALTER COLUMN email TYPE uuid USING NULL');
     expect((await anmeldung()).status).toBe(500);
 
+    // Wer sich in der Kopfzeile als jemand anders ausgibt, bleibt für den Server derselbe Absender.
+    const gefaelscht: number[] = [];
+    for (let i = 0; i < 25; i++) gefaelscht.push((await anmeldung(`203.0.113.${i}`)).status);
+    expect(gefaelscht.at(-1)).toBe(429);
+
     await compose('stop', 'db');
     await expect.poll(zustand, { timeout: 30_000 }).toBe(503);
     await compose('stop', 'server');
@@ -112,7 +117,7 @@ COMPOSE_PROJECT_NAME=cdp-probe
 
     const protokolle = await compose('logs');
     expect(protokolle).toContain('22P02');
-    for (const geheim of ['merle', 'Merle', 'geheim=1', passwort])
+    for (const geheim of ['merle', 'Merle', 'geheim=1', '203.0.113.', passwort])
       expect(protokolle).not.toContain(geheim);
     // So sieht ein Code in der E-Mail aus.
     expect(protokolle).not.toMatch(/\b\d{4} \d{4}\b/);
