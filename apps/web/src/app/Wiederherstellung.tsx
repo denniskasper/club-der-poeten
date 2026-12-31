@@ -2,6 +2,7 @@ import { pruefeWiederherstellungscode, type Pruefung } from '@cdp/regeln/wiederh
 import { Link, useNavigate, useRouterState } from '@tanstack/react-router';
 import { Check, Copy } from 'lucide-react';
 import { useId, useState, type FormEvent, type ReactNode } from 'react';
+import type { GemerkterCode } from '@/geraet/codespeicher';
 import { useZugriff } from '@/server/schluessel';
 import {
   erstelleNeuenCode,
@@ -57,12 +58,12 @@ export function CodeHinweis() {
   if (!data?.code || !['/', '/chat', '/geld'].includes(pfad)) return null;
   return (
     <div className="max-h-[60%] shrink-0 overflow-y-auto px-3 pt-3 lg:px-5">
-      <Codekarte code={data.code} />
+      <Codekarte key={data.code.kennung} {...data.code} />
     </div>
   );
 }
 
-function Codekarte({ code }: { code: string }) {
+function Codekarte({ kennung, code }: GemerkterCode) {
   const ich = useIch();
   const [kopiert, setKopiert] = useState(false);
   const [fehler, setFehler] = useState(false);
@@ -101,7 +102,7 @@ function Codekarte({ code }: { code: string }) {
       <div className="mt-4 flex flex-wrap gap-2">
         <button
           className="h-12 flex-[2_0_auto] rounded-full bg-accent px-5 font-semibold text-on-accent active:scale-[.98]"
-          onClick={() => habeAufbewahrt(ich)}
+          onClick={() => habeAufbewahrt(ich, kennung)}
         >
           Ich habe ihn aufbewahrt
         </button>
@@ -144,12 +145,12 @@ function Verwalten() {
     <Rahmen>
       <h1 className={ueberschrift}>Dein Weg zurück, wenn alle Geräte weg sind</h1>
       <p className="mt-3 text-[17px] text-soft">
-        Melde dich auf einem neuen Gerät an und gib dort den Code ein. Dann siehst du wieder alle
-        Nachrichten.
+        Melde dich auf einem neuen Gerät an und gib dort deinen Wiederherstellungscode ein. Dann
+        siehst du wieder alle Nachrichten.
       </p>
       {data?.code && (
         <div className="mt-6">
-          <Codekarte key={data.code} code={data.code} />
+          <Codekarte key={data.code.kennung} {...data.code} />
         </div>
       )}
       <h2 className="mt-10 text-xl font-bold tracking-tight">Code verloren?</h2>
@@ -248,7 +249,7 @@ function Eingeben() {
         </button>
       </form>
       <p className="mt-8 text-soft">
-        Code nicht zur Hand? Auch ein anderes Mitglied kann dir helfen.
+        Wiederherstellungscode nicht zur Hand? Auch ein anderes Mitglied kann dir helfen.
       </p>
       <Link to="/geraet" className="flex min-h-11 w-fit items-center font-semibold text-accent">
         Stattdessen QR-Code scannen

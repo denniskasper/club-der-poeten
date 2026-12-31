@@ -160,6 +160,47 @@ test('geht beim Erstellen die Antwort verloren, steht trotzdem der gültige Code
   await neu.context().close();
 });
 
+test('wer den alten Code abhakt, während der neue entsteht, bekommt den neuen noch zu sehen', async ({
+  page,
+}) => {
+  await page.goto('/wiederherstellung');
+  const alt = await liesCode(page);
+  let weiter = () => {};
+  const angehalten = new Promise<void>((fertig) => (weiter = fertig));
+  let angekommen = () => {};
+  const gespeichert = new Promise<void>((fertig) => (angekommen = fertig));
+  await page.route('**/api/wiederherstellung', async (r) => {
+    if (r.request().method() !== 'PUT') return r.fallback();
+    const antwort = await r.fetch();
+    angekommen();
+    await angehalten;
+    await r.fulfill({ response: antwort });
+  });
+  await page.getByRole('button', { name: 'Neuen Code erstellen' }).click();
+  await gespeichert;
+  await karte(page).getByRole('button', { name: 'Ich habe ihn aufbewahrt' }).click();
+  weiter();
+  await expect(karte(page)).toBeVisible();
+  expect(await liesCode(page)).not.toBe(alt);
+});
+
+test('geht beim neuen Code nur die Antwort verloren, meldet die App keinen Fehler', async ({
+  page,
+}) => {
+  await page.goto('/wiederherstellung');
+  const alt = await liesCode(page);
+  await page.route('**/api/wiederherstellung', async (r) => {
+    if (r.request().method() !== 'PUT') return r.fallback();
+    await r.fetch();
+    await r.abort();
+  });
+  const knopf = page.getByRole('button', { name: 'Neuen Code erstellen' });
+  await knopf.click();
+  await expect(karte(page).getByTestId('code')).not.toHaveText(alt);
+  await expect(knopf).toBeEnabled();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+});
+
 test('der Code lässt sich kopieren', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   await page.goto('/');

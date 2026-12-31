@@ -7,7 +7,7 @@ import {
 } from '@cdp/regeln/wiederherstellung';
 import { useQuery } from '@tanstack/react-query';
 import { useIch } from '@/app/ich';
-import { codespeicher } from '@/geraet/codespeicher';
+import { codespeicher, type GemerkterCode } from '@/geraet/codespeicher';
 import { abfragen, Ablehnung, frage, sende } from './anfrage';
 import { aktuellerSchluessel, uebernimm, useZugriff } from './schluessel';
 
@@ -15,7 +15,7 @@ interface Codestand {
   /** Ob es für dieses Mitglied einen Code gibt. */
   vorhanden: boolean;
   /** Nur auf dem Gerät, das ihn erstellt hat, und nur, bis er aufbewahrt ist. */
-  code?: string;
+  code?: GemerkterCode;
 }
 
 const BEREICH = 'wiederherstellung';
@@ -29,7 +29,10 @@ async function lege(ich: string, schluessel: Gruppenschluessel, ersetzt: string 
   const paket = await verschliesseMitCode(code, ich, schluessel);
   // Erst merken, dann schicken: So gilt nie ein Code, den niemand gesehen hat.
   codespeicher.merke(ich, { kennung: paket.kennung, code });
-  await sende('PUT', '/wiederherstellung', { ...paket, ersetzt });
+  await sende('PUT', '/wiederherstellung', { ...paket, ersetzt }).catch(async (fehler) => {
+    // Vielleicht ging nur die Antwort verloren. Dann gilt der neue Code trotzdem.
+    if ((await hole())?.kennung !== paket.kennung) throw fehler;
+  });
 }
 
 async function lade(ich: string, hatZugang: boolean): Promise<Codestand> {
@@ -41,7 +44,7 @@ async function lade(ich: string, hatZugang: boolean): Promise<Codestand> {
     });
     stand = await hole();
   }
-  const code = codespeicher.alle(ich).find((c) => c.kennung === stand?.kennung)?.code;
+  const code = codespeicher.alle(ich).find((c) => c.kennung === stand?.kennung);
   return { vorhanden: !!stand, code };
 }
 
@@ -70,11 +73,10 @@ export async function erstelleNeuenCode(ich: string) {
 }
 
 /** Ab jetzt kennt den Code nur noch das Mitglied. */
-export function habeAufbewahrt(ich: string) {
-  codespeicher.vergiss(ich);
-  abfragen.setQueriesData<Codestand>(
-    { queryKey: [BEREICH] },
-    (alt) => alt && { ...alt, code: undefined },
+export function habeAufbewahrt(ich: string, kennung: string) {
+  codespeicher.vergiss(ich, kennung);
+  abfragen.setQueriesData<Codestand>({ queryKey: [BEREICH] }, (alt) =>
+    alt?.code?.kennung === kennung ? { ...alt, code: undefined } : alt,
   );
 }
 
