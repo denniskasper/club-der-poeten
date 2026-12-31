@@ -72,6 +72,12 @@ function OhneZugang() {
       >
         Code scannen
       </Link>
+      <Link
+        to="/wiederherstellung"
+        className="mt-3 grid min-h-11 place-items-center font-semibold text-accent"
+      >
+        Wiederherstellungscode eingeben
+      </Link>
     </div>
   );
 }

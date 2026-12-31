@@ -62,8 +62,12 @@ Inhalte und E-Mail-Adressen enthalten.
 ## Verschlüsseln
 
 Texte im Chat kann der Server nicht lesen. Der Schlüssel entsteht in der App des ersten Mitglieds,
-liegt in `src/geraet/schluesselspeicher.ts` und wandert nur als QR-Code auf andere Geräte. Der Server
+liegt in `src/geraet/schluesselspeicher.ts` und wandert als QR-Code auf andere Geräte. Der Server
 kennt davon Version und Kennung.
+
+Für jedes Mitglied bewahrt der Server außerdem den Schlüssel auf, verschlüsselt mit dessen
+Wiederherstellungscode. Den Code erzeugt und prüft `@cdp/regeln/wiederherstellung` auf dem Gerät, der
+Server bekommt ihn nie. Gibt es einmal einen neuen Schlüssel, enthält der alte Code nur den bisherigen.
 
 Für einen weiteren verschlüsselten Inhalt verschlüsselt die App mit `verschluessle` aus
 `@cdp/regeln/verschluesselung` und `aktuellerSchluessel()`. Der Server prüft ihn mit
