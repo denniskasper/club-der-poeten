@@ -1,0 +1,62 @@
+# Bringt eine Fassung auf den Server. Nach einem Merge ruft pruefung.yml das auf, von Hand startet es
+# eine frühere Fassung. Einrichtung und Bedienung stehen in docs/deploy.md.
+name: Fassung starten
+
+on:
+  workflow_call:
+    inputs:
+      commit:
+        type: string
+        required: true
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: Commit auf main, der wieder laufen soll
+        type: string
+        required: true
+
+permissions: {}
+
+jobs:
+  deploy:
+    # Bis der Server eingerichtet ist, fehlt die Variable, und der Job wird übersprungen.
+    if: vars.DEPLOY == 'an' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: production
+    permissions:
+      contents: read
+      packages: read
+      id-token: write
+    # Einer nach dem anderen. Ohne `queue: max` fiele ein wartender Deploy weg, sobald ein weiterer
+    # dazukommt, auch wenn der einen älteren Stand bringt.
+    concurrency:
+      group: deploy
+      cancel-in-progress: false
+      queue: max
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # Der Vergleich mit dem Stand auf dem Server braucht alle Commits.
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      # Ohne `ping`, denn das schriebe den Namen des Servers ins öffentliche Protokoll.
+      - uses: tailscale/github-action@v4
+        with:
+          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+          audience: ${{ secrets.TS_AUDIENCE }}
+          tags: tag:ci
+          log-mode: quiet
+      - name: Über Dokploy starten und warten, bis die Fassung läuft
+        run: node packages/betrieb/deploy.ts "$COMMIT" $ZURUECK
+        env:
+          COMMIT: ${{ inputs.commit }}
+          ZURUECK: ${{ github.event_name == 'workflow_dispatch' && '--zurueck' || '' }}
+          DOKPLOY_URL: ${{ secrets.DOKPLOY_URL }}
+          DOKPLOY_API_KEY: ${{ secrets.DOKPLOY_API_KEY }}
+          DOKPLOY_COMPOSE_ID: ${{ secrets.DOKPLOY_COMPOSE_ID }}
+          APP_URL: ${{ secrets.APP_URL }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -38,7 +38,7 @@ Einstellungen erklärt [.env.example](.env.example).
 | `apps/server`       | Der Server, ein Router je Bereich in `src/bereiche`                |
 | `packages/regeln`   | Regeln für Termine und Geld, Verschlüsselung, Schnittstelle        |
 | `packages/werkzeug` | Startet alles für Entwicklung und Tests                            |
-| `packages/betrieb`  | Docker Compose und Sicherung für den eigenen Server                |
+| `packages/betrieb`  | Docker Compose, Sicherung und Deploy für den eigenen Server        |
 
 Hat sich etwas geändert, ruft der Server nach dem Speichern `aenderungen.melde('<bereich>')` auf. Die
 App lädt dann alle Abfragen neu, deren `queryKey` mit diesem Bereich beginnt.
@@ -62,8 +62,12 @@ Inhalte und E-Mail-Adressen enthalten.
 ## Verschlüsseln
 
 Texte und Reaktionen im Chat kann der Server nicht lesen. Der Schlüssel entsteht in der App des
-ersten Mitglieds, liegt in `src/geraet/schluesselspeicher.ts` und wandert nur als QR-Code auf andere
+ersten Mitglieds, liegt in `src/geraet/schluesselspeicher.ts` und wandert als QR-Code auf andere
 Geräte. Der Server kennt davon Version und Kennung.
+
+Für jedes Mitglied bewahrt der Server außerdem den Schlüssel auf, verschlüsselt mit dessen
+Wiederherstellungscode. Den Code erzeugt und prüft `@cdp/regeln/wiederherstellung` auf dem Gerät, der
+Server bekommt ihn nie. Gibt es einmal einen neuen Schlüssel, enthält der alte Code nur den bisherigen.
 
 Für einen weiteren verschlüsselten Inhalt verschlüsselt die App mit `verschluessle` aus
 `@cdp/regeln/verschluesselung` und `aktuellerSchluessel()`. Der Server prüft ihn mit
@@ -76,14 +80,15 @@ Web Crypto und Kamera gibt es im Browser nur über HTTPS oder auf `localhost`.
 ## Betreiben
 
 Einrichten, Aktualisieren und Wiederherstellen auf dem eigenen Server beschreibt
-[docs/betrieb.md](docs/betrieb.md).
+[docs/betrieb.md](docs/betrieb.md). Wie jeder grüne Stand von `main` von selbst auf einen Server mit
+Dokploy kommt und wie eine frühere Fassung wieder startet, steht in [docs/deploy.md](docs/deploy.md).
 
 ## Prüfen
 
 ```sh
 pnpm typecheck
 pnpm format:check
-pnpm test       # Regeln, Server, Werkzeug und Sicherung
+pnpm test       # Regeln, Server, Werkzeug, Sicherung und Deploy
 pnpm test:e2e   # die ganze App mit echtem Server, in Handy- und Desktopgröße
 ```
 

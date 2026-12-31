@@ -8,8 +8,9 @@ on:
 permissions:
   contents: read
 
+# Auf main läuft jede Prüfung zu Ende, denn an ihr hängt der Deploy.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'push' && github.run_id || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -70,7 +71,7 @@ jobs:
 
   betrieb:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -82,6 +83,51 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - name: Starten, aktualisieren, sichern und wiederherstellen in Docker
-        run: pnpm --filter @cdp/betrieb exec vitest run test/compose.test.ts
+        run: >-
+          pnpm --filter @cdp/betrieb exec vitest run --no-file-parallelism
+          test/compose.test.ts test/dokploy.test.ts
         env:
           BETRIEB_IN_DOCKER: '1'
+
+  # Baut die Images. Ein Pull Request lädt nichts hoch.
+  images:
+    needs: [pruefung, betrieb]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Bauen
+        run: |
+          for teil in app server sicherung; do
+            docker build --pull --file packages/betrieb/Dockerfile --target "$teil" \
+              --build-arg "FASSUNG=$GITHUB_SHA" \
+              --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+              --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+              --tag "ghcr.io/${GITHUB_REPOSITORY,,}/$teil:$GITHUB_SHA" .
+          done
+      - name: In die GitHub Container Registry legen
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          printenv GITHUB_TOKEN | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          for teil in app server sicherung; do
+            docker push "ghcr.io/${GITHUB_REPOSITORY,,}/$teil:$GITHUB_SHA"
+          done
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  deploy:
+    needs: images
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+      packages: read
+      id-token: write
+    uses: ./.github/workflows/deploy.yml
+    with:
+      commit: ${{ github.sha }}
+    secrets: inherit

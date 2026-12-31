@@ -17,6 +17,21 @@ const reaktion = (page: Page, name: string) => verlauf(page).getByRole('button',
 const zitat = (page: Page, von: string, text: string) =>
   verlauf(page).getByRole('button', { name: `Antwort auf ${von}: ${text}` });
 
+/**
+ * Der Wiederherstellungscode steht über dem Chat, bis er aufbewahrt ist. Am Handy bliebe sonst zu
+ * wenig Verlauf, um neben dem Menü noch die Nachricht zu treffen.
+ */
+async function bewahreCodeAuf(page: Page) {
+  await page.getByRole('button', { name: 'Ich habe ihn aufbewahrt' }).click();
+  await expect(page.getByRole('region', { name: 'Wiederherstellungscode' })).toHaveCount(0);
+}
+
+async function oeffneChat(page: Page) {
+  await page.goto('/chat');
+  await expect(verlauf(page)).toBeVisible();
+  await bewahreCodeAuf(page);
+}
+
 async function schreibe(page: Page, text: string) {
   await textfeld(page).fill(text);
   await page.getByRole('button', { name: 'Senden' }).click();
@@ -70,14 +85,14 @@ async function zuZweit(page: Page, browser: Browser, server: Server) {
   await page.goto('/einladen');
   await page.getByRole('button', { name: 'Einladungslink erstellen' }).click();
   const link = await page.getByRole('textbox', { name: 'Einladungslink' }).inputValue();
-  await page.goto('/chat');
-  await expect(verlauf(page)).toBeVisible();
+  await oeffneChat(page);
   const tarek = await (await browser.newContext(GAST)).newPage();
   await tarek.goto(link);
   await tarek.getByRole('textbox', { name: 'Dein Name' }).fill('Tarek');
   await gibCodeEin(tarek, server, 'tarek@example.org', 'Beitreten');
   await expect(tarek.getByRole('link', { name: 'Profil von Tarek' })).toBeVisible();
   await schalteFrei(page, tarek);
+  await bewahreCodeAuf(tarek);
   return tarek;
 }
 
@@ -86,7 +101,7 @@ const stelleVon = async (was: Locator) => (await was.boundingBox())!;
 test('das Menü schwebt über dem Verlauf und schließt mit Escape oder einem Tippen daneben', async ({
   page,
 }) => {
-  await page.goto('/chat');
+  await oeffneChat(page);
   for (const text of ['Eins', 'Zwei', 'Drei']) await schreibe(page, text);
   const texte = ['Eins', 'Zwei', 'Drei'].map((t) => nachricht(page, t));
   const masse = async () => ({
@@ -149,7 +164,7 @@ test('eine Antwort zeigt ein Zitat, und das springt zur ursprünglichen Nachrich
 });
 
 test('das Zitat springt auch zu einer Nachricht, die noch nicht geladen ist', async ({ page }) => {
-  await page.goto('/chat');
+  await oeffneChat(page);
   await schreibe(page, 'Ganz am Anfang');
   for (let i = 1; i <= 4; i++)
     await schreibe(page, `Lang ${i} ${'und noch mehr '.repeat(60)}`.trim());
@@ -233,7 +248,7 @@ test('Reaktionen erscheinen sofort bei allen, lassen sich zurücknehmen und blei
 
 test('Text lässt sich kopieren', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
-  await page.goto('/chat');
+  await oeffneChat(page);
   await schreibe(page, 'Treffpunkt am Brunnen');
   await nachricht(page, 'Treffpunkt am Brunnen').click();
   await menue(page).getByRole('button', { name: 'Text kopieren' }).click();
@@ -323,7 +338,7 @@ test('alles geht mit der Tastatur, und der Fokus geht nie verloren', async ({ pa
     await expect(ziel).toBeFocused();
   };
   const imMenue = (name: string) => menue(page).getByRole('button', { name });
-  await page.goto('/chat');
+  await oeffneChat(page);
   await schreibe(page, 'Hallo');
   await schreibe(page, 'Tippfehler');
 
@@ -388,7 +403,7 @@ test('alles geht mit der Tastatur, und der Fokus geht nie verloren', async ({ pa
 });
 
 test('klappt eine Aktion nicht, sagt der Chat es, und nichts ändert sich', async ({ page }) => {
-  await page.goto('/chat');
+  await oeffneChat(page);
   await schreibe(page, 'Bleibt stehen');
   await page.route('**/api/nachrichten/**', (r) => r.abort());
   await waehle(page, 'Bleibt stehen', 'Löschen', 'Für alle löschen');

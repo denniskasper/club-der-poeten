@@ -2,7 +2,10 @@
 // Mitglieder. Der Server braucht davon nur die Form `Verschluesselt`.
 import type { Verschluesselt } from './schnittstelle.ts';
 
-/** Verlässt die Geräte der Mitglieder nur als QR-Code. In der Oberfläche heißt er nie so. */
+/**
+ * Verlässt die Geräte der Mitglieder nur als QR-Code oder verschlüsselt mit dem
+ * Wiederherstellungscode. In der Oberfläche heißt er nie so.
+ */
 export interface Gruppenschluessel {
   version: number;
   /** Zufällig und nicht geheim. Daran erkennt ein Gerät, ob sein Schlüssel der richtige ist. */
@@ -13,7 +16,7 @@ export interface Gruppenschluessel {
 
 const IV_BYTES = 12;
 
-const alsText = (bytes: Uint8Array) => {
+export const alsText = (bytes: Uint8Array) => {
   let binaer = '';
   for (const b of bytes) binaer += String.fromCharCode(b);
   return btoa(binaer).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');

@@ -5,7 +5,12 @@ it('startet mit einer leeren Datenbank und meldet sich bereit', async () => {
   const { hole } = await testserver();
   const antwort = await hole('/api/zustand');
   expect(antwort.status).toBe(200);
-  expect(await antwort.json()).toEqual({ zeit: expect.any(String) });
+  expect(await antwort.json()).toEqual({ zeit: expect.any(String), fassung: 'unbekannt' });
+});
+
+it('nennt die Fassung, aus der das Image gebaut ist', async () => {
+  const { hole } = await testserver({ FASSUNG: 'a1b2c3d' });
+  expect(await (await hole('/api/zustand')).json()).toMatchObject({ fassung: 'a1b2c3d' });
 });
 
 it('meldet 503, wenn die Datenbank fehlt', async () => {
