@@ -1,6 +1,6 @@
 import type { Ich } from '@cdp/regeln/schnittstelle';
 import { Outlet, useRouterState } from '@tanstack/react-router';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useMitglieder } from '@/domain/mitglieder';
 import { abfragen } from '@/server/anfrage';
 import { starteVerbindung } from '@/server/verbindung';
@@ -34,12 +34,18 @@ function Drinnen({ ich }: { ich: Ich }) {
 }
 
 function Warten({ getrennt }: { getrennt: boolean }) {
+  // Ein WLAN ohne Internet meldet keinen Fehler, die Anfrage bleibt dann einfach hängen.
+  const [lange, setLange] = useState(false);
+  useEffect(() => {
+    const frist = setTimeout(() => setLange(true), 3000);
+    return () => clearTimeout(frist);
+  }, []);
   useEffect(() => {
     const neu = () => void abfragen.invalidateQueries();
     addEventListener('online', neu);
     return () => removeEventListener('online', neu);
   }, []);
-  if (!getrennt && navigator.onLine) return null;
+  if (!getrennt && !lange && navigator.onLine) return null;
   const { titel, text } = navigator.onLine ? TEXTE.getrennt : TEXTE.offline;
   return (
     <Tuer titel={titel}>

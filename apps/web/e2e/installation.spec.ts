@@ -69,6 +69,15 @@ test('ohne Netz öffnet sich die App mit einem Hinweis und verbindet sich danach
   await expect(drin(page)).toBeVisible({ timeout: 3000 });
 });
 
+test('hängt die Verbindung, erscheint ein Hinweis statt einer leeren Seite', async ({ page }) => {
+  // So verhält sich ein WLAN ohne Internet: Der Browser hält sich für online.
+  await page.route('**/api/ich', () => {});
+  await page.goto('/');
+  await expect(
+    page.getByRole('heading', { name: 'Der Server ist nicht erreichbar.' }),
+  ).toBeVisible();
+});
+
 test('der Service Worker speichert nur die App selbst, nichts von der Gruppe', async ({ page }) => {
   await oeffne(page);
   await page.goto('/profil');
@@ -130,6 +139,20 @@ test.describe('eine neue Version', () => {
     await zeige(page, false);
     await expect.poll(() => version(page).catch(() => null)).toBe('zwei');
     await expect(page).toHaveURL('/profil');
+  });
+
+  test('erscheint auch nach einem erzwungenen Neuladen', async ({ page, server }) => {
+    await oeffne(page, '/profil');
+    const cdp = await page.context().newCDPSession(page);
+    const geladen = page.waitForEvent('load');
+    await cdp.send('Page.reload', { ignoreCache: true });
+    await geladen;
+    await expect(page.getByText('merle@example.org')).toBeVisible();
+    expect(await page.evaluate(() => !navigator.serviceWorker.controller)).toBe(true);
+    server.veroeffentliche('zwei');
+    await findeNeue(page);
+    await zeige(page, false);
+    await expect.poll(() => version(page).catch(() => null)).toBe('zwei');
   });
 
   test('erscheint beim Wechsel der Seite', async ({ page, server }) => {

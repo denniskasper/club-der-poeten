@@ -20,8 +20,9 @@ export function starteVersionswechsel(): () => void {
   if (!('serviceWorker' in navigator)) return () => {};
   const { serviceWorker } = navigator;
   let veraltet = false;
-  // Beim allerersten Mal übernimmt der Service Worker eine Seite, die schon aktuell ist.
-  let ersterFehlt = !serviceWorker.controller;
+  // Beim allerersten Mal übernimmt der Service Worker eine Seite, die schon aktuell ist. Nach
+  // einem erzwungenen Neuladen fehlt nur `controller`, einen Service Worker gibt es dann schon.
+  let ersterFehlt = false;
 
   const ladeWennFrei = () => {
     if (veraltet && !etwasOffen()) location.reload();
@@ -33,10 +34,14 @@ export function starteVersionswechsel(): () => void {
   });
 
   // Ohne Netz oder ohne Erlaubnis bleibt alles, wie es ist.
-  const angemeldet = serviceWorker
-    .register('/sw.js', { updateViaCache: 'none' })
+  const registriert = serviceWorker
+    .getRegistration()
+    .then((bisher) => {
+      ersterFehlt = !bisher?.active;
+      return serviceWorker.register('/sw.js', { updateViaCache: 'none' });
+    })
     .catch(() => undefined);
-  const suche = () => void angemeldet.then((dienst) => dienst?.update()).catch(() => {});
+  const suche = () => void registriert.then((dienst) => dienst?.update()).catch(() => {});
   // Auf dem Startbildschirm bleibt die App oft tagelang offen, ohne neu zu laden.
   setInterval(suche, 3_600_000);
   document.addEventListener('visibilitychange', () => {
