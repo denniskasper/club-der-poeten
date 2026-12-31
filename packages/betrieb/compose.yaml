@@ -1,0 +1,106 @@
+# Der Betrieb auf dem eigenen Server. Bedient wird er mit `betrieb.sh`, siehe docs/betrieb.md.
+# Die Einstellungen stehen daneben in `.env`, Vorlage ist `.env.example`.
+name: club-der-poeten
+
+x-immer: &immer
+  restart: unless-stopped
+  init: true
+  logging:
+    driver: json-file
+    options:
+      max-size: 10m
+      max-file: '3'
+
+services:
+  app:
+    <<: *immer
+    build: { context: ../.., dockerfile: packages/betrieb/Dockerfile, target: app }
+    environment:
+      ADRESSE: ${ADRESSE:?}
+    ports:
+      - '${HTTP_PORT:-80}:80'
+      - '${HTTPS_PORT:-443}:443'
+      - '${HTTPS_PORT:-443}:443/udp'
+    volumes:
+      - zertifikate:/data
+    networks: [aussen]
+    depends_on:
+      server: { condition: service_healthy }
+
+  server:
+    <<: *immer
+    build: { context: ../.., dockerfile: packages/betrieb/Dockerfile, target: server }
+    environment:
+      DATABASE_URL: postgres://cdp:${DB_PASSWORT:?}@db:5432/cdp
+      HOST: 0.0.0.0
+      MAIL_URL: ${MAIL_URL:?}
+      MAIL_VON: ${MAIL_VON:?}
+      # Hier legt der Server alles ab, was nicht in die Datenbank kommt. Der Ordner wird mitgesichert.
+      DATEIEN: /dateien
+    volumes:
+      - dateien:/dateien
+    networks: [aussen, innen]
+    depends_on:
+      db: { condition: service_healthy }
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3000/api/zustand').then((a) => process.exit(a.ok ? 0 : 1), () => process.exit(1))"
+      interval: 10s
+      timeout: 8s
+      retries: 3
+      start_period: 60s
+
+  db:
+    <<: *immer
+    image: postgres:18
+    # Meldungen zu einzelnen Abfragen können Inhalte und E-Mail-Adressen wiederholen. Fehler meldet
+    # der Server selbst, ohne Werte. Hier bleiben Start, Ende und Abstürze.
+    command:
+      - postgres
+      - -c
+      - log_min_messages=log
+      - -c
+      - log_min_error_statement=panic
+      - -c
+      - log_error_verbosity=terse
+    environment:
+      POSTGRES_USER: cdp
+      POSTGRES_PASSWORD: ${DB_PASSWORT:?}
+    volumes:
+      - datenbank:/var/lib/postgresql
+    networks: [innen]
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -h 127.0.0.1 -U cdp']
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  sicherung:
+    <<: *immer
+    build: { context: ../.., dockerfile: packages/betrieb/Dockerfile, target: sicherung }
+    environment:
+      PGHOST: db
+      PGUSER: cdp
+      PGPASSWORD: ${DB_PASSWORT:?}
+      PGDATABASE: cdp
+      DATEIEN: /dateien
+      SICHERUNGEN: /sicherungen
+    volumes:
+      - dateien:/dateien
+      - ./sicherungen:/sicherungen
+    networks: [innen]
+    depends_on:
+      db: { condition: service_healthy }
+
+networks:
+  aussen:
+  innen:
+    internal: true
+
+volumes:
+  datenbank:
+  dateien:
+  zertifikate:

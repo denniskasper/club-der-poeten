@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# Ersetzt Datenbank und Dateien durch eine Sicherung. Der Server darf dabei nicht laufen.
+set -euo pipefail
+: "${DATEIEN:?}" "${SICHERUNGEN:?}"
+umask 077
+
+quelle=$SICHERUNGEN/${1:?Welche Sicherung? Zum Beispiel 2030-01-31T00-00-00Z}
+if [ ! -f "$quelle/datenbank.dump" ] || [ ! -f "$quelle/dateien.tar" ]; then
+  echo "Diese Sicherung gibt es nicht oder sie ist unvollständig: $1" >&2
+  exit 1
+fi
+
+# Erst alles auspacken. Ist die Sicherung beschädigt, bleibt so der alte Stand.
+neu=$DATEIEN/.wiederherstellung
+sql=$(mktemp)
+trap 'rm -rf "$sql" "$neu"' EXIT
+rm -rf "$neu"
+mkdir "$neu"
+tar --extract --file="$quelle/dateien.tar" --directory="$neu"
+pg_restore --no-owner --no-acl --file="$sql" "$quelle/datenbank.dump"
+
+# Ganz oder gar nicht. Die Schemas kommen weg, damit keine Tabelle einer neueren Fassung übrig bleibt.
+PGOPTIONS='--client-min-messages=warning' psql --no-psqlrc --quiet --output=/dev/null \
+  --single-transaction --set=ON_ERROR_STOP=1 --set=VERBOSITY=terse --set=SHOW_CONTEXT=never \
+  --command='DROP SCHEMA IF EXISTS drizzle CASCADE' \
+  --command='DROP SCHEMA public CASCADE' \
+  --command='CREATE SCHEMA public AUTHORIZATION pg_database_owner' \
+  --file="$sql"
+
+find "$DATEIEN" -mindepth 1 -maxdepth 1 ! -name .wiederherstellung -exec rm -rf {} +
+find "$neu" -mindepth 1 -maxdepth 1 -exec mv -t "$DATEIEN" {} +
+echo "Wiederhergestellt: $1"

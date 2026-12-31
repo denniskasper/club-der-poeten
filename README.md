@@ -39,6 +39,7 @@ Einstellungen erklärt [.env.example](.env.example).
 | `apps/server`       | Der Server, ein Router je Bereich in `src/bereiche`                |
 | `packages/regeln`   | Regeln für Termine und Geld, für App und Server                    |
 | `packages/werkzeug` | Startet alles für Entwicklung und Tests                            |
+| `packages/betrieb`  | Docker Compose und Sicherung für den eigenen Server                |
 
 Hat sich etwas geändert, ruft der Server nach dem Speichern `aenderungen.melde('<bereich>')` auf. Die
 App lädt dann alle Abfragen neu, deren `queryKey` mit diesem Bereich beginnt.
@@ -50,6 +51,14 @@ Was der Server nach `nurMitglieder` einhängt, ist nur mit Sitzung erreichbar, u
 sagt, wer fragt. In Servertests legt `mitglied('Merle')` ein angemeldetes Mitglied an. In Playwright
 ist `page` als Merle angemeldet.
 
+Fehler schreibt der Server nur über `beschreibe(…)` ins Protokoll, nie mit ihrer Meldung. Die kann
+Inhalte und E-Mail-Adressen enthalten.
+
+## Betreiben
+
+Einrichten, Aktualisieren und Wiederherstellen auf dem eigenen Server beschreibt
+[docs/betrieb.md](docs/betrieb.md).
+
 ## Prüfen
 
 ```sh
@@ -58,6 +67,10 @@ pnpm format:check
 pnpm test       # Regeln, Server und Werkzeug
 pnpm test:e2e   # die ganze App mit echtem Server, in Handy- und Desktopgröße
 ```
+
+Die Tests der Sicherung brauchen Linux und `pg_dump` 18, sonst werden sie übersprungen. Den ganzen
+Betrieb in Docker prüft `BETRIEB_IN_DOCKER=1 pnpm --filter @cdp/betrieb test`. Bei jedem Pull Request
+läuft beides.
 
 Vor dem ersten `pnpm test:e2e`: `pnpm --filter @cdp/web exec playwright install chromium`.
 

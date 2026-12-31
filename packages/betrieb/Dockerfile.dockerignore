@@ -1,0 +1,13 @@
+# Nur was der Bau braucht. Einstellungen und Sicherungen kommen nie in ein Image.
+*
+!apps
+!packages
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!tsconfig.basis.json
+**/node_modules
+**/dist
+**/.env
+**/.env.*
+**/sicherungen

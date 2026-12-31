@@ -1,0 +1,32 @@
+# Baut App, Server und Sicherung. Der Kontext ist die ganze Arbeitskopie, siehe compose.yaml.
+FROM node:24-bookworm-slim AS quellen
+RUN npm install --global pnpm@11.5.2
+WORKDIR /app
+COPY . .
+
+FROM quellen AS app-bau
+RUN pnpm install --frozen-lockfile --filter '@cdp/web...'
+RUN pnpm --filter @cdp/web build
+
+FROM quellen AS server-bau
+RUN pnpm install --frozen-lockfile --prod --filter-prod '@cdp/server...'
+
+FROM caddy:2-alpine AS app
+COPY packages/betrieb/Caddyfile /etc/caddy/Caddyfile
+COPY --from=app-bau /app/apps/web/dist /srv
+
+FROM node:24-bookworm-slim AS server
+ENV NODE_ENV=production
+COPY --from=server-bau /app /app
+RUN mkdir /dateien && chown node:node /dateien
+USER node
+WORKDIR /app/apps/server
+CMD ["node", "src/main.ts"]
+
+# pg_dump muss zur Datenbank passen, deshalb dasselbe Image.
+FROM postgres:18 AS sicherung
+COPY packages/betrieb/skripte /usr/local/bin/
+# Gehört wie im Server dem Benutzer node: Der erste Container legt damit das Volume an.
+RUN mkdir /dateien && chown 1000:1000 /dateien
+ENTRYPOINT []
+CMD ["bash", "-c", "while :; do taeglich || echo 'Sichern gescheitert, nächster Versuch in zehn Minuten' >&2; sleep 600; done"]

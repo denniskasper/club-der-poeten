@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Sorgt für die Sicherung von heute und löscht die alten. Darf beliebig oft laufen. Heute heißt: UTC.
+set -euo pipefail
+: "${SICHERUNGEN:?}"
+FRIST_TAGE=14
+
+mkdir -p "$SICHERUNGEN"
+if ! compgen -G "$SICHERUNGEN/$(date -u +%F)T*" >/dev/null; then
+  "$(dirname "$0")/sichern"
+fi
+
+# Erst danach: Scheitert das Sichern, bleiben auch die alten.
+grenze=$(date -u -d "$FRIST_TAGE days ago" +%F)
+for pfad in "$SICHERUNGEN"/[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T*Z; do
+  name=$(basename "$pfad")
+  if [ -d "$pfad" ] && [[ $name < $grenze ]]; then
+    rm -rf "$pfad"
+    echo "Gelöscht: $name"
+  fi
+done
