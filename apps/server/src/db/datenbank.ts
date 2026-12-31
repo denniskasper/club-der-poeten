@@ -2,6 +2,7 @@ import { fileURLToPath } from 'node:url';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import { Pool } from 'pg';
+import { beschreibe } from '../protokoll.ts';
 import * as schema from './schema.ts';
 
 const MIGRATIONEN = fileURLToPath(new URL('../../drizzle', import.meta.url));
@@ -10,7 +11,7 @@ const MIGRATIONEN = fileURLToPath(new URL('../../drizzle', import.meta.url));
 export async function oeffneDatenbank(url: string) {
   const pool = new Pool({ connectionString: url, connectionTimeoutMillis: 5000 });
   // Bricht eine ruhende Verbindung ab, öffnet der Pool die nächste. Der Server läuft weiter.
-  pool.on('error', (fehler) => console.error(`Datenbank: ${fehler.message}`));
+  pool.on('error', (fehler) => console.error(`Datenbank: ${beschreibe(fehler)}`));
   const db = drizzle(pool, { schema });
   try {
     await migrate(db, { migrationsFolder: MIGRATIONEN });

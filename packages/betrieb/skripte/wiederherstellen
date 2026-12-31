@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# Ersetzt Datenbank und Dateien durch eine Sicherung. Der Server darf dabei nicht laufen.
+set -euo pipefail
+: "${DATEIEN:?}" "${SICHERUNGEN:?}"
+umask 077
+
+quelle=$SICHERUNGEN/${1:?Welche Sicherung? Zum Beispiel 2030-01-31T00-00-00Z}
+if [ ! -f "$quelle/datenbank.dump" ] || [ ! -f "$quelle/dateien.tar" ]; then
+  echo "Diese Sicherung gibt es nicht oder sie ist unvollständig: $1" >&2
+  exit 1
+fi
+
+# Bis zum Schluss liegt hier der alte Stand der Dateien. Scheitert ein Schritt, kommt er zurück.
+arbeit=$DATEIEN/.wiederherstellung
+neu=$arbeit/neu
+alt=$arbeit/alt
+sql=$(mktemp)
+schritt=unveraendert
+
+verschiebe() { find "$1" -mindepth 1 -maxdepth 1 ! -name .wiederherstellung -exec mv -t "$2" {} +; }
+
+raeume_auf() {
+  # Schon eingesetzte neue Dateien gehen zurück, bevor die alten wieder an ihren Platz kommen.
+  if [ "$schritt" = einsetzen ]; then verschiebe "$DATEIEN" "$neu" || return; fi
+  case $schritt in beiseitelegen | einsetzen) verschiebe "$alt" "$DATEIEN" || return ;; esac
+  rm -rf "$sql" "$arbeit"
+}
+trap raeume_auf EXIT
+
+# Erst alles auspacken. Ist die Sicherung beschädigt, bleibt so der alte Stand.
+rm -rf "$arbeit"
+mkdir "$arbeit" "$neu" "$alt"
+tar --extract --file="$quelle/dateien.tar" --directory="$neu"
+pg_restore --no-owner --no-acl --file="$sql" "$quelle/datenbank.dump"
+
+schritt=beiseitelegen
+verschiebe "$DATEIEN" "$alt"
+schritt=einsetzen
+verschiebe "$neu" "$DATEIEN"
+
+# Ganz oder gar nicht. Die Schemas kommen weg, damit keine Tabelle einer neueren Fassung übrig bleibt.
+PGOPTIONS='--client-min-messages=warning' psql --no-psqlrc --quiet --output=/dev/null \
+  --single-transaction --set=ON_ERROR_STOP=1 --set=VERBOSITY=terse --set=SHOW_CONTEXT=never \
+  --command='DROP SCHEMA IF EXISTS drizzle CASCADE' \
+  --command='DROP SCHEMA public CASCADE' \
+  --command='CREATE SCHEMA public AUTHORIZATION pg_database_owner' \
+  --file="$sql"
+
+# Die Datenbank kam zuletzt. Jetzt gilt der neue Stand und der alte darf weg.
+schritt=fertig
+echo "Wiederhergestellt: $1"

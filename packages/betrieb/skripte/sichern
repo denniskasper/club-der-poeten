@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Sichert Datenbank und Dateien nach $SICHERUNGEN/<ZEITPUNKT>. Den Zugang nennen PGHOST, PGUSER usw.
+set -euo pipefail
+: "${DATEIEN:?}" "${SICHERUNGEN:?}"
+umask 077
+
+mkdir -p "$SICHERUNGEN"
+exec 9>"$SICHERUNGEN/.sperre"
+flock 9
+
+# Erst die fertige Sicherung bekommt ihren Namen. Reste einer abgebrochenen verschwinden hier.
+neu=$SICHERUNGEN/.unfertig
+rm -rf "$neu"
+mkdir "$neu"
+
+# Erst die Datenbank: Kommt währenddessen eine Datei dazu, ist sie höchstens zu viel, nie zu wenig.
+pg_dump --format=custom --no-owner --no-acl --file="$neu/datenbank.dump"
+# Mit 1 meldet tar nur, dass sich beim Lesen etwas geändert hat.
+tar --create --file="$neu/dateien.tar" --directory="$DATEIEN" --exclude=./.wiederherstellung . ||
+  [ $? -eq 1 ]
+sync "$neu"/*
+
+while name=$(date -u +%Y-%m-%dT%H-%M-%SZ) && [ -e "$SICHERUNGEN/$name" ]; do sleep 1; done
+mv -T "$neu" "$SICHERUNGEN/$name"
+echo "Gesichert: $name"
