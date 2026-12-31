@@ -58,8 +58,13 @@ export function aktuellerSchluessel(): Gruppenschluessel {
 /** Übernimmt den Inhalt eines QR-Codes. `false`, wenn er nicht zu dieser Gruppe gehört. */
 export async function uebernimmCode(code: string): Promise<boolean> {
   const schluessel = ausZugangscode(code);
+  return !!schluessel && (await uebernimm(schluessel));
+}
+
+/** Bewahrt den Schlüssel auf, wenn er gerade gilt, und macht damit alle Nachrichten lesbar. */
+export async function uebernimm(schluessel: Gruppenschluessel): Promise<boolean> {
   const stand = abfragen.getQueryData<Zugriff>(['schluessel'])?.stand;
-  if (!schluessel || !stand) return false;
+  if (!stand) return false;
   if (schluessel.kennung !== stand.kennung || schluessel.version !== stand.version) return false;
   await schluesselspeicher.bewahre(schluessel);
   // Was gerade lädt, hat den Speicher vielleicht noch ohne ihn gelesen.

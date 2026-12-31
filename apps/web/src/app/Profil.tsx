@@ -1,5 +1,5 @@
 import { Link } from '@tanstack/react-router';
-import { ChevronRight, LogOut, Smartphone, UserPlus } from 'lucide-react';
+import { ChevronRight, LifeBuoy, LogOut, Smartphone, UserPlus } from 'lucide-react';
 import { useState } from 'react';
 import { mitglied } from '@/domain/mitglieder';
 import { useZugriff } from '@/server/schluessel';
@@ -37,6 +37,13 @@ export function Profil() {
               <span className="flex-1 font-semibold">
                 {zugriff && !zugriff.schluessel ? 'Code scannen' : 'Gerät hinzufügen'}
               </span>
+              <ChevronRight size={20} className="text-soft" />
+            </Link>
+          )}
+          {SICHTBAR.geraet && (
+            <Link to="/wiederherstellung" className={zeile}>
+              <LifeBuoy size={22} className="text-accent" />
+              <span className="flex-1 font-semibold">Wiederherstellungscode</span>
               <ChevronRight size={20} className="text-soft" />
             </Link>
           )}

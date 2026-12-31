@@ -11,6 +11,7 @@ import { mitglieder } from './bereiche/mitglieder.ts';
 import { schluessel } from './bereiche/schluessel.ts';
 import { testpost } from './bereiche/testpost.ts';
 import { testuhr } from './bereiche/testuhr.ts';
+import { wiederherstellung } from './bereiche/wiederherstellung.ts';
 import { zustand } from './bereiche/zustand.ts';
 import { oeffneDatenbank } from './db/datenbank.ts';
 import type { Dienste } from './dienste.ts';
@@ -56,6 +57,7 @@ export async function starteServer(einstellungen: Einstellungen) {
   api.use(mitglieder(dienste));
   api.use(einladungen(dienste));
   api.use(schluessel(dienste));
+  api.use(wiederherstellung(dienste));
   api.use(chat(dienste));
   api.use((_req, res) => void res.status(404).json({ fehler: 'Nicht gefunden' }));
   app.use('/api', api);
