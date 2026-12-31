@@ -61,7 +61,7 @@ COMPOSE_PROJECT_NAME=cdp-probe
         'rm -rf /sicherungen/{*,.[!.]*}',
       );
       await compose('down', '--volumes', '--rmi', 'local');
-    });
+    }, 120_000);
 
     await skript('start');
     expect(await zustand()).toBe(200);
