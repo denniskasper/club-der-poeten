@@ -7,11 +7,14 @@
   },
   "scripts": {
     "dev": "pnpm --filter @cdp/web dev",
-    "typecheck": "pnpm -r typecheck",
+    "tickets": "node .sandcastle/main.ts",
+    "typecheck": "tsc -p .sandcastle && pnpm -r typecheck",
     "test": "pnpm -r test",
-    "format": "prettier --write apps"
+    "format": "prettier --write apps .sandcastle/main.ts"
   },
   "devDependencies": {
+    "@ai-hero/sandcastle": "^0.21.0",
+    "@types/node": "^24.19.5",
     "prettier": "^3.10.3",
     "prettier-plugin-tailwindcss": "^0.8.1",
     "typescript": "^5.9.3"
