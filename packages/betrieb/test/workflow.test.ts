@@ -86,7 +86,7 @@ it('meldet sich bei Tailscale ohne gespeichertes Secret an', async () => {
   expect(tailscale.with).toEqual({
     'oauth-client-id': '${{ secrets.TS_OAUTH_CLIENT_ID }}',
     audience: '${{ secrets.TS_AUDIENCE }}',
-    tags: 'tag:deploy',
+    tags: 'tag:ci',
     'log-mode': 'quiet',
   });
 });

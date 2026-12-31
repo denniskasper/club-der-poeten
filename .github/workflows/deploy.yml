@@ -48,7 +48,7 @@ jobs:
         with:
           oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
           audience: ${{ secrets.TS_AUDIENCE }}
-          tags: tag:deploy
+          tags: tag:ci
           log-mode: quiet
       - name: Über Dokploy starten und warten, bis die Fassung läuft
         run: node packages/betrieb/deploy.ts "$COMMIT" $ZURUECK

@@ -62,16 +62,16 @@ Bis zum letzten Schritt überspringt GitHub den Job `deploy`, und `main` bleibt 
 
    ```json
    {
-     "tagOwners": { "tag:server": ["autogroup:admin"], "tag:deploy": ["autogroup:admin"] },
+     "tagOwners": { "tag:server": ["autogroup:admin"], "tag:ci": ["autogroup:admin"] },
      "grants": [
        { "src": ["autogroup:admin"], "dst": ["*"], "ip": ["*"] },
-       { "src": ["tag:deploy"], "dst": ["tag:server"], "ip": ["tcp:3000"] }
+       { "src": ["tag:ci"], "dst": ["tag:server"], "ip": ["tcp:3000"] }
      ]
    }
    ```
 
 2. Lege unter **Trust credentials** eine Zugangsregel für OpenID Connect an, mit dem Aussteller GitHub,
-   nur dem Scope `auth_keys` (Schreiben) und dem Tag `tag:deploy`. Das Subject ist:
+   nur dem Scope `auth_keys` (Schreiben) und dem Tag `tag:ci`. Das Subject ist:
 
    ```text
    repo:<OWNER>@<OWNER_ID>/<REPO>@<REPO_ID>:environment:production
