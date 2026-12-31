@@ -2,23 +2,32 @@ import { ArrowUp } from 'lucide-react';
 import { useState } from 'react';
 import { nochTageText, uhrzeit, verlaufTagText, wannText, zeitraumText } from '@cdp/regeln/datum';
 import { MITGLIEDER, mitglied } from '@/domain/mitglieder';
-import { kommentiere, sageAb, schlageVor, useZustand } from '@/domain/store';
+import { kommentiere, schlageVor } from '@/domain/store';
+import { sageAb, useTermine } from '@/domain/termine';
+import { SERVER_FEHLT } from '@/server/zugang';
 import { festgelegterZeitraum, rueckmeldungen } from '@cdp/regeln/termine';
 import type { Mitglied, Termin } from '@cdp/regeln/typen';
 import { Abstimmung, Antwortknoepfe, Bild, farbeVon, Kopf, Ort } from './bausteine';
 import { pruefeDaten, type Eingabe } from '@cdp/regeln/kalender';
+import { IM_TERMIN, SICHTBAR } from './bereiche';
 import { Datumswahl } from './Datumswahl';
 import { TerminGeld } from './Geld';
+import { useHeute } from './heute';
 import { useIch } from './ich';
 
 export function TerminSeite({ id }: { id: string }) {
   const ich = useIch();
-  const termin = useZustand().termine.find((t) => t.id === id);
+  const { data: termine, isError, isFetching } = useTermine();
+  useHeute();
+  const termin = termine?.find((t) => t.id === id);
   if (!termin)
     return (
       <>
         <Kopf titel="Termin" />
-        <p className="px-5 pt-6 lg:px-10 xl:px-14">Diesen Termin gibt es nicht mehr.</p>
+        <p role="status" className="px-5 pt-6 lg:px-10 xl:px-14">
+          {/* Einen gerade angelegten Termin kennt die App erst nach dem Laden. */}
+          {isError ? SERVER_FEHLT : termine && !isFetching && 'Diesen Termin gibt es nicht mehr.'}
+        </p>
       </>
     );
   const zeitraum = festgelegterZeitraum(termin);
@@ -65,9 +74,9 @@ export function TerminSeite({ id }: { id: string }) {
             </section>
           )}
 
-          <TerminGeld termin={termin} />
+          {SICHTBAR.geld && <TerminGeld termin={termin} />}
         </div>
-        <Kommentare termin={termin} />
+        {IM_TERMIN.kommentare && <Kommentare termin={termin} />}
         {organisiert && !termin.abgesagt && <Absagen id={termin.id} />}
       </div>
     </>
@@ -209,15 +218,31 @@ function Kommentare({ termin }: { termin: Termin }) {
 
 function Absagen({ id }: { id: string }) {
   const [sicher, setSicher] = useState(false);
+  const [laeuft, setLaeuft] = useState(false);
+  const [fehler, setFehler] = useState(false);
+
+  async function absagen() {
+    setLaeuft(true);
+    setFehler(false);
+    try {
+      await sageAb(id);
+    } catch {
+      setFehler(true);
+    } finally {
+      setLaeuft(false);
+    }
+  }
+
   return (
-    <div className="mt-14 border-t border-line pt-4">
+    <div className="mt-14 border-t border-line pt-4 lg:col-start-1">
       {sicher ? (
         <>
           <p className="mb-3">Für alle absagen? Im Chat bleibt der Termin als abgesagt sichtbar.</p>
           <div className="flex gap-2">
             <button
-              className="h-12 flex-1 rounded-full bg-ink font-semibold text-ground"
-              onClick={() => sageAb(id)}
+              disabled={laeuft}
+              className="h-12 flex-1 rounded-full bg-ink font-semibold text-ground disabled:opacity-60"
+              onClick={() => void absagen()}
             >
               Termin absagen
             </button>
@@ -225,6 +250,11 @@ function Absagen({ id }: { id: string }) {
               Behalten
             </button>
           </div>
+          {fehler && (
+            <p role="alert" className="mt-3 text-[15px]">
+              {SERVER_FEHLT}
+            </p>
+          )}
         </>
       ) : (
         <button className="h-11 font-semibold text-soft" onClick={() => setSicher(true)}>
