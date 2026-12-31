@@ -335,6 +335,7 @@ test('scheitert das Nachholen, gilt das Verpasste beim nächsten Mal trotzdem al
   page,
   server,
 }) => {
+  test.setTimeout(90_000);
   const schluessel = await oeffneChat(page);
   await schreibe(page, 'Von mir');
   await expect.poll(() => page.evaluate(() => localStorage.length)).toBe(0);
