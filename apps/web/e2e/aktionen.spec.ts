@@ -298,6 +298,8 @@ test('„Nur für mich löschen“ gilt auf allen eigenen Geräten und sonst nir
   for (const p of [tarek, zweites]) {
     await expect(p.getByText('Räum mich weg')).toHaveCount(0);
     await expect(nachricht(p, 'Das bleibt')).toBeVisible();
+    // Anders als beim Löschen für alle bleibt hier auch kein Platzhalter.
+    await expect(nachricht(p, 'Diese Nachricht wurde gelöscht')).toHaveCount(0);
     // Zu dem, was hier nicht mehr steht, führt auch kein Zitat.
     await expect(verlauf(p).getByText('Gelöschte Nachricht')).toBeVisible();
     await expect(verlauf(p).getByRole('button', { name: /^Antwort auf/ })).toHaveCount(0);
