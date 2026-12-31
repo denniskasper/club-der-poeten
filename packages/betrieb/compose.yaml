@@ -17,6 +17,8 @@ services:
     build: { context: ../.., dockerfile: packages/betrieb/Dockerfile, target: app }
     environment:
       ADRESSE: ${ADRESSE:?}
+      # Ohne eigenen Webserver davor glaubt Caddy nur sich selbst.
+      PROXY: ${PROXY:-127.0.0.1/32}
     ports:
       - '${HTTP_PORT:-80}:80'
       - '${HTTPS_PORT:-443}:443'
@@ -33,6 +35,8 @@ services:
     environment:
       DATABASE_URL: postgres://cdp:${DB_PASSWORT:?}@db:5432/cdp
       HOST: 0.0.0.0
+      # Caddy im selben Docker-Netz. Von außen ist der Server nicht erreichbar.
+      PROXY: uniquelocal
       MAIL_URL: ${MAIL_URL:?}
       MAIL_VON: ${MAIL_VON:?}
       # Hier legt der Server alles ab, was nicht in die Datenbank kommt. Der Ordner wird mitgesichert.
@@ -97,6 +101,8 @@ services:
 
 networks:
   aussen:
+    # Sonst reicht Docker Besucher mit IPv6 unter seiner eigenen Adresse weiter, alle als denselben.
+    enable_ipv6: true
   innen:
     internal: true
 

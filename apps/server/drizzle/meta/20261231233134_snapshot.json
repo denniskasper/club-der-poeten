@@ -1,6 +1,6 @@
 {
-  "id": "ce055a42-a7b4-45ec-855f-ac1fb7c7d6c9",
-  "prevId": "3dc9095a-f3ba-4e81-989c-6351ab50433a",
+  "id": "93a8215a-94f3-4c62-80aa-7c82bfae2e2d",
+  "prevId": "9b7d72a7-a049-4dd8-903d-75ae1dda7fa4",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -410,6 +410,76 @@
           ]
         }
       },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.wiederherstellungen": {
+      "name": "wiederherstellungen",
+      "schema": "",
+      "columns": {
+        "mitglied": {
+          "name": "mitglied",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "kennung": {
+          "name": "kennung",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "version": {
+          "name": "version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "daten": {
+          "name": "daten",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "seit": {
+          "name": "seit",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "wiederherstellungen_mitglied_mitglieder_id_fk": {
+          "name": "wiederherstellungen_mitglied_mitglieder_id_fk",
+          "tableFrom": "wiederherstellungen",
+          "tableTo": "mitglieder",
+          "columnsFrom": [
+            "mitglied"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "wiederherstellungen_version_schluessel_version_fk": {
+          "name": "wiederherstellungen_version_schluessel_version_fk",
+          "tableFrom": "wiederherstellungen",
+          "tableTo": "schluessel",
+          "columnsFrom": [
+            "version"
+          ],
+          "columnsTo": [
+            "version"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false

@@ -21,6 +21,9 @@ COPY --from=server-bau /app /app
 RUN mkdir /dateien && chown node:node /dateien
 USER node
 WORKDIR /app/apps/server
+# Zum Schluss, denn das ändert sich mit jedem Commit.
+ARG FASSUNG=unbekannt
+ENV FASSUNG=$FASSUNG
 CMD ["node", "src/main.ts"]
 
 # pg_dump muss zur Datenbank passen, deshalb dasselbe Image.

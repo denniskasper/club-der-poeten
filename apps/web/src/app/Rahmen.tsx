@@ -11,6 +11,7 @@ import { SICHTBAR } from './bereiche';
 import { useBreit } from './breit';
 import { useIch } from './ich';
 import { Verbindungshinweis } from './Verbindungshinweis';
+import { CodeHinweis } from './Wiederherstellung';
 
 /** Navigation und Platz für die Seite, am Handy untereinander, am Computer nebeneinander. */
 export function Rahmen() {
@@ -23,6 +24,7 @@ export function Rahmen() {
         {breit && <Seitenleiste />}
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           <Verbindungshinweis />
+          <CodeHinweis />
           <Outlet />
         </div>
         {!breit && <Leiste />}

@@ -36,6 +36,12 @@ async function schreibe(page: Page, text: string) {
   await page.getByRole('button', { name: 'Senden', exact: true }).click();
 }
 
+/** Wie viele Nachrichten noch auf dem Gerät liegen. Daneben liegt dort der Wiederherstellungscode. */
+const ungesendete = (page: Page) =>
+  page.evaluate(
+    () => Object.keys(localStorage).filter((name) => name.startsWith('ungesendet/')).length,
+  );
+
 /** Tut so, als wäre ein anderer Tab oder eine andere App offen. */
 const zeige = (page: Page, sichtbar: boolean) =>
   page.evaluate((an) => {
@@ -151,7 +157,7 @@ test('mit mehreren tausend Nachrichten öffnet der Chat schnell und blättert oh
   const schluessel = await oeffneChat(page);
   await schreibe(page, 'Von mir');
   await expect(nachricht(page, 'Von mir')).toBeVisible();
-  await expect.poll(() => page.evaluate(() => localStorage.length)).toBe(0);
+  await expect.poll(() => ungesendete(page)).toBe(0);
   // Ohne Neuladen, die App kennt also noch den Verlauf von vorher.
   await startLink(page).click();
   await server.schreibeAls('Jonte', schluessel, viele(5000));
@@ -277,7 +283,7 @@ test('fehlte nur die Antwort, verschwindet die Markierung von selbst', async ({ 
     await r.abort();
   });
   await schreibe(page, 'Doch angekommen');
-  await expect.poll(() => page.evaluate(() => localStorage.length)).toBe(0);
+  await expect.poll(() => ungesendete(page)).toBe(0);
   await expect(verlauf(page).getByText('Nicht gesendet')).toHaveCount(0);
   await expect(nachricht(page, 'Doch angekommen')).toHaveCount(1);
 });
@@ -338,7 +344,7 @@ test('scheitert das Nachholen, gilt das Verpasste beim nächsten Mal trotzdem al
   test.setTimeout(90_000);
   const schluessel = await oeffneChat(page);
   await schreibe(page, 'Von mir');
-  await expect.poll(() => page.evaluate(() => localStorage.length)).toBe(0);
+  await expect.poll(() => ungesendete(page)).toBe(0);
   await server.stoppe();
   let gescheitert = 0;
   await page.route('**/api/nachrichten*', async (r) => {

@@ -7,6 +7,7 @@ export type Bereich =
   | 'mitglieder'
   | 'einladungen'
   | 'schluessel'
+  | 'wiederherstellung'
   | 'chat'
   // Nur, was dieses Mitglied gelesen hat. Der Verlauf selbst ist gleich geblieben.
   | 'chat/gelesen'
@@ -17,6 +18,8 @@ export type Bereich =
 export interface Zustand {
   /** Die Uhr des Servers, ISO 8601 in UTC. */
   zeit: string;
+  /** Der Commit, aus dem der Server gebaut ist, oder „unbekannt“. */
+  fassung: string;
 }
 
 /** Antwort auf `GET /api/ich` und auf den richtigen Code. */
@@ -59,6 +62,16 @@ export interface Verschluesselt {
 export interface Schluesselstand {
   version: number;
   kennung: string;
+}
+
+/**
+ * Der Schlüssel, verschlüsselt mit dem Wiederherstellungscode eines Mitglieds. Der Code selbst
+ * erreicht den Server nie. `GET /api/wiederherstellung` antwortet damit oder mit `null`.
+ */
+export interface Wiederherstellung {
+  /** Zufällig und nicht geheim. Jeder neue Code bekommt eine neue. */
+  kennung: string;
+  inhalt: Verschluesselt;
 }
 
 /** Eine Nachricht, wie der Server sie kennt. Verschlüsselt ist ein `Nachrichteninhalt`. */
