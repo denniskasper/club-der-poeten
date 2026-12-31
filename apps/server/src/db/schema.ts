@@ -25,7 +25,8 @@ export const einladungen = pgTable('einladungen', {
 /** Auch für fremde Adressen gibt es eine Zeile, damit sich der Server überall gleich verhält. */
 export const codes = pgTable('codes', {
   id: uuid().primaryKey().defaultRandom(),
-  hash: text().notNull(),
+  /** Leer, wenn die Adresse schon zu viele Codes hat. Dann passt keiner. */
+  hash: text(),
   email: text().notNull(),
   /** Nur beim Beitreten gesetzt, zusammen mit dem Namen. */
   einladung: uuid().references(() => einladungen.id),

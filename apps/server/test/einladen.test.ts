@@ -104,6 +104,15 @@ it('sagt bei jedem Link, der nicht mehr gilt, woran es liegt', async () => {
   expect(await offene(merle)).toEqual([]);
 });
 
+it('lässt sich auch von anderen Mitgliedern zurückziehen', async () => {
+  const { mitglied } = await testserver();
+  const merle = await mitglied('Merle');
+  const tarek = await mitglied('Tarek');
+  const { id } = await ladeEin(merle);
+  expect((await tarek.sende('DELETE', `/api/einladungen/${id}`)).status).toBe(204);
+  expect(await offene(merle)).toEqual([]);
+});
+
 it('lässt sich noch zurückziehen, während die Person den Code eingibt', async () => {
   const { mitglied, sende, bestaetige } = await testserver();
   const merle = await mitglied('Merle');

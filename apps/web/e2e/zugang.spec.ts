@@ -70,6 +70,20 @@ test('ein Mitglied lädt ein, die neue Person tritt bei und meldet sich später 
   await kontext.close();
 });
 
+test('der Einladungslink lässt sich teilen und kopieren', async ({ page, context }) => {
+  // Chromium kann hier nicht wirklich teilen. Wir merken uns, was es geteilt hätte.
+  await page.addInitScript(() => {
+    navigator.share = async (daten) => void (document.title = `Geteilt: ${daten?.url}`);
+  });
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  const link = await erstelleLink(page);
+  await page.getByRole('button', { name: 'Teilen' }).click();
+  await expect(page).toHaveTitle(`Geteilt: ${link}`);
+  await page.getByRole('button', { name: 'Kopieren' }).click();
+  await expect(page.getByRole('button', { name: 'Kopiert' })).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(link);
+});
+
 test('ein zurückgezogener Link gilt nicht mehr', async ({ page, browser }) => {
   const link = await erstelleLink(page);
   await page.getByRole('button', { name: 'Zurückziehen' }).click();
@@ -187,7 +201,7 @@ test.describe('ohne Anmeldung', () => {
     await page.getByRole('button', { name: 'Andere Adresse' }).click();
     await fordereCode(page, 'merle@example.org');
     await page.getByRole('button', { name: 'Neuen Code schicken' }).click();
-    await expect(page.getByRole('status')).toHaveText('Ein neuer Code ist unterwegs.');
+    await expect(page.getByRole('status')).toHaveText('Neuer Code angefordert.');
     await gibCodeEin(page, await server.codeAn('merle@example.org'), 'Anmelden');
     await expect(drin(page)).toBeVisible();
   });

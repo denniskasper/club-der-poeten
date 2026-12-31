@@ -1,20 +1,22 @@
 import { randomInt } from 'node:crypto';
-import { and, count, eq, gt, lt, lte, or, sql } from 'drizzle-orm';
+import { and, eq, gt, isNotNull, lt, lte, sql } from 'drizzle-orm';
 import { codes } from '../db/schema.ts';
 import type { Dienste } from '../dienste.ts';
 import { hash } from './geheimnis.ts';
 
 const GILT_MS = 10 * 60_000;
 const HOECHSTENS_VERSUCHE = 5;
-/** So viele Codes gibt es je Stunde für eine Adresse und über einen Einladungslink. */
+/** So viele Codes gibt es je Stunde für eine Adresse, und so oft fragt man über einen Einladungslink. */
 const HOECHSTENS_JE_STUNDE = 5;
 const STUNDE_MS = 3_600_000;
 
 type Zeile = typeof codes.$inferSelect;
 
 /**
- * Fordert einen Code an und gibt seine Kennung zurück, oder nichts, wenn es zu viele wurden.
- * `schicke` entscheidet, ob ihn jemand bekommt. Nach außen macht das keinen Unterschied.
+ * Fordert einen Code an und gibt seine Kennung zurück, oder nichts, wenn es über den Einladungslink
+ * zu viele wurden. `schicke` entscheidet, ob ihn jemand bekommt. Nach außen macht das keinen
+ * Unterschied, und auch nicht, ob die Adresse schon zu viele hat: Daran ließe sich erkennen, dass
+ * sich dort gerade jemand anmeldet.
  */
 export async function fordereCodeAn(
   { db, uhr, post }: Dienste,
@@ -24,28 +26,25 @@ export async function fordereCodeAn(
   const jetzt = uhr.jetzt();
   // Acht Ziffern: Selbst wer ständig neue Codes anfordert, errät so in Jahren keinen.
   const code = String(randomInt(10 ** 8)).padStart(8, '0');
-  const id = await db.transaction(async (tx) => {
+  const angefordert = await db.transaction(async (tx) => {
     // Gleichzeitige Anfragen warten aufeinander, sonst zählen sie sich gegenseitig nicht mit.
     for (const wer of [fuer.email, fuer.einladung])
       if (wer) await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${wer}, 0))`);
     await tx.delete(codes).where(lte(codes.angefordertAm, new Date(jetzt.getTime() - STUNDE_MS)));
-    const [bisher] = await tx
-      .select({ anzahl: count() })
-      .from(codes)
-      .where(
-        or(
-          eq(codes.email, fuer.email),
-          fuer.einladung ? eq(codes.einladung, fuer.einladung) : undefined,
-        ),
-      );
-    if (bisher!.anzahl >= HOECHSTENS_JE_STUNDE) return;
+    if (
+      fuer.einladung &&
+      (await tx.$count(codes, eq(codes.einladung, fuer.einladung))) >= HOECHSTENS_JE_STUNDE
+    )
+      return;
+    const bisher = await tx.$count(codes, and(eq(codes.email, fuer.email), isNotNull(codes.hash)));
+    const gilt = bisher < HOECHSTENS_JE_STUNDE;
     const [zeile] = await tx
       .insert(codes)
-      .values({ ...fuer, hash: hash(code), angefordertAm: jetzt })
+      .values({ ...fuer, hash: gilt ? hash(code) : null, angefordertAm: jetzt })
       .returning({ id: codes.id });
-    return zeile!.id;
+    return { id: zeile!.id, gilt };
   });
-  if (id && schicke)
+  if (angefordert?.gilt && schicke)
     post.sende({
       an: fuer.email,
       betreff: 'Dein Code für den Club der Poeten',
@@ -55,7 +54,7 @@ export async function fordereCodeAn(
         'Hast du keinen Code angefordert, kannst du diese E-Mail ignorieren.',
       ].join('\n\n'),
     });
-  return id;
+  return angefordert?.id;
 }
 
 /** Zählt den Versuch mit und prüft den Code. Eingelöst ist er damit noch nicht. */

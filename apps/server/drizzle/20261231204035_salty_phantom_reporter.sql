@@ -1,6 +1,6 @@
 CREATE TABLE "codes" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
-	"hash" text NOT NULL,
+	"hash" text,
 	"email" text NOT NULL,
 	"einladung" uuid,
 	"name" text,

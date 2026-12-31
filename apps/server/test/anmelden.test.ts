@@ -45,7 +45,6 @@ it('antwortet bekannten und unbekannten Adressen gleich, schreibt aber nur Mitgl
   await mitglied('Merle');
   const bekannt = 'merle@example.org';
   const fremd = 'fremd@example.org';
-  const bisher = (await post(bekannt)).length;
 
   /** Alles, was jemand von außen sieht, wenn er eine Adresse ausprobiert. */
   async function probiere(email: string) {
@@ -65,9 +64,11 @@ it('antwortet bekannten und unbekannten Adressen gleich, schreibt aber nur Mitgl
     for (let i = 0; i < 6; i++) await merke(await sende('POST', '/api/anmeldung', { email }));
     return gesehen;
   }
-  // Merle hat sich gerade angemeldet. Benutzte Codes zählen nicht mit.
+  // Merle wartet gerade selbst auf einen Code. Auch das darf niemand merken.
+  await sende('POST', '/api/anmeldung', { email: bekannt });
   expect(await probiere(bekannt)).toEqual(await probiere(fremd));
-  expect((await post(bekannt)).length).toBeGreaterThan(bisher);
+  // Der erste Code war der zum Einrichten, danach gibt es höchstens fünf.
+  expect(await post(bekannt)).toHaveLength(6);
   expect(await post(fremd)).toEqual([]);
 });
 
@@ -114,14 +115,33 @@ it('lässt nach fünf falschen Codes auch den richtigen nicht mehr gelten', asyn
 });
 
 it('verschickt höchstens fünf Codes je Stunde an eine Adresse', async () => {
-  const { mitglied, sende } = await testserver();
+  const { mitglied, sende, post } = await testserver();
   await mitglied('Merle');
   await sende('PUT', '/api/test/uhr', { zeit: '2031-05-04T10:00:00Z' });
-  const fordere = () => sende('POST', '/api/anmeldung', { email: 'merle@example.org' });
+  const email = 'merle@example.org';
+  const bisher = (await post(email)).length;
+  const fordere = () => sende('POST', '/api/anmeldung', { email });
   const antworten = await Promise.all(Array.from({ length: 8 }, fordere));
-  expect(antworten.map((a) => a.status).sort()).toEqual([200, 200, 200, 200, 200, 429, 429, 429]);
+  // Dass es zu viele wurden, steht nicht in der Antwort: Es verriete, dass jemand die Adresse benutzt.
+  expect(antworten.map((a) => a.status)).toEqual(Array(8).fill(200));
+  expect(await post(email)).toHaveLength(bisher + 5);
   await sende('PUT', '/api/test/uhr', { zeit: '2031-05-04T11:01:00Z' });
-  expect((await fordere()).status).toBe(200);
+  await fordere();
+  expect(await post(email)).toHaveLength(bisher + 6);
+});
+
+it('lässt einen Code auch dann nur einmal gelten, wenn er gleichzeitig ankommt', async () => {
+  const { mitglied, sende, codeAn } = await testserver();
+  await mitglied('Merle');
+  const email = 'merle@example.org';
+  const { versuch } = (await (await sende('POST', '/api/anmeldung', { email })).json()) as {
+    versuch: string;
+  };
+  const code = await codeAn(email);
+  const antworten = await Promise.all(
+    Array.from({ length: 4 }, () => sende('POST', '/api/sitzung', { versuch, code })),
+  );
+  expect(antworten.map((a) => a.status).sort()).toEqual([200, 410, 410, 410]);
 });
 
 it('bleibt angemeldet, bis man sich abmeldet, und zwar nur auf diesem Gerät', async () => {

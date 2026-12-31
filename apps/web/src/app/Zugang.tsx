@@ -125,7 +125,8 @@ export function Zugang({
               Gehört <b className="text-ink">{unterwegs.email}</b> zu einem Mitglied, kommt er
               gleich per E-Mail. Er gilt zehn Minuten.
             </>
-          )}
+          )}{' '}
+          Mehr als fünf Codes je Stunde schicken wir nicht an eine Adresse.
         </p>
         <form
           noValidate
@@ -156,7 +157,7 @@ export function Zugang({
             onClick={() =>
               void versuche(async () => {
                 await schicke();
-                setMeldung({ art: 'status', text: 'Ein neuer Code ist unterwegs.' });
+                setMeldung({ art: 'status', text: 'Neuer Code angefordert.' });
               })
             }
           >

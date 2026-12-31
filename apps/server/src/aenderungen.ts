@@ -10,6 +10,8 @@ export function neueAenderungen(
 ) {
   const sitzungen = new WeakMap<IncomingMessage, string>();
   const verbindungen = new Map<WebSocket, string>();
+  /** Meldet sich ein Gerät ab, während es sich verbindet, gilt die Prüfung davor nicht mehr. */
+  const beendet = new Set<string>();
   const wss = new WebSocketServer({
     server: http,
     path: '/api/ws',
@@ -17,8 +19,9 @@ export function neueAenderungen(
     verifyClient: ({ req }, fertig) =>
       void sitzungVon(req).then(
         (sitzung) => {
-          if (sitzung) sitzungen.set(req, sitzung.id);
-          fertig(!!sitzung, 401);
+          if (!sitzung || beendet.has(sitzung.id)) return fertig(false, 401);
+          sitzungen.set(req, sitzung.id);
+          fertig(true);
         },
         () => fertig(false, 503),
       ),
@@ -42,6 +45,7 @@ export function neueAenderungen(
     melde: (bereich?: Bereich) => sende({ art: 'aenderung', bereich }),
     /** Nach dem Ende einer Sitzung erfährt ihr Gerät nichts mehr. */
     trenne(sitzung: string) {
+      beendet.add(sitzung);
       for (const [ws, id] of verbindungen) if (id === sitzung) ws.terminate();
     },
     schliesse() {
