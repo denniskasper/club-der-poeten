@@ -36,15 +36,32 @@ Bis zum letzten Schritt überspringt GitHub den Job `deploy`, und `main` bleibt 
 3. Lege in Dokploy ein Projekt an und darin einen Dienst **Compose** vom Typ **Docker Compose**, nicht
    Stack. Wähle als Quelle **Raw** und lass das Feld leer, den Inhalt setzt der Deploy. Lass
    **Auto Deploy**, **Randomize**, **Isolated Deployment** und einen eigenen Befehl aus.
-4. Trage unter **Environment** ein. Was die Werte bedeuten, erklärt `packages/betrieb/.env.example`:
+4. Lege unter **Infrastructure → Networks** ein Netz `club-der-poeten-datenbank` an: Driver `overlay`,
+   **Internal** und **Attachable** an. Darin sind nur die Datenbank und wer sie braucht.
+5. Lege im selben Projekt einen Dienst **Database** vom Typ PostgreSQL an, mit dem Image `postgres:18`,
+   Datenbank und Benutzer `cdp`. Nimm als Passwort nur Buchstaben und Ziffern, zum Beispiel aus
+   `openssl rand -hex 32`. Stelle vor dem ersten Start ein:
+
+   - **Networking**: das Netz von eben dazu und **Detach from dokploy-network** an. Sonst erreichen auch
+     andere Apps auf dem Server die Datenbank.
+   - **Public access** bleibt leer.
+   - **Image & command**: **Command** bleibt leer. Unter **Arguments** diese sechs, jedes für sich:
+     `-c`, `log_min_messages=log`, `-c`, `log_min_error_statement=panic`, `-c`,
+     `log_error_verbosity=terse`. Ohne sie wiederholt das Protokoll Inhalte und E-Mail-Adressen.
+
+   Dokploy startet die Datenbank bei einem Deploy der App nicht neu.
+
+6. Trage beim Compose-Dienst unter **Environment** ein. `<DB_HOST>` steht bei der Datenbank unter
+   **Connection** als **Host**. Was die Werte bedeuten, erklärt `packages/betrieb/.env.example`:
 
    ```sh
+   DB_HOST=<DB_HOST>
    DB_PASSWORT=<DB_PASSWORD>
    MAIL_URL=smtps://<MAIL_USER>:<MAIL_PASSWORD>@<MAIL_HOST>
    MAIL_VON=<MAIL_ADDRESS>
    ```
 
-5. Lege unter **Domains** an: Dienst `app`, Host `<DOMAIN>`, Port 80, HTTPS mit Let's Encrypt. Die
+7. Lege unter **Domains** an: Dienst `app`, Host `<DOMAIN>`, Port 80, HTTPS mit Let's Encrypt. Die
    Domain muss schon auf den Server zeigen. Kennt Dokploy den Dienst noch nicht, tippe seinen Namen ein.
    WebSockets brauchen keine Einstellung.
 
@@ -52,7 +69,8 @@ Bis zum letzten Schritt überspringt GitHub den Job `deploy`, und `main` bleibt 
    Adresse des Besuchers sehen. Lege für die Domain deshalb nur einen A-Eintrag an, keinen
    AAAA-Eintrag: Besucher mit IPv6 reicht Docker sonst alle unter derselben Adresse weiter. Und
    schalte beim DNS-Anbieter keinen Proxy davor, bei Cloudflare heißt das **DNS only**.
-6. Erzeuge im Profil einen API-Schlüssel. Er darf alles, was sein Benutzer darf. Nimm deshalb einen
+
+8. Erzeuge im Profil einen API-Schlüssel. Er darf alles, was sein Benutzer darf. Nimm deshalb einen
    eigenen Benutzer, der nur dieses Projekt sieht und dort Dienste ändern und deployen darf.
 
 ### Tailscale
@@ -128,6 +146,15 @@ wenn die frühere Fassung läuft: Der Schalter überspringt auch den Start von H
 Starte danach keinen alten Lauf von `Prüfung` noch einmal. Ist sein Commit neuer als die frühere
 Fassung, geht er sonst online.
 
+**Nicht vor den Umzug der Datenbank.** In älteren Fassungen gehört die Datenbank noch zum
+Compose-Dienst. Sie starten mit dem alten oder einem leeren Stand, siehe
+[unten](#datenbank-in-einen-eigenen-dienst-umziehen). Welche das sind, zeigt dieser Befehl, dann nennt er
+eine Zeile:
+
+```sh
+git show <COMMIT>:packages/betrieb/compose.dokploy.yaml | grep '^  db:'
+```
+
 **Migrationen bleiben.** Die frühere Fassung läuft mit der Datenbank, wie sie jetzt ist. Welche
 Migrationen dazwischen liegen, zeigt:
 
@@ -144,8 +171,9 @@ git diff --stat <FRÜHERER_COMMIT> <JETZIGER_COMMIT> -- apps/server/drizzle
 ## Sichern und wiederherstellen
 
 Vor jedem Deploy und einmal am Tag entsteht eine Sicherung. Dokploy leert bei jedem Deploy den Ordner
-der Compose-Datei. Deshalb liegen Datenbank, Dateien und Sicherungen in benannten Volumes, die davon
-unberührt bleiben. Lösche den Dienst in Dokploy nie samt seinen Volumes.
+der Compose-Datei. Deshalb liegen Dateien und Sicherungen in benannten Volumes, die davon unberührt
+bleiben. Lösche weder diesen Dienst noch die Datenbank samt Volumes, und nimm bei der Datenbank nie
+**Rebuild database**: Das löscht alles darin.
 
 Alles hier läuft auf dem Server:
 
@@ -167,6 +195,27 @@ docker compose -p <APP_NAME> start server
 Wie lange Sicherungen bleiben, wohin du sie kopierst und was nach dem Wiederherstellen gilt, steht in
 [betrieb.md](betrieb.md#sichern).
 
+## Datenbank in einen eigenen Dienst umziehen
+
+Nur für Server, auf denen die Datenbank noch als `db` zum Compose-Dienst gehört. Die App ist dabei
+einige Minuten nicht erreichbar.
+
+1. Setze `DEPLOY` auf `aus`, bevor du die Fassung mit dem Umzug mergst, und warte, bis `main` grün ist.
+2. Lege Netz und Datenbank an wie oben, mit demselben Passwort wie bisher, und ergänze `DB_HOST` unter
+   **Environment**. Deploye die App noch nicht.
+3. Sichere und spiele die Sicherung in die neue Datenbank ein. Jeden Befehl nur, wenn der vorige gelang:
+
+   ```sh
+   docker compose -p <APP_NAME> stop server
+   docker compose -p <APP_NAME> exec sicherung sichern
+   docker network connect club-der-poeten-datenbank <APP_NAME>-sicherung-1
+   docker compose -p <APP_NAME> exec -e PGHOST=<DB_HOST> sicherung wiederherstellen <SICHERUNG>
+   ```
+
+4. Setze `DEPLOY` auf `an` und starte die neue Fassung von Hand wie oben.
+
+Das alte Volume `<APP_NAME>_datenbank` bleibt liegen. Lösche es erst, wenn alles läuft.
+
 ## Wenn ein Deploy scheitert
 
 Der Job nennt den Grund, aber keine Einzelheiten, denn sein Protokoll ist öffentlich. Die stehen in
@@ -183,10 +232,10 @@ Dokploy beim Dienst unter **Deployments**.
 | Der Commit … fehlt in diesem Repo | Die Geschichte von `main` hat sich geändert: Fassung von Hand starten |
 
 Ließ sich ein Image nicht laden, läuft die alte Fassung weiter. Scheiterte die Sicherung, steht der
-Server: Die alte Fassung ist schon angehalten, die neue startet nicht, und nichts wurde migriert. Den
-Grund, oft eine volle Platte, nennt `docker compose -p <APP_NAME> logs sicherung-vorher`. Behebe ihn
-und starte den Job `deploy` noch einmal. Auch eine frühere Fassung startet erst, wenn das Sichern
-wieder gelingt.
+Server: Die alte Fassung ist schon angehalten, die neue startet nicht, und nichts wurde migriert. Oft
+ist die Platte voll oder die Datenbank läuft nicht. Den Grund nennt
+`docker compose -p <APP_NAME> logs sicherung-vorher`. Behebe ihn und starte den Job `deploy` noch
+einmal. Auch eine frühere Fassung startet erst, wenn das Sichern wieder gelingt.
 
 Alte Images bleiben auf dem Server liegen. Dokploy kann sie regelmäßig löschen und lädt sie bei Bedarf
 wieder aus GitHub.

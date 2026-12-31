@@ -4,6 +4,7 @@ import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { setTimeout as warte } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { dump, load } from 'js-yaml';
@@ -36,7 +37,10 @@ it('kennt dieselben Dienste und Einstellungen wie der Betrieb ohne Dokploy', asy
   const { services } = await lies('compose.dokploy.yaml');
   const { 'sicherung-vorher': vorher, ...dienste } = services;
   expect(vorher).toBeDefined();
-  expect(Object.keys(dienste).sort()).toEqual(Object.keys(eigen.services).sort());
+  // Die Datenbank ist in Dokploy ein eigener Dienst.
+  const { db, ...ohneDatenbank } = eigen.services;
+  expect(db).toBeDefined();
+  expect(Object.keys(dienste).sort()).toEqual(Object.keys(ohneDatenbank).sort());
 
   /** Ohne das, was unter Dokploy anders sein muss. */
   const vergleichbar = (alle: Record<string, Dienst>) =>
@@ -45,10 +49,15 @@ it('kennt dieselben Dienste und Einstellungen wie der Betrieb ohne Dokploy', asy
         const { build, image, ports, networks, volumes, depends_on, ...rest } = dienst;
         // Woher die Images kommen und wie die App erreichbar ist.
         if (name === 'app') delete rest.environment;
-        return [name, name === 'db' ? { image, ...rest } : rest];
+        return [name, rest];
       }),
     );
-  expect(vergleichbar(dienste)).toEqual(vergleichbar(eigen.services));
+  const mitHost = JSON.parse(
+    JSON.stringify(ohneDatenbank)
+      .replace('@db:5432', '@${DB_HOST:?}:5432')
+      .replace('"PGHOST":"db"', '"PGHOST":"${DB_HOST:?}"'),
+  ) as typeof ohneDatenbank;
+  expect(vergleichbar(dienste)).toEqual(vergleichbar(mitHost));
   // Die Werte der App dürfen anders sein, fehlen darf keiner.
   expect(Object.keys(dienste.app!.environment!)).toEqual(
     expect.arrayContaining(Object.keys(eigen.services.app!.environment!)),
@@ -58,10 +67,16 @@ it('kennt dieselben Dienste und Einstellungen wie der Betrieb ohne Dokploy', asy
 it('belegt keine Ports auf dem Server und ist nur mit der App in Dokploys Netz', async () => {
   const { services, networks } = await lies('compose.dokploy.yaml');
   expect(networks['dokploy-network']).toEqual({ external: true });
-  const darin = Object.entries(services).filter(([, d]) =>
-    (Array.isArray(d.networks) ? d.networks : Object.keys(d.networks!)).includes('dokploy-network'),
-  );
-  expect(darin.map(([name]) => name)).toEqual(['app']);
+  const darin = (netz: string) =>
+    Object.entries(services)
+      .filter(([, d]) =>
+        (Array.isArray(d.networks) ? d.networks : Object.keys(d.networks!)).includes(netz),
+      )
+      .map(([name]) => name);
+  expect(darin('dokploy-network')).toEqual(['app']);
+  // Alle außer der App, denn sie steht im Netz der anderen.
+  expect(networks.datenbank).toEqual({ external: true, name: 'club-der-poeten-datenbank' });
+  expect(darin('datenbank').sort()).toEqual(['server', 'sicherung', 'sicherung-vorher']);
   for (const dienst of Object.values(services)) expect(dienst).not.toHaveProperty('ports');
 });
 
@@ -70,8 +85,8 @@ it('legt alle Daten in benannte Volumes, die einen Deploy überstehen', async ()
   const quellen = Object.values(services).flatMap((d) =>
     (d.volumes ?? []).map((v) => v.split(':')[0]!),
   );
-  expect([...new Set(quellen)].sort()).toEqual(['dateien', 'datenbank', 'sicherungen']);
-  expect(Object.keys(volumes).sort()).toEqual(['dateien', 'datenbank', 'sicherungen']);
+  expect([...new Set(quellen)].sort()).toEqual(['dateien', 'sicherungen']);
+  expect(Object.keys(volumes).sort()).toEqual(['dateien', 'sicherungen']);
 });
 
 it('startet den Server erst nach einer gelungenen Sicherung', async () => {
@@ -88,6 +103,8 @@ it('startet den Server erst nach einer gelungenen Sicherung', async () => {
 const ausfuehren = promisify(execFile);
 const PROJEKT = 'cdp-dokploy-probe';
 const NETZ = 'dokploy-network';
+const DATENBANK_NETZ = 'club-der-poeten-datenbank';
+const DATENBANK = `${PROJEKT}-datenbank`;
 
 it.runIf(process.env.BETRIEB_IN_DOCKER)(
   'sichert unter Dokploy vor jedem Deploy und startet sonst nicht',
@@ -135,7 +152,8 @@ it.runIf(process.env.BETRIEB_IN_DOCKER)(
       await writeFile(join(code, 'docker-compose.yml'), dump(compose, { noRefs: true }));
       await writeFile(
         join(code, '.env'),
-        `DB_PASSWORT=${geheim}
+        `DB_HOST=${DATENBANK}
+DB_PASSWORT=${geheim}
 MAIL_URL=smtp://club:${geheim}@127.0.0.1:1
 MAIL_VON=club@example.org
 `,
@@ -176,18 +194,29 @@ MAIL_VON=club@example.org
     const laufende = async () =>
       (await compose('ps', '--services', '--status', 'running')).split('\n');
 
-    const eigenesNetz = await docker(['network', 'create', NETZ]).then(
-      () => true,
-      () => false,
-    );
+    const lege = (...argumente: string[]) =>
+      docker(['network', 'create', ...argumente]).then(
+        () => true,
+        () => false,
+      );
+    const eigenesNetz = await lege(NETZ);
+    const eigenesDatenbanknetz = await lege('--internal', DATENBANK_NETZ);
     onTestFinished(async () => {
       await compose('down', '--volumes', '--remove-orphans');
+      await docker(['rm', '--force', '--volumes', DATENBANK]);
       if (eigenesNetz) await docker(['network', 'rm', NETZ]);
+      if (eigenesDatenbanknetz) await docker(['network', 'rm', DATENBANK_NETZ]);
       const images = ['eins', 'zwei'].flatMap((f) =>
         ['app', 'server', 'sicherung'].map((teil) => image(teil, f)),
       );
       await docker(['image', 'rm', '--force', ...images]);
     }, 120_000);
+
+    // In Dokploy ein eigener Dienst.
+    await docker([
+      ...['run', '--detach', '--name', DATENBANK, '--network', DATENBANK_NETZ],
+      ...['--env', 'POSTGRES_USER=cdp', '--env', `POSTGRES_PASSWORD=${geheim}`, 'postgres:18'],
+    ]);
 
     await baue('eins');
     // Die Einstellungen liegen beim Bau daneben und dürfen in keinem Image landen.
@@ -210,7 +239,12 @@ MAIL_VON=club@example.org
     expect(status).toEqual([...Array<number>(20).fill(200), 429, 200]);
 
     await baue('zwei');
-    await deploye('zwei');
+    // Startet die Datenbank gerade neu, wartet der Deploy auf sie.
+    await docker(['stop', DATENBANK]);
+    const deploy = deploye('zwei');
+    await warte(5000);
+    await docker(['start', DATENBANK]);
+    await deploy;
     await expect
       .poll(() => zustand().catch(String), { timeout: 60_000, interval: 2000 })
       .toMatchObject({ fassung: 'zwei' });
