@@ -17,10 +17,12 @@ import { Einladen } from './app/Einladen';
 import { Einlass } from './app/Einlass';
 import { Geld } from './app/Geld';
 import { Beitreten } from './app/Beitreten';
+import { Installieren } from './app/Installieren';
 import { Neu } from './app/Neu';
 import { Geraet, Profil } from './app/Profil';
 import { Start } from './app/Start';
 import { TerminSeite } from './app/TerminSeite';
+import { starteVersionswechsel } from './app/version';
 import { abfragen } from './server/anfrage';
 import './styles.css';
 
@@ -93,6 +95,11 @@ const router = createRouter({
     createRoute({ getParentRoute: () => wurzel, path: '/einladung', component: Beitreten }),
     createRoute({
       getParentRoute: () => wurzel,
+      path: '/installieren',
+      component: Installieren,
+    }),
+    createRoute({
+      getParentRoute: () => wurzel,
       path: '/geraet',
       beforeLoad: nurWenn('geraet'),
       component: Geraet,
@@ -105,6 +112,8 @@ declare module '@tanstack/react-router' {
     router: typeof router;
   }
 }
+
+if (import.meta.env.PROD) router.subscribe('onResolved', starteVersionswechsel());
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
