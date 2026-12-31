@@ -22,6 +22,13 @@
       "when": 1798751959440,
       "tag": "20261231211919_flashy_leper_queen",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1798756342598,
+      "tag": "20261231223222_uneven_gauntlet",
+      "breakpoints": true
     }
   ]
 }

@@ -1,5 +1,14 @@
 // Nach jeder Änderung hier: `pnpm db:generate` und die neue Datei in `drizzle/` mit committen.
-import { bigint, integer, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import {
+  bigint,
+  integer,
+  pgTable,
+  primaryKey,
+  text,
+  timestamp,
+  uuid,
+  type AnyPgColumn,
+} from 'drizzle-orm/pg-core';
 
 export const mitglieder = pgTable('mitglieder', {
   id: uuid().primaryKey().defaultRandom(),
@@ -65,9 +74,42 @@ export const nachrichten = pgTable('nachrichten', {
     .notNull()
     .references(() => mitglieder.id),
   zeit: timestamp({ withTimezone: true }).notNull(),
-  version: integer()
-    .notNull()
-    .references(() => schluessel.version),
+  antwortAuf: uuid('antwort_auf').references((): AnyPgColumn => nachrichten.id),
+  /** Beides fehlt, sobald die Nachricht für alle gelöscht ist. */
+  version: integer().references(() => schluessel.version),
   /** Verschlüsselt, siehe `Verschluesselt`. */
-  daten: text().notNull(),
+  daten: text(),
 });
+
+/** Eine Zeile je Mitglied, mit allen seinen Emojis zu dieser Nachricht. */
+export const reaktionen = pgTable(
+  'reaktionen',
+  {
+    nachricht: uuid()
+      .notNull()
+      .references(() => nachrichten.id),
+    von: uuid()
+      .notNull()
+      .references(() => mitglieder.id),
+    version: integer()
+      .notNull()
+      .references(() => schluessel.version),
+    /** Verschlüsselt, siehe `Verschluesselt`. */
+    daten: text().notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.nachricht, t.von] })],
+);
+
+/** Was ein Mitglied nur für sich gelöscht hat. */
+export const versteckte = pgTable(
+  'versteckte_nachrichten',
+  {
+    nachricht: uuid()
+      .notNull()
+      .references(() => nachrichten.id),
+    mitglied: uuid()
+      .notNull()
+      .references(() => mitglieder.id),
+  },
+  (t) => [primaryKey({ columns: [t.nachricht, t.mitglied] })],
+);

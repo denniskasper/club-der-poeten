@@ -59,6 +59,17 @@ export interface GesendeteNachricht {
   von: MitgliedId;
   /** ISO 8601 in UTC. */
   zeit: string;
+  /** Fehlt, wenn die Nachricht gelöscht ist, für alle oder nur für das fragende Mitglied. */
+  inhalt?: Verschluesselt;
+  antwortAuf?: string;
+  reaktionen: GesendeteReaktion[];
+  /** Das fragende Mitglied hat sie nur für sich gelöscht. */
+  versteckt?: true;
+}
+
+/** Womit ein Mitglied auf eine Nachricht reagiert. Verschlüsselt ist ein `Reaktionsinhalt`. */
+export interface GesendeteReaktion {
+  von: MitgliedId;
   inhalt: Verschluesselt;
 }
 
@@ -66,8 +77,28 @@ export interface Nachrichteninhalt {
   text: string;
 }
 
-/** Die Stelle, an die eine Nachricht beim Verschlüsseln gebunden wird. */
-export const stelleImChat = (id: string, von: MitgliedId) => `chat/${id}/${von}`;
+/**
+ * Die Stelle, an die eine Nachricht beim Verschlüsseln gebunden wird. Eine Antwort gilt nur für die
+ * Nachricht, auf die sie sich bezieht.
+ */
+export const stelleImChat = (id: string, von: MitgliedId, antwortAuf?: string) =>
+  `chat/${id}/${von}${antwortAuf ? `/antwort/${antwortAuf}` : ''}`;
+
+export interface Reaktionsinhalt {
+  /** Alle Emojis dieses Mitglieds zu dieser Nachricht. */
+  emojis: string[];
+  /** Nur Leerzeichen, siehe `alsReaktion`. */
+  fuellung: string;
+}
+
+export const stelleDerReaktion = (nachricht: string, von: MitgliedId) =>
+  `chat/${nachricht}/reaktion/${von}`;
+
+/** Immer gleich lang. Sonst verriete schon die Länge des Verschlüsselten, welches Emoji es ist. */
+export function alsReaktion(emojis: string[]): Reaktionsinhalt {
+  const bytes = new TextEncoder().encode(JSON.stringify(emojis)).length;
+  return { emojis, fuellung: ' '.repeat(Math.max(0, 200 - bytes)) };
+}
 
 /** So lang darf der Text einer Nachricht höchstens sein, in UTF-16-Einheiten. */
 export const TEXT_HOECHSTENS = 10_000;
