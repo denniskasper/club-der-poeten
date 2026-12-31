@@ -7,7 +7,7 @@ import { useNachrichten } from '@/chat/nachrichten';
 import { useChat, type Chat as ChatStand } from '@/chat/useChat';
 import { uhrzeit, wannText } from '@cdp/regeln/datum';
 import { anteile, euroText } from '@cdp/regeln/geld';
-import { mitglied } from '@/domain/mitglieder';
+import { mitglied, useMitglieder } from '@/domain/mitglieder';
 import { useZustand } from '@/domain/store';
 import { useZugriff } from '@/server/schluessel';
 import { SERVER_FEHLT } from '@/server/zugang';
@@ -79,6 +79,8 @@ function OhneZugang() {
 function Gespraech({ nachrichten }: { nachrichten: Nachricht[] }) {
   const ich = useIch();
   const { termine, ausgaben } = useZustand();
+  // Kommt jemand Neues erst nach seiner Nachricht an, steht dann doch der Name da.
+  useMitglieder();
   const chat = useChat(ich, nachrichten);
   return (
     <>

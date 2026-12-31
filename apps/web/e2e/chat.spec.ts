@@ -342,3 +342,85 @@ test('Neues holt niemanden weg, der weiter oben liest', async ({ page, browser, 
   await expect(verlauf(page).getByText('Von mir')).toBeInViewport();
   await tarek.context().close();
 });
+
+test('was beim ersten Laden dazukommt, fehlt danach nicht', async ({ page, browser, server }) => {
+  const tarek = await tritBei(page, browser, server, 'Tarek');
+  await scanne(tarek, await zeigeCode(page));
+  // Der Server hat den Verlauf schon gelesen, seine Antwort ist aber noch unterwegs.
+  let gibFrei = () => {};
+  const frei = new Promise<void>((fertig) => (gibFrei = fertig));
+  let gelesen = false;
+  await page.route(
+    '**/api/nachrichten',
+    async (r) => {
+      const response = await r.fetch();
+      gelesen = true;
+      await frei;
+      // Wer die Anfrage inzwischen abgebrochen hat, braucht die Antwort nicht mehr.
+      await r.fulfill({ response }).catch(() => {});
+    },
+    { times: 1 },
+  );
+  const gemeldet = page.waitForEvent('websocket').then((ws) =>
+    ws.waitForEvent('framereceived', {
+      predicate: ({ payload }) => String(payload).includes('"chat"'),
+    }),
+  );
+  await page.goto('/chat');
+  await expect.poll(() => gelesen).toBe(true);
+  await schreibe(tarek, 'Gerade dazwischen');
+  await gemeldet;
+  gibFrei();
+  await expect(verlauf(page).getByText('Gerade dazwischen')).toBeVisible();
+  await tarek.context().close();
+});
+
+test('kommt ein neues Mitglied erst nach seiner Nachricht an, steht trotzdem sein Name da', async ({
+  page,
+  browser,
+  server,
+}) => {
+  const offen = await page.context().newPage();
+  await offen.goto('/chat');
+  await expect(verlauf(offen)).toBeVisible();
+  await offen.waitForLoadState('networkidle');
+  let gibFrei = () => {};
+  const frei = new Promise<void>((fertig) => (gibFrei = fertig));
+  await offen.route('**/api/mitglieder', async (r) => {
+    await frei;
+    await r.continue();
+  });
+  const tarek = await tritBei(page, browser, server, 'Tarek');
+  await scanne(tarek, await zeigeCode(page));
+  await schreibe(tarek, 'Hallo zusammen');
+  await expect(verlauf(offen).getByText('Hallo zusammen')).toBeVisible();
+  await expect(verlauf(offen).getByText('Tarek', { exact: true })).toHaveCount(0);
+  gibFrei();
+  await expect(verlauf(offen).getByText('Tarek', { exact: true })).toBeVisible();
+  await tarek.context().close();
+});
+
+test('ließ sich der Zugang nicht speichern, klappt es mit demselben Code noch einmal', async ({
+  page,
+  browser,
+  server,
+}) => {
+  const tarek = await tritBei(page, browser, server, 'Tarek');
+  await tarek.goto('/geraet');
+  await expect(tarek.getByLabel('Kamerabild')).toBeVisible();
+  await tarek.evaluate(() => {
+    const w = window as unknown as { voll: boolean };
+    const { put } = IDBObjectStore.prototype;
+    w.voll = true;
+    IDBObjectStore.prototype.put = function (...wert) {
+      if (w.voll) throw new DOMException('', 'QuotaExceededError');
+      return put.apply(this, wert);
+    };
+  });
+  await halteVor(tarek, await zeigeCode(page));
+  await expect(tarek.getByRole('alert')).toContainText('nicht speichern');
+  await tarek.evaluate(() => void ((window as unknown as { voll: boolean }).voll = false));
+  await expect(tarek).toHaveURL('/chat');
+  await expect(verlauf(tarek)).toBeVisible();
+  await tarek.context().close();
+});

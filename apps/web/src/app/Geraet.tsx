@@ -126,11 +126,11 @@ function Scannen() {
 
   useEffect(() => {
     const ende = new AbortController();
-    // Die Kamera sieht denselben Code viele Male.
-    let letzter = '';
+    // Die Kamera sieht denselben Code viele Male. Ging etwas schief, zählt der nächste Blick wieder.
+    let laeuft = false;
     const gefunden = async (code: string) => {
-      if (code === letzter) return;
-      letzter = code;
+      if (laeuft) return;
+      laeuft = true;
       try {
         if (!(await uebernimmCode(code))) return setFehler(FALSCH);
         if (ende.signal.aborted) return;
@@ -138,6 +138,8 @@ function Scannen() {
         void navigate({ to: '/chat', replace: true });
       } catch {
         setFehler(SPEICHERN);
+      } finally {
+        laeuft = false;
       }
     };
     qrScan

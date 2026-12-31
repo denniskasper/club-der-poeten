@@ -62,6 +62,8 @@ export async function uebernimmCode(code: string): Promise<boolean> {
   if (!schluessel || !stand) return false;
   if (schluessel.kennung !== stand.kennung || schluessel.version !== stand.version) return false;
   await schluesselspeicher.bewahre(schluessel);
+  // Was gerade lädt, hat den Speicher vielleicht noch ohne ihn gelesen.
+  await abfragen.cancelQueries({ queryKey: ['schluessel'] });
   abfragen.setQueryData<Zugriff>(['schluessel'], { stand, schluessel });
   void abfragen.invalidateQueries({ queryKey: ['chat'] });
   return true;
