@@ -9,6 +9,7 @@ import { chat } from './bereiche/chat.ts';
 import { einladungen } from './bereiche/einladungen.ts';
 import { mitglieder } from './bereiche/mitglieder.ts';
 import { schluessel } from './bereiche/schluessel.ts';
+import { termine } from './bereiche/termine.ts';
 import { testpost } from './bereiche/testpost.ts';
 import { testuhr } from './bereiche/testuhr.ts';
 import { zustand } from './bereiche/zustand.ts';
@@ -57,6 +58,7 @@ export async function starteServer(einstellungen: Einstellungen) {
   api.use(einladungen(dienste));
   api.use(schluessel(dienste));
   api.use(chat(dienste));
+  api.use(termine(dienste));
   api.use((_req, res) => void res.status(404).json({ fehler: 'Nicht gefunden' }));
   app.use('/api', api);
   app.use(beiFehler);
