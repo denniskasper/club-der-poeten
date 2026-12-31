@@ -1,6 +1,14 @@
 // Der Wiederherstellungscode eines Mitglieds. Er entsteht auf dem Gerät und verlässt es nur auf dem
 // Weg, den das Mitglied wählt. Der Server bekommt allein den damit verschlüsselten Schlüssel.
-import type { Wiederherstellung } from './schnittstelle.ts';
+import {
+  ausPrivatemTeil,
+  neuerAusweis,
+  neuesPaar,
+  oeffentlicherTeil,
+  oeffneUmschlag,
+  privaterTeil,
+} from './schluesselwechsel.ts';
+import type { Verschluesselt, Wiederherstellung } from './schnittstelle.ts';
 import {
   alsText,
   entschluessle,
@@ -80,33 +88,47 @@ async function schluesselAus(code: string, salz: string, version: number) {
   return { version, kennung: '', geheimnis: alsText(new Uint8Array(bits)) };
 }
 
-/** Was der Server aufbewahren darf. */
+interface Inhalt {
+  kennung: string;
+  geheimnis: string;
+  /** Öffnet Umschläge mit neueren Schlüsseln. Fehlt in Codes aus der Zeit, als es die nicht gab. */
+  paar?: { privat: string; oeffentlich: string };
+}
+
+/** Was der Server aufbewahren darf. Mit dem Ausweis gilt der Code auch für künftige Schlüssel. */
 export async function verschliesseMitCode(
   code: string,
   mitglied: string,
-  { version, kennung: schluessel, geheimnis }: Gruppenschluessel,
-): Promise<Wiederherstellung> {
+  schluessel: Gruppenschluessel,
+): Promise<Wiederherstellung & { ausweis: Verschluesselt }> {
   const kennung = crypto.randomUUID();
   const ort = stelle(mitglied, kennung);
-  const inhalt = { kennung: schluessel, geheimnis };
+  const paar = await neuesPaar(true);
+  const oeffentlich = await oeffentlicherTeil(paar);
+  const inhalt: Inhalt = {
+    kennung: schluessel.kennung,
+    geheimnis: schluessel.geheimnis,
+    paar: { privat: await privaterTeil(paar), oeffentlich },
+  };
+  const mit = await schluesselAus(code, ort, schluessel.version);
   return {
     kennung,
-    inhalt: await verschluessle(await schluesselAus(code, ort, version), ort, inhalt),
+    inhalt: await verschluessle(mit, ort, inhalt),
+    ausweis: await neuerAusweis(schluessel, kennung, oeffentlich),
   };
 }
 
-/** Wirft, wenn der Code nicht passt. */
+/** Der neueste Schlüssel, der zu diesem Code gehört. Wirft, wenn der Code nicht passt. */
 export async function oeffneMitCode(
   code: string,
   mitglied: string,
-  { kennung, inhalt }: Wiederherstellung,
+  { kennung, inhalt, umschlag }: Wiederherstellung,
 ): Promise<Gruppenschluessel> {
   const ort = stelle(mitglied, kennung);
   const { version } = inhalt;
-  const offen = await entschluessle<Omit<Gruppenschluessel, 'version'>>(
-    await schluesselAus(code, ort, version),
-    ort,
-    inhalt,
-  );
-  return { version, ...offen };
+  const mit = await schluesselAus(code, ort, version);
+  const { paar, ...offen } = await entschluessle<Inhalt>(mit, ort, inhalt);
+  if (!umschlag || !paar) return { version, ...offen };
+  const oeffner = await ausPrivatemTeil(paar.privat, paar.oeffentlich);
+  return oeffneUmschlag(oeffner, kennung, umschlag, umschlag.daten);
 }

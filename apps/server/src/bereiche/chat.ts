@@ -2,8 +2,9 @@ import type { GesendeteNachricht } from '@cdp/regeln/schnittstelle';
 import { asc, eq } from 'drizzle-orm';
 import { Router } from 'express';
 import { z } from 'zod';
-import { nachrichten as tabelle, schluessel } from '../db/schema.ts';
+import { nachrichten as tabelle } from '../db/schema.ts';
 import type { Dienste } from '../dienste.ts';
+import { giltFuerNeues } from '../zugang/schluessel.ts';
 import { sitzung } from '../zugang/sitzung.ts';
 import { Verschluesselt } from '../zugang/verschluesselt.ts';
 
@@ -29,13 +30,16 @@ export function chat({ db, uhr, aenderungen }: Dienste) {
   router.post('/nachrichten', async (req, res) => {
     const { id, inhalt } = Neu.parse(req.body);
     const von = sitzung(res).ich.id;
-    if (!(await db.$count(schluessel, eq(schluessel.version, inhalt.version))))
-      return void res.status(409).json({ fehler: 'Diesen Schlüssel gibt es nicht' });
-    const [neu] = await db
-      .insert(tabelle)
-      .values({ id, von, zeit: uhr.jetzt(), ...inhalt })
-      .onConflictDoNothing()
-      .returning();
+    const gespeicherte = await db.transaction(async (tx) => {
+      if (!(await giltFuerNeues(tx, inhalt.version))) return;
+      return tx
+        .insert(tabelle)
+        .values({ id, von, zeit: uhr.jetzt(), ...inhalt })
+        .onConflictDoNothing()
+        .returning();
+    });
+    if (!gespeicherte) return void res.status(409).json({ fehler: 'Dieser Schlüssel gilt nicht' });
+    const [neu] = gespeicherte;
     if (neu) aenderungen.melde('chat');
     // Kam die Antwort beim ersten Mal nicht an, schickt das Gerät dieselbe Nachricht noch einmal.
     const [gespeichert] = neu ? [neu] : await db.select().from(tabelle).where(eq(tabelle.id, id));

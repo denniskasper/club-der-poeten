@@ -45,7 +45,7 @@ it('verbindet kein Gerät, das sich während des Verbindens abmeldet', async () 
   await expect.poll(() => antworte).toBeDefined();
   // Die Datenbank kannte die Sitzung noch, ihre Antwort kommt aber erst nach dem Abmelden an.
   aenderungen.trenne('handy');
-  antworte({ id: 'handy', ich: { id: 'm', name: 'M', kuerzel: 'M', email: '' } });
+  antworte({ id: 'handy', zuletzt: null, ich: { id: 'm', name: 'M', kuerzel: 'M', email: '' } });
   expect(await ergebnis).toMatch(/401/);
 });
 

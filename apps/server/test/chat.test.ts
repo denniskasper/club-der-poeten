@@ -115,7 +115,7 @@ it('merkt sich nur den Schlüssel, der auf dem Gerät des ersten Mitglieds entst
   const status = await Promise.all([melde(merle, a), melde(zweites, b)]);
   expect(status.map((s) => s.status).sort()).toEqual([204, 409]);
   const { kennung } = status[0].status === 204 ? a : b;
-  expect(await stand(tarek)).toEqual({ version: 1, kennung });
+  expect(await stand(tarek)).toMatchObject({ version: 1, kennung });
   // Kam die Antwort nicht an, darf dasselbe Gerät noch einmal fragen.
   expect((await melde(merle, { ...a, kennung })).status).toBe(204);
 });

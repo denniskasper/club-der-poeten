@@ -1,35 +1,89 @@
-import type { Schluesselstand } from '@cdp/regeln/schnittstelle';
-import { asc, desc } from 'drizzle-orm';
+import type { Schluesselring } from '@cdp/regeln/schnittstelle';
+import { asc, desc, eq, isNotNull, isNull } from 'drizzle-orm';
 import { Router } from 'express';
 import { z } from 'zod';
-import { mitglieder, schluessel as tabelle } from '../db/schema.ts';
+import { mitglieder, schluessel as tabelle, sitzungen } from '../db/schema.ts';
 import type { Dienste } from '../dienste.ts';
+import { aktuellerSchluessel, empfaenger, nacheinander, wechsle } from '../zugang/schluessel.ts';
 import { sitzung } from '../zugang/sitzung.ts';
+import { Verschluesselt, Wechsel } from '../zugang/verschluesselt.ts';
 
 // `strictObject` lehnt alles andere ab, auch einen versehentlich mitgeschickten Schlüssel.
-const Neu = z.strictObject({ version: z.literal(1), kennung: z.uuid() });
+const Erster = z.strictObject({ version: z.literal(1), kennung: z.uuid() });
+const Neu = z.union([Erster, Wechsel]);
 
-/** Merkt sich nur, welcher Schlüssel gilt. Er entsteht auf dem Gerät des ersten Mitglieds. */
+/**
+ * Merkt sich, welcher Schlüssel gilt, und reicht einen neuen in Umschlägen weiter. Der erste entsteht
+ * auf dem Gerät des ersten Mitglieds, jeder weitere auf einem, das bei einem Wechsel noch dabei ist.
+ */
 export function schluessel({ db, uhr, aenderungen }: Dienste) {
   const router = Router();
 
-  const aktueller = async (): Promise<Schluesselstand | null> => {
-    const [zeile] = await db
-      .select({ version: tabelle.version, kennung: tabelle.kennung })
+  router.get('/schluessel', async (_req, res) => {
+    const aktueller = await aktuellerSchluessel(db);
+    if (!aktueller) return void res.json(null);
+    const { version, kennung, gesperrtAm } = aktueller;
+    const [geraet] = await db
+      .select()
+      .from(sitzungen)
+      .where(eq(sitzungen.id, sitzung(res).id));
+    // In diesem Moment abgemeldet.
+    if (!geraet) return void res.status(401).json({ fehler: 'Nicht angemeldet' });
+    const vorherige = await db
+      .select({ version: tabelle.version, daten: tabelle.vorheriger })
       .from(tabelle)
-      .orderBy(desc(tabelle.version))
-      .limit(1);
-    return zeile ?? null;
-  };
+      .where(isNotNull(tabelle.vorheriger))
+      .orderBy(desc(tabelle.version));
+    res.json({
+      version,
+      kennung,
+      gesperrt: !!gesperrtAm,
+      vorherige: vorherige.map((v) => ({ version: v.version, daten: v.daten! })),
+      geraet: {
+        id: geraet.id,
+        ausweis: geraet.ausweis ? { version: geraet.ausweisVersion!, daten: geraet.ausweis } : null,
+        umschlag: geraet.umschlagVersion === version ? geraet.umschlag : null,
+      },
+    } satisfies Schluesselring);
+  });
 
-  router.get('/schluessel', async (_req, res) => void res.json(await aktueller()));
+  router.get('/schluessel/empfaenger', async (_req, res) => void res.json(await empfaenger(db)));
+
+  router.put('/schluessel/ausweis', async (req, res) => {
+    const { version, daten } = Verschluesselt(500).parse(req.body);
+    const { id } = sitzung(res);
+    const passt = await db.transaction(async (tx) => {
+      await nacheinander(tx);
+      // Mit einem älteren Schlüssel könnte sich sonst ein verlorenes Gerät wieder hineinschleichen.
+      if ((await aktuellerSchluessel(tx))?.version !== version) return false;
+      await tx
+        .update(sitzungen)
+        .set({ ausweis: daten, ausweisVersion: version, umschlag: null, umschlagVersion: null })
+        .where(eq(sitzungen.id, id));
+      return true;
+    });
+    if (!passt) return void res.status(409).json({ fehler: 'Dieser Schlüssel gilt nicht mehr' });
+    res.status(204).end();
+  });
 
   router.post('/schluessel', async (req, res) => {
-    const { version, kennung } = Neu.parse(req.body);
+    const neuer = Neu.parse(req.body);
+    const { version, kennung } = neuer;
     const { ich } = sitzung(res);
+    if ('umschlaege' in neuer) {
+      const gewechselt = await db.transaction(async (tx) => {
+        await nacheinander(tx);
+        return wechsle(tx, neuer, ich.id, uhr.jetzt());
+      });
+      if (!gewechselt)
+        return void res.status(409).json({ fehler: 'Inzwischen hat sich etwas geändert' });
+      aenderungen.melde('schluessel');
+      return void res.status(204).end();
+    }
     const [erstes] = await db
       .select({ id: mitglieder.id })
       .from(mitglieder)
+      .where(isNull(mitglieder.ausgeschiedenAm))
       .orderBy(asc(mitglieder.dabeiSeit), asc(mitglieder.id))
       .limit(1);
     if (erstes?.id !== ich.id)
@@ -40,7 +94,7 @@ export function schluessel({ db, uhr, aenderungen }: Dienste) {
       .onConflictDoNothing()
       .returning();
     if (neu.length) aenderungen.melde('schluessel');
-    else if ((await aktueller())?.kennung !== kennung)
+    else if ((await aktuellerSchluessel(db))?.kennung !== kennung)
       return void res.status(409).json({ fehler: 'Ein anderes Gerät war schneller' });
     res.status(204).end();
   });

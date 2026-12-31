@@ -4,9 +4,10 @@ import { bigint, integer, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-
 export const mitglieder = pgTable('mitglieder', {
   id: uuid().primaryKey().defaultRandom(),
   name: text().notNull(),
-  /** Immer klein geschrieben. */
-  email: text().notNull().unique(),
+  /** Immer klein geschrieben. Leer, sobald das Mitglied die Gruppe verlassen hat. */
+  email: text().unique(),
   dabeiSeit: timestamp('dabei_seit', { withTimezone: true }).notNull(),
+  ausgeschiedenAm: timestamp('ausgeschieden_am', { withTimezone: true }),
 });
 
 // Einladungslinks, Codes und Sitzungen sind Geheimnisse. Hier steht davon nur ein Hash.
@@ -35,6 +36,16 @@ export const codes = pgTable('codes', {
   versuche: integer().notNull().default(0),
 });
 
+/** Was ein Gerät oder ein Wiederherstellungscode braucht, um auch künftige Schlüssel zu bekommen. */
+const empfaenger = {
+  /** Verschlüsselt, siehe `neuerAusweis`. Fehlt er, geht ein Wechsel an ihm vorbei. */
+  ausweis: text(),
+  ausweisVersion: integer('ausweis_version'),
+  /** Der Schlüssel mit dieser Version, nur für diesen Empfänger lesbar. */
+  umschlag: text(),
+  umschlagVersion: integer('umschlag_version'),
+};
+
 /** Ein angemeldetes Gerät. Die Sitzung gilt, bis sie beendet wird. */
 export const sitzungen = pgTable('sitzungen', {
   id: uuid().primaryKey().defaultRandom(),
@@ -43,6 +54,10 @@ export const sitzungen = pgTable('sitzungen', {
     .notNull()
     .references(() => mitglieder.id),
   seit: timestamp({ withTimezone: true }).notNull(),
+  /** Browser und System. Leer, bis sich das Gerät das nächste Mal meldet. */
+  name: text(),
+  zuletzt: timestamp({ withTimezone: true }),
+  ...empfaenger,
 });
 
 /** Welche Schlüssel es gibt. Die Schlüssel selbst liegen nur auf den Geräten der Mitglieder. */
@@ -54,6 +69,10 @@ export const schluessel = pgTable('schluessel', {
     .notNull()
     .references(() => mitglieder.id),
   seit: timestamp({ withTimezone: true }).notNull(),
+  /** Der vorherige Schlüssel, mit diesem verschlüsselt. */
+  vorheriger: text(),
+  /** Ab da nimmt der Server nichts Neues mehr mit diesem Schlüssel an. */
+  gesperrtAm: timestamp('gesperrt_am', { withTimezone: true }),
 });
 
 export const nachrichten = pgTable('nachrichten', {
@@ -86,4 +105,5 @@ export const wiederherstellungen = pgTable('wiederherstellungen', {
   /** Der Schlüssel, verschlüsselt mit dem Code. Der Code selbst kommt hier nie an. */
   daten: text().notNull(),
   seit: timestamp({ withTimezone: true }).notNull(),
+  ...empfaenger,
 });

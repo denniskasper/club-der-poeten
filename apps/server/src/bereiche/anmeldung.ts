@@ -2,7 +2,7 @@ import type { Codeanfrage, Einladungsstand, Ich } from '@cdp/regeln/schnittstell
 import { and, eq } from 'drizzle-orm';
 import { Router, type Response } from 'express';
 import { z } from 'zod';
-import { codes, einladungen, mitglieder, sitzungen } from '../db/schema.ts';
+import { codes, einladungen, mitglieder } from '../db/schema.ts';
 import type { Dienste } from '../dienste.ts';
 import { absenderVon, neueAbsendergrenze } from '../zugang/absender.ts';
 import { fordereCodeAn, pruefeCode } from '../zugang/code.ts';
@@ -10,7 +10,6 @@ import { findeEinladung, istOffen, standVon } from '../zugang/einladung.ts';
 import { Email, Name, oeffentlich } from '../zugang/mitglied.ts';
 import {
   beginneSitzung,
-  loescheCookie,
   nurMitglieder,
   setzeCookie,
   sitzung,
@@ -31,7 +30,7 @@ const Bestaetigung = z.object({
 /** Bricht das Einlösen ab, ohne dass etwas gespeichert wird. */
 class Abbruch extends Error {}
 
-/** Einladung prüfen, beitreten, an- und abmelden. Als einziger Bereich ohne Sitzung erreichbar. */
+/** Einladung prüfen, beitreten und anmelden. Als einziger Bereich ohne Sitzung erreichbar. */
 export function anmeldung(dienste: Dienste, sicher: boolean) {
   const { db, uhr, aenderungen } = dienste;
   const router = Router();
@@ -98,7 +97,8 @@ export function anmeldung(dienste: Dienste, sicher: boolean) {
         }
         const [mitglied] = await tx.select().from(mitglieder).where(eq(mitglieder.email, email));
         if (!mitglied) throw new Abbruch();
-        return { mitglied, geheimnis: await beginneSitzung(tx, mitglied.id, jetzt) };
+        const geraet = req.headers['user-agent'];
+        return { mitglied, geheimnis: await beginneSitzung(tx, mitglied.id, jetzt, geraet) };
       })
       .catch((fehler) => {
         if (fehler instanceof Abbruch) return undefined;
@@ -116,6 +116,7 @@ export function anmeldung(dienste: Dienste, sicher: boolean) {
       aenderungen.melde('mitglieder');
       aenderungen.melde('einladungen');
     }
+    aenderungen.melde('geraete');
     // Wer den Code hat, liest die E-Mails dieser Adresse. Das zählt nicht gegen den Absender.
     grenze.vergiss(absenderVon(req), versuch);
     const { mitglied, geheimnis } = eingeloest;
@@ -126,14 +127,6 @@ export function anmeldung(dienste: Dienste, sicher: boolean) {
   router.get('/ich', nurMitglieder(dienste), (req, res) => {
     verlaengereCookie(req, res, sicher);
     res.json(sitzung(res).ich satisfies Ich);
-  });
-
-  router.delete('/sitzung', nurMitglieder(dienste), async (_req, res) => {
-    const { id } = sitzung(res);
-    await db.delete(sitzungen).where(eq(sitzungen.id, id));
-    aenderungen.trenne(id);
-    loescheCookie(res, sicher);
-    res.status(204).end();
   });
 
   return router;

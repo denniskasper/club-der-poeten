@@ -1,0 +1,320 @@
+import { randomUUID } from 'node:crypto';
+import {
+  stelleImChat,
+  type Empfaenger,
+  type Geraet,
+  type GesendeteNachricht,
+  type Ich,
+  type Schluesselring,
+  type Wiederherstellung,
+} from '@cdp/regeln/schnittstelle';
+import {
+  baueWechsel,
+  neuerAusweis,
+  neuesPaar,
+  oeffentlicherTeil,
+  oeffneAeltere,
+  oeffneUmschlag,
+} from '@cdp/regeln/schluesselwechsel';
+import {
+  entschluessle,
+  neuerSchluessel,
+  verschluessle,
+  type Gruppenschluessel,
+} from '@cdp/regeln/verschluesselung';
+import {
+  neuerWiederherstellungscode,
+  oeffneMitCode,
+  verschliesseMitCode,
+} from '@cdp/regeln/wiederherstellung';
+import { expect, it } from 'vitest';
+import { testserver, type Client } from './hilfe.ts';
+
+const json = async <T>(antwort: Promise<Response>) => (await (await antwort).json()) as T;
+const status = async (antwort: Promise<Response>) => (await antwort).status;
+const ring = (client: Client) => json<Schluesselring>(client.hole('/api/schluessel'));
+const empfaenger = (client: Client) =>
+  json<Empfaenger[]>(client.hole('/api/schluessel/empfaenger'));
+const geraete = (client: Client) => json<Geraet[]>(client.hole('/api/geraete'));
+
+/** Verhält sich wie die App auf einem Gerät mit Zugang. */
+async function mitZugang(client: Client, start: Gruppenschluessel) {
+  const paar = await neuesPaar();
+  const bekannte = [start];
+  const { geraet } = await ring(client);
+  const ausweis = await neuerAusweis(start, geraet.id, await oeffentlicherTeil(paar));
+  expect(await status(client.sende('PUT', '/api/schluessel/ausweis', ausweis))).toBe(204);
+  const { id: ich } = await json<Ich>(client.hole('/api/ich'));
+  return {
+    ...client,
+    id: geraet.id,
+    bekannte,
+    /** Holt den neuesten Schlüssel und alle dazwischen. */
+    async holeNach() {
+      const stand = await ring(client);
+      const { umschlag } = stand.geraet;
+      const neu = await oeffneUmschlag(paar, geraet.id, stand, umschlag!);
+      bekannte.splice(0, Infinity, neu, ...(await oeffneAeltere(neu, stand.vorherige)));
+    },
+    async wechsle(ohne?: string) {
+      const alle = await empfaenger(client);
+      return baueWechsel(
+        bekannte[0]!,
+        bekannte,
+        alle.filter((e) => e.id !== ohne),
+      );
+    },
+    async schreibe(text: string, schluessel = bekannte[0]!) {
+      const id = randomUUID();
+      const inhalt = await verschluessle(schluessel, stelleImChat(id, ich), { text });
+      return status(client.sende('POST', '/api/nachrichten', { id, inhalt }));
+    },
+    async lies() {
+      const alle = await json<GesendeteNachricht[]>(client.hole('/api/nachrichten'));
+      return Promise.all(alle.map((n) => entziffere(n, bekannte)));
+    },
+  };
+}
+
+const entziffere = ({ id, von, inhalt }: GesendeteNachricht, bekannte: Gruppenschluessel[]) => {
+  const passender = bekannte.find((s) => s.version === inhalt.version) ?? bekannte[0]!;
+  return entschluessle<{ text: string }>(passender, stelleImChat(id, von), inhalt).then(
+    ({ text }) => text,
+    () => 'unlesbar',
+  );
+};
+
+/** Merle hat Handy und Laptop, Tarek ein Handy. Alle drei haben Zugang. */
+async function gruppe() {
+  const server = await testserver();
+  const schluessel = neuerSchluessel(1);
+  const merle = await server.mitglied('Merle');
+  const { version, kennung } = schluessel;
+  expect(await status(merle.sende('POST', '/api/schluessel', { version, kennung }))).toBe(204);
+  const handy = await mitZugang(merle, schluessel);
+  const laptop = await mitZugang(await server.melde('merle@example.org'), schluessel);
+  const tarek = await mitZugang(await server.mitglied('Tarek'), schluessel);
+  return { ...server, schluessel, handy, laptop, tarek };
+}
+
+it('zeigt nur die eigenen Geräte, mit Namen und letzter Nutzung', async () => {
+  const { sende, adresse, handy, laptop, tarek } = await gruppe();
+  await sende('PUT', '/api/test/uhr', { zeit: '2031-05-04T10:00:00Z' });
+  await fetch(`${adresse}/api/mitglieder`, {
+    headers: {
+      cookie: handy.cookie,
+      'user-agent':
+        'Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1',
+    },
+  });
+  await sende('PUT', '/api/test/uhr', { zeit: '2031-05-06T18:30:00Z' });
+  const liste = await geraete(laptop);
+  expect(liste).toEqual([
+    {
+      id: laptop.id,
+      name: 'Unbekanntes Gerät',
+      zuletzt: expect.stringMatching(/^2031-05-06T18:30:/),
+      dieses: true,
+    },
+    {
+      id: handy.id,
+      name: 'Safari auf iPhone',
+      zuletzt: expect.stringMatching(/^2031-05-04T10:00:/),
+      dieses: false,
+    },
+  ]);
+  expect((await geraete(tarek)).map((g) => g.id)).toEqual([tarek.id]);
+});
+
+it('nimmt einem abgemeldeten Gerät sofort den Zugang, auch die offene Verbindung', async () => {
+  const { handy, laptop, tarek } = await gruppe();
+  const amLaptop = await laptop.hoereZu();
+  const beiTarek = await tarek.hoereZu();
+  // Fremde Geräte meldet niemand ab.
+  expect(await status(tarek.sende('DELETE', `/api/geraete/${laptop.id}`, {}))).toBe(404);
+  expect(await status(laptop.hole('/api/ich'))).toBe(200);
+
+  expect(await status(handy.sende('DELETE', `/api/geraete/${laptop.id}`, {}))).toBe(204);
+  expect(await amLaptop()).toBe('getrennt');
+  await expect(laptop.hoereZu()).rejects.toThrow(/401/);
+  for (const pfad of ['ich', 'nachrichten', 'schluessel', 'schluessel/empfaenger', 'geraete'])
+    expect(await status(laptop.hole(`/api/${pfad}`)), pfad).toBe(401);
+  expect(await laptop.schreibe('Noch da?')).toBe(401);
+  expect(await beiTarek()).toEqual({ art: 'aenderung', bereich: 'geraete' });
+  expect(await beiTarek()).toEqual({ art: 'aenderung', bereich: 'schluessel' });
+  expect((await geraete(handy)).map((g) => g.id)).toEqual([handy.id]);
+});
+
+it('wechselt beim Abmelden den Schlüssel: Verbleibende lesen alles, das entfernte Gerät nichts Neues', async () => {
+  const { handy, laptop, tarek, schluessel } = await gruppe();
+  expect(await laptop.schreibe('Vorher')).toBe(201);
+  const wechsel = await handy.wechsle(laptop.id);
+  expect(await status(handy.sende('DELETE', `/api/geraete/${laptop.id}`, { wechsel }))).toBe(204);
+  expect(await ring(handy)).toMatchObject({ version: 2, gesperrt: false });
+
+  // Mit dem alten Schlüssel nimmt der Server nichts mehr an, auch nicht von Mitgliedern.
+  expect(await tarek.schreibe('Zu alt')).toBe(409);
+  await handy.holeNach();
+  expect(await handy.schreibe('Nachher')).toBe(201);
+  // Tarek war die ganze Zeit nicht da und braucht keinen QR-Code.
+  await tarek.holeNach();
+  expect(await tarek.lies()).toEqual(['Vorher', 'Nachher']);
+  expect(await tarek.schreibe('Bin wieder da')).toBe(201);
+
+  // Das entfernte Gerät kommt an nichts heran. Und selbst mit allem aus der Datenbank läse es nur Altes.
+  expect(await status(laptop.hole('/api/nachrichten'))).toBe(401);
+  const alle = await json<GesendeteNachricht[]>(handy.hole('/api/nachrichten'));
+  const gelesen = await Promise.all(alle.map((n) => entziffere(n, [schluessel])));
+  expect(gelesen).toEqual(['Vorher', 'unlesbar', 'unlesbar']);
+});
+
+it('hebt den neuesten Schlüssel auf, auch wenn ein Gerät mehrere Wechsel verpasst hat', async () => {
+  const { handy, laptop, tarek, melde } = await gruppe();
+  await handy.schreibe('Eins');
+  let wechsel = await handy.wechsle(laptop.id);
+  await handy.sende('DELETE', `/api/geraete/${laptop.id}`, { wechsel });
+  await handy.holeNach();
+  await handy.schreibe('Zwei');
+  const drittes = await melde('merle@example.org');
+  expect(await status(drittes.sende('DELETE', '/api/sitzung'))).toBe(204);
+  wechsel = await handy.wechsle();
+  expect(await status(handy.sende('POST', '/api/schluessel', wechsel))).toBe(204);
+  await handy.holeNach();
+  await handy.schreibe('Drei');
+  await tarek.holeNach();
+  expect(await tarek.lies()).toEqual(['Eins', 'Zwei', 'Drei']);
+});
+
+it('nimmt nach dem Abmelden nichts Neues an, bis ein verbleibendes Gerät den Schlüssel wechselt', async () => {
+  const { handy, laptop, tarek } = await gruppe();
+  // Ohne Anlass gibt es keinen neuen Schlüssel.
+  expect(await status(handy.sende('POST', '/api/schluessel', await handy.wechsle()))).toBe(409);
+  // Ein Gerät, das sich selbst abmeldet, kennt den neuen Schlüssel nicht.
+  expect(await status(laptop.sende('DELETE', '/api/sitzung'))).toBe(204);
+  expect(await ring(tarek)).toMatchObject({ version: 1, gesperrt: true });
+  expect(await tarek.schreibe('Zu früh')).toBe(409);
+
+  // Handy und Tarek bemerken es gleichzeitig. Einer gewinnt, beide lesen weiter.
+  const [a, b] = await Promise.all([handy.wechsle(), tarek.wechsle()]);
+  const ergebnis = await Promise.all([
+    status(handy.sende('POST', '/api/schluessel', a)),
+    status(tarek.sende('POST', '/api/schluessel', b)),
+  ]);
+  expect(ergebnis.sort()).toEqual([204, 409]);
+  await handy.holeNach();
+  await tarek.holeNach();
+  expect(handy.bekannte).toEqual(tarek.bekannte);
+  expect(await tarek.schreibe('Jetzt geht es')).toBe(201);
+  expect(await handy.lies()).toEqual(['Jetzt geht es']);
+});
+
+it('lässt bei einem Wechsel niemanden aus und niemanden zu, der nicht dazugehört', async () => {
+  const { handy, laptop, tarek } = await gruppe();
+  const zuFrueh = await handy.wechsle();
+  await laptop.sende('DELETE', '/api/sitzung');
+  // Der Umschlag für den abgemeldeten Laptop ist noch dabei.
+  expect(await status(handy.sende('POST', '/api/schluessel', zuFrueh))).toBe(409);
+  const wechsel = await handy.wechsle();
+  const { [tarek.id]: _fehlt, ...umschlaege } = wechsel.umschlaege;
+  expect(await status(handy.sende('POST', '/api/schluessel', { ...wechsel, umschlaege }))).toBe(
+    409,
+  );
+  for (const falsch of [
+    { ...wechsel, geheimnis: 'x' },
+    { ...wechsel, vorheriger: 'kurz' },
+    { ...wechsel, umschlaege: { ...wechsel.umschlaege, [tarek.id]: 'offen' } },
+  ])
+    expect(await status(handy.sende('POST', '/api/schluessel', falsch))).toBe(400);
+  expect(await status(handy.sende('POST', '/api/schluessel', { ...wechsel, version: 3 }))).toBe(
+    409,
+  );
+  expect(await ring(tarek)).toMatchObject({ version: 1, gesperrt: true });
+});
+
+it('gibt einem Gerät, das nur angemeldet ist, keinen neuen Schlüssel', async () => {
+  const { handy, laptop, schluessel, melde } = await gruppe();
+  const wechsel = await handy.wechsle(laptop.id);
+  await handy.sende('DELETE', `/api/geraete/${laptop.id}`, { wechsel });
+  // Wer das verlorene Gerät hat, kommt vielleicht noch an die E-Mails und den alten Schlüssel.
+  const finder = await melde('merle@example.org');
+  const { geraet } = await ring(finder);
+  expect(geraet).toMatchObject({ ausweis: null, umschlag: null });
+  const oeffentlich = await oeffentlicherTeil(await neuesPaar());
+  const ausweis = await neuerAusweis(schluessel, geraet.id, oeffentlich);
+  expect(await status(finder.sende('PUT', '/api/schluessel/ausweis', ausweis))).toBe(409);
+  expect((await empfaenger(handy)).map((e) => e.id)).not.toContain(geraet.id);
+});
+
+it('lässt den Wiederherstellungscode nach einem Wechsel weiter gelten', async () => {
+  const { handy, laptop, tarek, schluessel, melde } = await gruppe();
+  const { id } = await json<Ich>(tarek.hole('/api/ich'));
+  const code = neuerWiederherstellungscode();
+  const paket = await verschliesseMitCode(code, id, schluessel);
+  const PFAD = '/api/wiederherstellung';
+  expect(await status(tarek.sende('PUT', PFAD, { ...paket, ersetzt: null }))).toBe(204);
+  const wechsel = await handy.wechsle(laptop.id);
+  await handy.sende('DELETE', `/api/geraete/${laptop.id}`, { wechsel });
+  await handy.holeNach();
+  await handy.schreibe('Nach dem Wechsel');
+
+  const neues = await melde('tarek@example.org');
+  const stand = await json<Wiederherstellung>(neues.hole(PFAD));
+  expect(await oeffneMitCode(code, id, stand)).toEqual(handy.bekannte[0]);
+  // Ein Code mit dem alten Schlüssel wäre von Anfang an veraltet.
+  const alt = await verschliesseMitCode(code, id, schluessel);
+  expect(await status(neues.sende('PUT', PFAD, { ...alt, ersetzt: paket.kennung }))).toBe(409);
+});
+
+it('lässt ein Mitglied gehen: Name und Nachrichten bleiben, der Zugang endet überall', async () => {
+  const { handy, laptop, tarek, schluessel, sende, post } = await gruppe();
+  const { id } = await json<Ich>(handy.hole('/api/ich'));
+  await handy.schreibe('Macht es gut');
+  const { token } = await json<{ token: string }>(handy.sende('POST', '/api/einladungen'));
+  const amLaptop = await laptop.hoereZu();
+  expect(await status(handy.sende('DELETE', '/api/ich'))).toBe(204);
+  expect(await amLaptop()).toBe('getrennt');
+  for (const geraet of [handy, laptop])
+    for (const pfad of ['ich', 'nachrichten', 'schluessel'])
+      expect(await status(geraet.hole(`/api/${pfad}`)), pfad).toBe(401);
+
+  // Auch über die eigene Adresse oder einen eigenen Link geht es nicht zurück.
+  const briefe = (await post('merle@example.org')).length;
+  await sende('POST', '/api/anmeldung', { email: 'merle@example.org' });
+  expect(await post('merle@example.org')).toHaveLength(briefe);
+  expect(await json(sende('POST', '/api/einladung', { token }))).toEqual({
+    stand: 'zurueckgezogen',
+  });
+
+  expect(await json(tarek.hole('/api/mitglieder'))).toEqual([
+    { id, name: 'Merle', kuerzel: 'Me', ausgeschieden: true },
+    { id: expect.any(String), name: 'Tarek', kuerzel: 'Ta' },
+  ]);
+  expect(await tarek.schreibe('Noch mit dem alten Schlüssel')).toBe(409);
+  expect(await status(tarek.sende('POST', '/api/schluessel', await tarek.wechsle()))).toBe(204);
+  await tarek.holeNach();
+  await tarek.schreibe('Schade');
+  expect(await tarek.lies()).toEqual(['Macht es gut', 'Schade']);
+  const alle = await json<GesendeteNachricht[]>(tarek.hole('/api/nachrichten'));
+  expect(await entziffere(alle[1]!, [schluessel])).toBe('unlesbar');
+
+  // Mit einer neuen Einladung ist dieselbe Person ein neues Mitglied.
+  const einladung = await json<{ token: string }>(tarek.sende('POST', '/api/einladungen'));
+  const wieder = { token: einladung.token, name: 'Merle', email: 'merle@example.org' };
+  expect(await status(sende('POST', '/api/beitritt', wieder))).toBe(200);
+});
+
+it('lässt niemanden gehen, solange sonst niemand den Chat lesen kann', async () => {
+  const { mitglied } = await testserver();
+  const merle = await mitglied('Merle');
+  expect(await status(merle.sende('DELETE', '/api/ich'))).toBe(409);
+  const schluessel = neuerSchluessel(1);
+  const { version, kennung } = schluessel;
+  await merle.sende('POST', '/api/schluessel', { version, kennung });
+  const tarek = await mitglied('Tarek');
+  expect(await status(merle.sende('DELETE', '/api/ich'))).toBe(409);
+  expect(await status(merle.hole('/api/ich'))).toBe(200);
+  await mitZugang(tarek, schluessel);
+  // Gehen beide zugleich, bleibt trotzdem jemand übrig.
+  const beide = [merle, tarek].map((c) => status(c.sende('DELETE', '/api/ich')));
+  expect((await Promise.all(beide)).sort()).toEqual([204, 409]);
+});
