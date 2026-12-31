@@ -241,10 +241,7 @@ MAIL_VON=club@example.org
     await baue('zwei');
     // Startet die Datenbank gerade neu, wartet der Deploy auf sie.
     await docker(['stop', DATENBANK]);
-    const deploy = deploye('zwei');
-    await warte(5000);
-    await docker(['start', DATENBANK]);
-    await deploy;
+    await Promise.all([deploye('zwei'), warte(5000).then(() => docker(['start', DATENBANK]))]);
     await expect
       .poll(() => zustand().catch(String), { timeout: 60_000, interval: 2000 })
       .toMatchObject({ fassung: 'zwei' });
