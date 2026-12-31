@@ -2,7 +2,8 @@
 //
 // Ein Ticket startet, sobald alle Tickets, die es blockieren, geschlossen sind. Die Reihenfolge
 // kommt aus den Abhängigkeiten in GitHub. Jedes Ticket wird umgesetzt, geprüft und als PR geöffnet.
-// Ein Mensch merged; danach starten die Tickets, die darauf gewartet haben.
+// Schlägt danach die Prüfung auf GitHub fehl, bessert ein Agent nach. Ein Mensch merged; danach
+// starten die Tickets, die darauf gewartet haben.
 //
 //   pnpm tickets --plan   zeigt nur, was starten würde
 //   pnpm tickets          startet; Strg+C beendet, der nächste Start macht dort weiter
@@ -19,12 +20,19 @@ import { docker } from '@ai-hero/sandcastle/sandboxes/docker';
 
 const SPEZIFIKATION = 5;
 const LABEL = 'ready-for-agent';
-const HOECHSTENS_GLEICHZEITIG = 8;
+// Jeder Container bekommt 4 Kerne und 6 GB. Mehr davon bremsen einander aus, und Tests laufen ab.
+const HOECHSTENS_GLEICHZEITIG = 4;
+/** So oft bessert ein Agent nach, wenn die Prüfungen am Ende scheitern. */
+const NACHBESSERN = 2;
 const MODELL = 'opus';
 const PRUEFUNGEN =
   'pnpm typecheck && pnpm format:check && pnpm test && pnpm run --if-present test:e2e';
 const BASIS = 'origin/main';
 const PAUSE_MS = 60_000;
+const GITHUB_PAUSE_MS = 20_000;
+/** Bei einem Konflikt mit `main` prüft GitHub gar nicht. */
+const GITHUB_BEGINNT_MS = 5 * 60_000;
+const GITHUB_ENDET_MS = 45 * 60_000;
 
 interface Ticket {
   nummer: number;
@@ -129,6 +137,41 @@ async function imContainer(sandbox: Sandbox, was: string, stdin?: string): Promi
   return stdout;
 }
 
+interface Lauf {
+  databaseId: number;
+  status: string;
+  conclusion: string;
+  url: string;
+}
+
+/**
+ * Wartet auf die Prüfung eines Commits. Gibt die Läufe zurück, die nicht bestanden haben,
+ * oder `undefined`, wenn GitHub nicht oder nicht zu Ende prüft.
+ */
+async function pruefungAufGithub(commit: string): Promise<Lauf[] | undefined> {
+  const beginn = Date.now();
+  while (true) {
+    await warten(GITHUB_PAUSE_MS);
+    const laeufe = await befehl(
+      'gh',
+      'run',
+      'list',
+      '--commit',
+      commit,
+      '--json',
+      'databaseId,status,conclusion,url',
+    ).then(
+      (json) => JSON.parse(json) as Lauf[],
+      // Kurz kein Netz: Die nächste Runde fragt noch einmal.
+      () => undefined,
+    );
+    if (laeufe?.length && laeufe.every((l) => l.status === 'completed'))
+      return laeufe.filter((l) => !['success', 'skipped', 'neutral'].includes(l.conclusion));
+    const dauer = Date.now() - beginn;
+    if (dauer > GITHUB_ENDET_MS || (laeufe && !laeufe.length && dauer > GITHUB_BEGINNT_MS)) return;
+  }
+}
+
 // Das Repo ist öffentlich: Nichts darf hinaus, was den Zugang aus .env enthält.
 function pruefeGeheimnisse(text: string) {
   const werte = readFileSync('.sandcastle/.env', 'utf8')
@@ -172,40 +215,103 @@ async function bearbeite(ticket: Ticket, spezifikation: string, pr?: Pr) {
       await agent(sandbox, ticket, 'pruefen', 2);
     }
 
-    if (await imContainer(sandbox, 'git status --porcelain')) {
-      throw new Error('Es gibt Änderungen, die nicht committet sind.');
+    let adresse = pr && `PR #${pr.number}`;
+    for (let nachgebessert = 0; ; nachgebessert++) {
+      const fehler = await pruefeUndLadeHoch();
+      if (!fehler) break;
+      if (nachgebessert === NACHBESSERN)
+        throw new Error(`Die Prüfungen scheitern weiter${adresse ? `, siehe ${adresse}` : ''}.`);
+      melde(`#${ticket.nummer}  bessert nach: ${fehler.wo}`);
+      await imContainer(sandbox, 'cat > /tmp/fehler.log', fehler.protokoll);
+      await agent(sandbox, ticket, 'nachbessern', 2);
     }
-    if ((await befehl('git', 'rev-list', '--count', `${BASIS}..${branch}`)) === '0') {
-      throw new Error('Der Zweig enthält keine Commits.');
-    }
-    await imContainer(sandbox, PRUEFUNGEN);
-
-    const text = pr ? '' : (await imContainer(sandbox, 'cat /tmp/pr.md')).trim();
-    pruefeGeheimnisse(
-      text + (await befehl('git', 'log', '-p', '-m', '--text', `${BASIS}..${branch}`)),
+    melde(
+      pr
+        ? `#${ticket.nummer}  Konflikt gelöst, ${adresse} ist wieder aktuell`
+        : `#${ticket.nummer}  fertig, bitte ansehen: ${adresse}`,
     );
 
-    await befehl('git', 'push', 'origin', `${branch}:${branch}`);
-    if (pr) return melde(`#${ticket.nummer}  Konflikt gelöst, PR #${pr.number} ist wieder aktuell`);
+    /** Gibt zurück, was fehlgeschlagen ist, oder nichts, wenn auch GitHub zufrieden ist. */
+    async function pruefeUndLadeHoch(): Promise<{ wo: string; protokoll: string } | undefined> {
+      if (await imContainer(sandbox, 'git status --porcelain')) {
+        throw new Error('Es gibt Änderungen, die nicht committet sind.');
+      }
+      if ((await befehl('git', 'rev-list', '--count', `${BASIS}..${branch}`)) === '0') {
+        throw new Error('Der Zweig enthält keine Commits.');
+      }
+      const { exitCode, stdout, stderr } = await sandbox.exec(PRUEFUNGEN);
+      if (exitCode !== 0) return { wo: 'Prüfungen im Container', protokoll: stdout + stderr };
 
-    const adresse = await befehl(
-      'gh',
-      'pr',
-      'create',
-      '--base',
-      'main',
-      '--head',
-      branch,
-      '--title',
-      `feat: ${ticket.titel}`,
-      '--body',
-      `${text}\n\nCloses #${ticket.nummer}\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)`,
-    );
-    melde(`#${ticket.nummer}  fertig, bitte ansehen: ${adresse}`);
+      const text = adresse ? '' : (await imContainer(sandbox, 'cat /tmp/pr.md')).trim();
+      pruefeGeheimnisse(
+        text + (await befehl('git', 'log', '-p', '-m', '--text', `${BASIS}..${branch}`)),
+      );
+      await befehl('git', 'push', 'origin', `${branch}:${branch}`);
+      adresse ??= await befehl(
+        'gh',
+        'pr',
+        'create',
+        '--base',
+        'main',
+        '--head',
+        branch,
+        '--title',
+        `feat: ${ticket.titel}`,
+        '--body',
+        `${text}\n\nCloses #${ticket.nummer}\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)`,
+      );
+
+      const gescheitert = await pruefungAufGithub(await befehl('git', 'rev-parse', branch));
+      // Kein Ergebnis oder ein abgebrochener Lauf sagt nichts über den Code. Hat inzwischen ein Merge
+      // einen Konflikt gebracht, löst ihn die nächste Runde.
+      if (!gescheitert || gescheitert.some((l) => !['failure', 'timed_out'].includes(l.conclusion)))
+        return void melde(`#${ticket.nummer}  ohne Ergebnis von GitHub, bitte dort nachsehen`);
+      if (!gescheitert.length) return;
+      const protokolle = gescheitert.map((l) =>
+        befehl('gh', 'run', 'view', String(l.databaseId), '--log-failed'),
+      );
+      return {
+        wo: `Prüfung auf GitHub, ${gescheitert[0]!.url}`,
+        protokoll: (await Promise.all(protokolle)).join('\n'),
+      };
+    }
   } finally {
     const { preservedWorktreePath } = await sandbox.close();
     if (preservedWorktreePath)
       melde(`#${ticket.nummer}  Arbeitskopie behalten: ${preservedWorktreePath}`);
+  }
+}
+
+/** Löscht Zweige gemergter PRs, wenn seither nichts dazugekommen ist. */
+async function raeumeAuf(laufend: ReadonlyMap<number, unknown>) {
+  const zweige = await befehl(
+    'git',
+    'for-each-ref',
+    'refs/heads/sandcastle/issue-*',
+    '--format=%(refname:short) %(objectname)',
+  );
+  if (!zweige) return;
+  const gemergt = JSON.parse(
+    await befehl(
+      'gh',
+      'pr',
+      'list',
+      '--state',
+      'merged',
+      '--limit',
+      '100',
+      '--json',
+      'headRefName,headRefOid',
+    ),
+  ) as { headRefName: string; headRefOid: string }[];
+  for (const [name, stand] of zweige.split('\n').map((zeile) => zeile.split(' '))) {
+    if ([...laufend.keys()].some((n) => zweig(n) === name)) continue;
+    if (!gemergt.some((pr) => pr.headRefName === name && pr.headRefOid === stand)) continue;
+    // Git weigert sich, wenn der Zweig noch in einer Arbeitskopie offen ist. Dann bleibt er.
+    await befehl('git', 'branch', '-D', name!).then(
+      () => melde(`${name}  gemergt, Zweig gelöscht`),
+      () => {},
+    );
   }
 }
 
@@ -230,6 +336,7 @@ while (true) {
     // Erst die PRs, dann die Tickets: Ein Merge dazwischen lässt kein Ticket doppelt starten.
     prs = await ladePrs();
     stand = await ladeTickets();
+    if (!nurPlan) await raeumeAuf(laufend);
   } catch (fehler) {
     if (nurPlan) throw fehler;
     melde(`GitHub ist nicht erreichbar, neuer Versuch gleich: ${(fehler as Error).message}`);
@@ -263,10 +370,15 @@ while (true) {
   }
 
   for (const t of startbar.slice(0, Math.max(0, HOECHSTENS_GLEICHZEITIG - laufend.size))) {
-    melde(`#${t.nummer}  startet: ${t.titel}`);
+    const pr = prZu(t);
+    melde(
+      pr
+        ? `#${t.nummer}  löst Konflikt in PR #${pr.number}: ${t.titel}`
+        : `#${t.nummer}  startet: ${t.titel}`,
+    );
     laufend.set(
       t.nummer,
-      bearbeite(t, stand.spezifikation, prZu(t))
+      bearbeite(t, stand.spezifikation, pr)
         .catch((fehler: Error) => {
           gescheitert.add(t.nummer);
           melde(`#${t.nummer}  abgebrochen: ${fehler.message}`);

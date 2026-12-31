@@ -3,6 +3,7 @@ import { useState, type FormEvent, type ReactNode } from 'react';
 import { Ablehnung } from '@/server/anfrage';
 import { bestaetige, fordereCodeAn, SERVER_FEHLT } from '@/server/zugang';
 import { beschriftung, feldStil } from './bausteine';
+import { InstallierenHinweis } from './Installieren';
 
 /** Alles, was man sieht, bevor man drin ist. */
 export function Tuer({ titel, children }: { titel: string; children: ReactNode }) {
@@ -185,6 +186,8 @@ export function Zugang({
           ? 'Sag uns, wie du heißt. Deine Adresse bestätigst du mit einem Code, ein Passwort brauchst du nicht.'
           : 'Melde dich mit deiner E-Mail-Adresse an. Du bekommst einen Code, ein Passwort brauchst du nicht.'}
       </p>
+      {/* Beitreten geht nur hier, denn die installierte App kennt den Einladungslink nicht. */}
+      {!einladung && <InstallierenHinweis className="mt-6" />}
       <form noValidate className="mt-8 space-y-6" onSubmit={beiAbsenden(schicke)}>
         {einladung && (
           <label className="block">

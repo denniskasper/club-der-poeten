@@ -116,6 +116,7 @@ function Vorschlag({ termin }: { termin: Termin }) {
   return (
     <form
       noValidate
+      data-entwurf
       className="space-y-4 rounded-3xl bg-surface p-5"
       onSubmit={(e) => {
         e.preventDefault();

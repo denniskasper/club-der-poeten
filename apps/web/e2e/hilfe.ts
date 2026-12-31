@@ -1,3 +1,5 @@
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { neueTestdatenbank } from '@cdp/werkzeug/datenbank';
 import {
   APP,
@@ -17,6 +19,8 @@ interface Server {
   stelleUhr: (zeit: string | null) => Promise<void>;
   /** Der Code, der zuletzt an diese Adresse gegangen wäre. */
   codeAn: (email: string) => Promise<string>;
+  /** Ab jetzt liefert die Adresse eine neue Version der App. Sie steht in `data-version`. */
+  veroeffentliche: (version: string) => void;
 }
 
 const MERLE = 'merle@example.org';
@@ -34,7 +38,11 @@ export const test = basis.extend<{ server: Server; stapel: { server: Server; adr
     const port = await freierPort();
     const direkt = `http://127.0.0.1:${port}/api`;
     let prozess: ReturnType<typeof starteServerprozess> | undefined;
+    let version = '';
     const server: Server = {
+      veroeffentliche(neu) {
+        version = neu;
+      },
       async stoppe() {
         await prozess?.stoppe();
         prozess = undefined;
@@ -80,9 +88,27 @@ export const test = basis.extend<{ server: Server; stapel: { server: Server; adr
         return briefe.at(-1)!.text.match(/\d{4} \d{4}/)![0];
       },
     };
+    const datei = (name: string) => readFile(join(APP, 'dist', name), 'utf8');
     const app = await preview({
       root: APP,
       logLevel: 'error',
+      plugins: [
+        {
+          name: 'neue-version',
+          configurePreviewServer: ({ middlewares }) =>
+            void middlewares.use(async (anfrage, antwort, weiter) => {
+              if (version && anfrage.url === '/sw.js') {
+                antwort.setHeader('content-type', 'text/javascript');
+                antwort.end((await datei('sw.js')).replace(/app-\w+/g, `app-${version}`));
+              } else if (version && anfrage.url === '/') {
+                antwort.setHeader('content-type', 'text/html');
+                antwort.end(
+                  (await datei('index.html')).replace('<html', `<html data-version="${version}"`),
+                );
+              } else weiter();
+            }),
+        },
+      ],
       preview: { host: '127.0.0.1', port: await freierPort(), proxy: weiterleitung(port) },
     });
     try {

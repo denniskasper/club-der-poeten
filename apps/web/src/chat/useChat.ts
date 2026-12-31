@@ -11,8 +11,8 @@ export type Eintrag =
 
 const minuten = (a: string, b: string) => (Date.parse(b) - Date.parse(a)) / 60_000;
 
-export function useChat(ich: MitgliedId) {
-  const { nachrichten, versteckt } = useZustand();
+export function useChat(ich: MitgliedId, nachrichten: Nachricht[]) {
+  const { versteckt } = useZustand();
   const verlauf = useRef<HTMLDivElement>(null);
   const [aktiv, setAktiv] = useState<string>();
   const [antwortAuf, setAntwortAuf] = useState<Nachricht>();
@@ -25,9 +25,12 @@ export function useChat(ich: MitgliedId) {
   useEffect(() => allesGelesen(ich), [ich]);
 
   const anfangsLaenge = useRef(nachrichten.length);
+  const amEnde = useRef(true);
   useLayoutEffect(() => {
     const el = verlauf.current;
     if (!el) return;
+    // Wer weiter oben liest, bleibt dort, wenn jemand anderes schreibt.
+    if (!amEnde.current && nachrichten.at(-1)?.von !== ich) return;
     const linie =
       nachrichten.length === anfangsLaenge.current
         ? el.querySelector<HTMLElement>('[data-neu]')
@@ -36,6 +39,7 @@ export function useChat(ich: MitgliedId) {
       ? linie.getBoundingClientRect().top - el.getBoundingClientRect().top - 72
       : el.scrollHeight;
     el.scrollTop += oben;
+    // Nur wenn etwas dazukommt, nicht bei jedem Neuzeichnen.
   }, [nachrichten.length]);
 
   const eintraege: Eintrag[] = [];
@@ -63,6 +67,10 @@ export function useChat(ich: MitgliedId) {
   return {
     ich,
     verlauf,
+    beimScrollen: () => {
+      const el = verlauf.current;
+      if (el) amEnde.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+    },
     eintraege,
     heute: tagIso(new Date()),
     aktiv,

@@ -36,7 +36,7 @@ Einstellungen erklärt [.env.example](.env.example).
 | ------------------- | ------------------------------------------------------------------ |
 | `apps/web`          | Die App. `src/app/bereiche.ts` sagt, welche Bereiche sichtbar sind |
 | `apps/server`       | Der Server, ein Router je Bereich in `src/bereiche`                |
-| `packages/regeln`   | Regeln für Termine und Geld, für App und Server                    |
+| `packages/regeln`   | Regeln für Termine und Geld, Verschlüsselung, Schnittstelle        |
 | `packages/werkzeug` | Startet alles für Entwicklung und Tests                            |
 | `packages/betrieb`  | Docker Compose und Sicherung für den eigenen Server                |
 
@@ -50,8 +50,27 @@ Was der Server nach `nurMitglieder` einhängt, ist nur mit Sitzung erreichbar, u
 sagt, wer fragt. In Servertests legt `mitglied('Merle')` ein angemeldetes Mitglied an. In Playwright
 ist `page` als Merle angemeldet.
 
+Den Service Worker gibt es nur in der gebauten App, nicht mit `pnpm dev`. Er speichert allein die
+Dateien der App, nie eine Antwort des Servers. Für eine neue Version lädt die Seite von selbst
+neu, beim Verlassen der App oder beim Wechsel der Seite, aber nur, wenn nichts offen ist. Was beim
+Neuladen verloren ginge und nicht in einem Textfeld steht, braucht deshalb `data-entwurf`, solange
+es offen ist.
+
 Fehler schreibt der Server nur über `beschreibe(…)` ins Protokoll, nie mit ihrer Meldung. Die kann
 Inhalte und E-Mail-Adressen enthalten.
+
+## Verschlüsseln
+
+Texte im Chat kann der Server nicht lesen. Der Schlüssel entsteht in der App des ersten Mitglieds,
+liegt in `src/geraet/schluesselspeicher.ts` und wandert nur als QR-Code auf andere Geräte. Der Server
+kennt davon Version und Kennung.
+
+Für einen weiteren verschlüsselten Inhalt verschlüsselt die App mit `verschluessle` aus
+`@cdp/regeln/verschluesselung` und `aktuellerSchluessel()`. Der Server prüft ihn mit
+`Verschluesselt(…)` und speichert Version und Daten. Was er dabei nie sehen darf, prüft
+`apps/server/test/chat.test.ts`.
+
+Web Crypto und Kamera gibt es im Browser nur über HTTPS oder auf `localhost`.
 
 ## Betreiben
 

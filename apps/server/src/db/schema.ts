@@ -1,5 +1,5 @@
 // Nach jeder Änderung hier: `pnpm db:generate` und die neue Datei in `drizzle/` mit committen.
-import { integer, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import { bigint, integer, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
 
 export const mitglieder = pgTable('mitglieder', {
   id: uuid().primaryKey().defaultRandom(),
@@ -43,4 +43,31 @@ export const sitzungen = pgTable('sitzungen', {
     .notNull()
     .references(() => mitglieder.id),
   seit: timestamp({ withTimezone: true }).notNull(),
+});
+
+/** Welche Schlüssel es gibt. Die Schlüssel selbst liegen nur auf den Geräten der Mitglieder. */
+export const schluessel = pgTable('schluessel', {
+  version: integer().primaryKey(),
+  /** Zufällig. Daran erkennt ein Gerät, ob sein Schlüssel der richtige ist. */
+  kennung: uuid().notNull().unique(),
+  von: uuid()
+    .notNull()
+    .references(() => mitglieder.id),
+  seit: timestamp({ withTimezone: true }).notNull(),
+});
+
+export const nachrichten = pgTable('nachrichten', {
+  /** Vergibt das Gerät. Sie ist mit verschlüsselt, und doppelt Gesendetes fällt daran auf. */
+  id: uuid().primaryKey(),
+  /** Die Reihenfolge im Verlauf. */
+  nummer: bigint({ mode: 'number' }).generatedAlwaysAsIdentity().notNull().unique(),
+  von: uuid()
+    .notNull()
+    .references(() => mitglieder.id),
+  zeit: timestamp({ withTimezone: true }).notNull(),
+  version: integer()
+    .notNull()
+    .references(() => schluessel.version),
+  /** Verschlüsselt, siehe `Verschluesselt`. */
+  daten: text().notNull(),
 });

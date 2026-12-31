@@ -1,0 +1,48 @@
+import type { GesendeteNachricht } from '@cdp/regeln/schnittstelle';
+import { asc, eq } from 'drizzle-orm';
+import { Router } from 'express';
+import { z } from 'zod';
+import { nachrichten as tabelle, schluessel } from '../db/schema.ts';
+import type { Dienste } from '../dienste.ts';
+import { sitzung } from '../zugang/sitzung.ts';
+import { Verschluesselt } from '../zugang/verschluesselt.ts';
+
+// `strictObject`, damit nie Klartext neben dem Verschlüsselten ankommt.
+const Neu = z.strictObject({ id: z.uuid(), inhalt: Verschluesselt(60_000) });
+
+const alsNachricht = (n: typeof tabelle.$inferSelect): GesendeteNachricht => ({
+  id: n.id,
+  von: n.von,
+  zeit: n.zeit.toISOString(),
+  inhalt: { version: n.version, daten: n.daten },
+});
+
+/** Speichert und verteilt Nachrichten, ohne sie lesen zu können. */
+export function chat({ db, uhr, aenderungen }: Dienste) {
+  const router = Router();
+
+  router.get('/nachrichten', async (_req, res) => {
+    const alle = await db.select().from(tabelle).orderBy(asc(tabelle.nummer));
+    res.json(alle.map(alsNachricht));
+  });
+
+  router.post('/nachrichten', async (req, res) => {
+    const { id, inhalt } = Neu.parse(req.body);
+    const von = sitzung(res).ich.id;
+    if (!(await db.$count(schluessel, eq(schluessel.version, inhalt.version))))
+      return void res.status(409).json({ fehler: 'Diesen Schlüssel gibt es nicht' });
+    const [neu] = await db
+      .insert(tabelle)
+      .values({ id, von, zeit: uhr.jetzt(), ...inhalt })
+      .onConflictDoNothing()
+      .returning();
+    if (neu) aenderungen.melde('chat');
+    // Kam die Antwort beim ersten Mal nicht an, schickt das Gerät dieselbe Nachricht noch einmal.
+    const [gespeichert] = neu ? [neu] : await db.select().from(tabelle).where(eq(tabelle.id, id));
+    if (gespeichert?.von !== von)
+      return void res.status(409).json({ fehler: 'Diese Nachricht gibt es schon' });
+    res.status(201).json(alsNachricht(gespeichert));
+  });
+
+  return router;
+}

@@ -21,6 +21,15 @@ function setze(neu: Stand) {
   hoerer.forEach((h) => h());
 }
 
+/** Lädt neu, was der Server gemeldet hat, ohne `bereich` alles. */
+async function ladeNeu(bereich?: string) {
+  const filter = bereich ? { queryKey: [bereich] } : {};
+  // Was noch zum ersten Mal lädt, ist vielleicht schon überholt. TanStack Query würde darauf warten
+  // und die Meldung danach vergessen.
+  await abfragen.cancelQueries({ ...filter, predicate: ({ state }) => state.data === undefined });
+  await abfragen.invalidateQueries(filter);
+}
+
 function verbinde() {
   clearTimeout(naechster);
   const ws = new WebSocket(`${location.origin.replace(/^http/, 'ws')}/api/ws`);
@@ -53,14 +62,13 @@ function verbinde() {
     erwarteEtwasIn(2.5 * PULS_MS);
     setze('offen');
     // Was sich ohne Verbindung geändert hat, hat niemand gemeldet.
-    void abfragen.invalidateQueries();
+    void ladeNeu();
   };
   ws.onmessage = ({ data }) => {
     if (ws !== aktuell) return;
     erwarteEtwasIn(2.5 * PULS_MS);
     const meldung = JSON.parse(data) as Meldung;
-    if (meldung.art === 'aenderung')
-      void abfragen.invalidateQueries(meldung.bereich && { queryKey: [meldung.bereich] });
+    if (meldung.art === 'aenderung') void ladeNeu(meldung.bereich);
   };
 }
 
