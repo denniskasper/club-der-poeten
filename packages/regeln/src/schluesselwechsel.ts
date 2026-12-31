@@ -58,7 +58,7 @@ export const ausPrivatemTeil = async (privat: string, oeffentlich: string): Prom
 async function gemeinsam(
   privat: Teil,
   fremd: string,
-  absender: string,
+  einmalTeil: string,
   empfaenger: string,
   { version }: { version: number },
 ): Promise<Gruppenschluessel> {
@@ -69,7 +69,7 @@ async function gemeinsam(
     name: 'HKDF',
     hash: 'SHA-256',
     salt: new Uint8Array(),
-    info: new TextEncoder().encode(`umschlag/${absender}/${empfaenger}`),
+    info: new TextEncoder().encode(`umschlag/${einmalTeil}/${empfaenger}`),
   };
   const geheimnis = alsText(new Uint8Array(await crypto.subtle.deriveBits(verfahren, roh, 256)));
   return { version, kennung: '', geheimnis };
@@ -108,10 +108,10 @@ export async function passtAusweis(
 
 async function verschliesse(oeffentlich: string, id: string, neu: Gruppenschluessel) {
   const einmal = await neuesPaar();
-  const absender = await oeffentlicherTeil(einmal);
-  const mit = await gemeinsam(einmal.privateKey, oeffentlich, absender, oeffentlich, neu);
+  const einmalTeil = await oeffentlicherTeil(einmal);
+  const mit = await gemeinsam(einmal.privateKey, oeffentlich, einmalTeil, oeffentlich, neu);
   const { daten } = await verschluessle(mit, stelleUmschlag(id, neu.kennung), neu.geheimnis);
-  return absender + daten;
+  return einmalTeil + daten;
 }
 
 /** Wirft, wenn der Umschlag nicht für dieses Paar bestimmt ist. */
@@ -123,8 +123,8 @@ export async function oeffneUmschlag(
 ): Promise<Gruppenschluessel> {
   const { privat, oeffentlich } =
     'privat' in wer ? wer : { privat: wer.privateKey, oeffentlich: await oeffentlicherTeil(wer) };
-  const absender = umschlag.slice(0, OEFFENTLICH);
-  const mit = await gemeinsam(privat, absender, absender, oeffentlich, { version });
+  const einmalTeil = umschlag.slice(0, OEFFENTLICH);
+  const mit = await gemeinsam(privat, einmalTeil, einmalTeil, oeffentlich, { version });
   const daten = umschlag.slice(OEFFENTLICH);
   const geheimnis = await entschluessle<string>(mit, stelleUmschlag(id, kennung), {
     version,

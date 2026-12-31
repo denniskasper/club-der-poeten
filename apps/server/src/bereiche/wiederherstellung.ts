@@ -4,7 +4,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { wiederherstellungen as tabelle } from '../db/schema.ts';
 import type { Dienste } from '../dienste.ts';
-import { aktuellerSchluessel, nacheinander } from '../zugang/schluessel.ts';
+import { aktuellerSchluessel, darfAusweisen, nacheinander } from '../zugang/schluessel.ts';
 import { sitzung } from '../zugang/sitzung.ts';
 import { Verschluesselt } from '../zugang/verschluesselt.ts';
 
@@ -41,7 +41,8 @@ export function wiederherstellung({ db, uhr, aenderungen }: Dienste) {
 
   router.put('/wiederherstellung', async (req, res) => {
     const { kennung, inhalt, ausweis, ersetzt } = Neu.parse(req.body);
-    const mitglied = sitzung(res).ich.id;
+    const { id, ich } = sitzung(res);
+    const mitglied = ich.id;
     const werte = {
       kennung,
       ...inhalt,
@@ -54,8 +55,8 @@ export function wiederherstellung({ db, uhr, aenderungen }: Dienste) {
     const gespeichert = await db.transaction(async (tx) => {
       await nacheinander(tx);
       // Sonst enthielte der neue Code von Anfang an nur einen alten Schlüssel.
-      const { version } = (await aktuellerSchluessel(tx)) ?? {};
-      if (inhalt.version !== version || ausweis.version !== version) return 'veraltet';
+      if (inhalt.version !== ausweis.version) return 'veraltet';
+      if (!(await darfAusweisen(tx, id, ausweis.version))) return 'veraltet';
       return ersetzt
         ? tx
             .update(tabelle)

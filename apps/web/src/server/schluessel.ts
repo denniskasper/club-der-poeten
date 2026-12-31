@@ -173,7 +173,7 @@ export async function mitSchluessel<T>(
 
 /** Meldet ein anderes eigenes Gerät ab und wechselt im selben Zug den Schlüssel. */
 export async function meldeGeraetAb(id: string) {
-  const versuche = async () => {
+  const bereiteVor = async () => {
     const stand = await holeStand();
     return stand && (await bereiteWechselVor(await alleSchluessel(stand), stand, id));
   };
@@ -185,7 +185,7 @@ export async function meldeGeraetAb(id: string) {
   try {
     await nacheinander(async () => {
       try {
-        await loesche(await versuche().catch(() => undefined));
+        await loesche(await bereiteVor().catch(() => undefined));
       } catch (fehler) {
         if (!istKonflikt(fehler)) throw fehler;
         // Eben kam jemand dazu. Wichtiger als der neue Schlüssel ist, dass das Gerät draußen ist.

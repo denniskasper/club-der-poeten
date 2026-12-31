@@ -1,0 +1,1 @@
+ALTER TABLE "schluessel" ADD COLUMN "entfernt_am" timestamp with time zone;

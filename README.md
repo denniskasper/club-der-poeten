@@ -72,7 +72,8 @@ Wird ein Gerät abgemeldet oder verlässt jemand die Gruppe, sperrt der Server d
 Weitere. Ein verbleibendes Gerät erzeugt dann von selbst den nächsten und legt ihn für jedes andere
 Gerät und jeden Wiederherstellungscode in einen eigenen Umschlag. Den hebt der Server auf, bis das
 Gerät wieder da ist. Einen Umschlag bekommt nur, wer mit dem bisherigen Schlüssel einen Ausweis
-ausgestellt hat, also nie ein Gerät, das bloß angemeldet ist. Der bisherige Schlüssel liegt mit dem
+ausgestellt hat, also nie ein Gerät, das bloß angemeldet ist. Wurde ein Gerät entfernt, stellt bis zum
+Wechsel nur noch einen aus, wer schon vorher angemeldet war. Der bisherige Schlüssel liegt mit dem
 neuen verschlüsselt daneben, deshalb bleibt Älteres lesbar. Das alles steht in
 `@cdp/regeln/schluesselwechsel`.
 
@@ -83,8 +84,8 @@ Server bekommt ihn nie. Nach einem Wechsel gilt derselbe Code weiter.
 Für einen weiteren verschlüsselten Inhalt verschlüsselt die App mit `verschluessle` aus
 `@cdp/regeln/verschluesselung` und sendet ihn in `mitSchluessel(…)`, das nach einem Wechsel den neuen
 Schlüssel holt. Der Server prüft ihn mit `Verschluesselt(…)`, fragt im selben Vorgang
-`giltFuerNeues(…)`, antwortet sonst mit 409 und speichert Version und Daten. Was er dabei nie sehen darf, prüft
-`apps/server/test/chat.test.ts`.
+`giltFuerNeues(…)`, antwortet sonst mit 409 und speichert Version und Daten. Was er dabei nie sehen
+darf, prüft `apps/server/test/chat.test.ts`.
 
 Web Crypto und Kamera gibt es im Browser nur über HTTPS oder auf `localhost`.
 

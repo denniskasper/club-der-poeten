@@ -1,7 +1,8 @@
 import type { Empfaenger, Schluesselwechsel } from '@cdp/regeln/schnittstelle';
-import { desc, eq, isNotNull, sql } from 'drizzle-orm';
+import { desc, eq, isNotNull, lt, sql } from 'drizzle-orm';
 import type { Datenbank } from '../db/datenbank.ts';
 import { schluessel, sitzungen, wiederherstellungen } from '../db/schema.ts';
+import type { Sitzung } from './sitzung.ts';
 
 export type Vorgang = Parameters<Parameters<Datenbank['transaction']>[0]>[0];
 
@@ -30,14 +31,36 @@ export async function giltFuerNeues(tx: Vorgang, version: number): Promise<boole
   return aktueller?.version === version && !aktueller.gesperrtAm;
 }
 
-/** Alles Weitere braucht einen neuen Schlüssel. Vorher `nacheinander` aufrufen. */
-export async function sperreSchluessel(tx: Vorgang, jetzt: Date) {
+/**
+ * Alles Weitere braucht einen neuen Schlüssel. `entfernt`, wenn ein Gerät nicht sich selbst abgemeldet
+ * hat, sondern von einem anderen aus abgemeldet wurde. Vorher `nacheinander` aufrufen.
+ */
+export async function sperreSchluessel(tx: Vorgang, jetzt: Date, entfernt = false) {
   const aktueller = await aktuellerSchluessel(tx);
-  if (aktueller && !aktueller.gesperrtAm)
-    await tx
-      .update(schluessel)
-      .set({ gesperrtAm: jetzt })
-      .where(eq(schluessel.version, aktueller.version));
+  if (!aktueller) return;
+  await tx
+    .update(schluessel)
+    .set({
+      gesperrtAm: aktueller.gesperrtAm ?? jetzt,
+      entferntAm: aktueller.entferntAm ?? (entfernt ? jetzt : null),
+    })
+    .where(eq(schluessel.version, aktueller.version));
+}
+
+/**
+ * Ob dieses Gerät mit dem Schlüssel einen Ausweis ausstellen darf. Ein älterer Schlüssel genügt nie.
+ * Wurde ein Gerät entfernt und der Schlüssel noch nicht gewechselt, könnte es sich über die E-Mails
+ * des Mitglieds neu anmelden und bekäme so den nächsten. Bis zum Wechsel zählen deshalb nur Geräte,
+ * die schon vorher angemeldet waren, außer es gibt keines mehr. Vorher `nacheinander` aufrufen.
+ */
+export async function darfAusweisen(tx: Vorgang, id: string, version: number): Promise<boolean> {
+  const aktueller = await aktuellerSchluessel(tx);
+  if (aktueller?.version !== version) return false;
+  const [geraet] = await tx.select().from(sitzungen).where(eq(sitzungen.id, id));
+  if (!geraet) return false;
+  const { entferntAm } = aktueller;
+  if (!entferntAm || geraet.seit < entferntAm) return true;
+  return !(await tx.$count(sitzungen, lt(sitzungen.seit, entferntAm)));
 }
 
 /** Wer den nächsten Schlüssel bekommt: alle Geräte mit Zugang und alle Wiederherstellungscodes. */
@@ -61,21 +84,23 @@ export async function empfaenger(db: Pick<Datenbank, 'select'>): Promise<Empfaen
 }
 
 /**
- * Löst einen gesperrten Schlüssel ab. `false`, wenn jemand schneller war oder die Umschläge nicht
- * genau zu den Empfängern passen. Vorher `nacheinander` aufrufen.
+ * Löst einen gesperrten Schlüssel ab. `false`, wenn jemand schneller war, die Umschläge nicht genau
+ * zu den Empfängern passen oder das Gerät `von` selbst keinen bekommt. Vorher `nacheinander` aufrufen.
  */
 export async function wechsle(
   tx: Vorgang,
   { version, kennung, vorheriger, umschlaege }: Schluesselwechsel,
-  von: string,
+  von: Sitzung,
   jetzt: Date,
 ): Promise<boolean> {
   const alter = await aktuellerSchluessel(tx);
   if (!alter?.gesperrtAm || version !== alter.version + 1) return false;
   const alle = await empfaenger(tx);
   if (alle.length !== Object.keys(umschlaege).length) return false;
-  if (!alle.every(({ id }) => id in umschlaege)) return false;
-  await tx.insert(schluessel).values({ version, kennung, von, seit: jetzt, vorheriger });
+  if (!alle.every(({ id }) => id in umschlaege) || !umschlaege[von.id]) return false;
+  await tx
+    .insert(schluessel)
+    .values({ version, kennung, von: von.ich.id, seit: jetzt, vorheriger });
   for (const [id, umschlag] of Object.entries(umschlaege)) {
     const werte = umschlag
       ? { umschlag, umschlagVersion: version }

@@ -73,6 +73,8 @@ export const schluessel = pgTable('schluessel', {
   vorheriger: text(),
   /** Ab da nimmt der Server nichts Neues mehr mit diesem Schlüssel an. */
   gesperrtAm: timestamp('gesperrt_am', { withTimezone: true }),
+  /** Da wurde zum ersten Mal ein Gerät entfernt, das diesen Schlüssel haben kann, siehe `darfAusweisen`. */
+  entferntAm: timestamp('entfernt_am', { withTimezone: true }),
 });
 
 export const nachrichten = pgTable('nachrichten', {

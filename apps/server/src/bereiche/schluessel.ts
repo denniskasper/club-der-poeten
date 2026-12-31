@@ -4,7 +4,13 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { mitglieder, schluessel as tabelle, sitzungen } from '../db/schema.ts';
 import type { Dienste } from '../dienste.ts';
-import { aktuellerSchluessel, empfaenger, nacheinander, wechsle } from '../zugang/schluessel.ts';
+import {
+  aktuellerSchluessel,
+  darfAusweisen,
+  empfaenger,
+  nacheinander,
+  wechsle,
+} from '../zugang/schluessel.ts';
 import { sitzung } from '../zugang/sitzung.ts';
 import { Verschluesselt, Wechsel } from '../zugang/verschluesselt.ts';
 
@@ -54,8 +60,7 @@ export function schluessel({ db, uhr, aenderungen }: Dienste) {
     const { id } = sitzung(res);
     const passt = await db.transaction(async (tx) => {
       await nacheinander(tx);
-      // Mit einem älteren Schlüssel könnte sich sonst ein verlorenes Gerät wieder hineinschleichen.
-      if ((await aktuellerSchluessel(tx))?.version !== version) return false;
+      if (!(await darfAusweisen(tx, id, version))) return false;
       await tx
         .update(sitzungen)
         .set({ ausweis: daten, ausweisVersion: version, umschlag: null, umschlagVersion: null })
@@ -69,11 +74,11 @@ export function schluessel({ db, uhr, aenderungen }: Dienste) {
   router.post('/schluessel', async (req, res) => {
     const neuer = Neu.parse(req.body);
     const { version, kennung } = neuer;
-    const { ich } = sitzung(res);
+    const von = sitzung(res);
     if ('umschlaege' in neuer) {
       const gewechselt = await db.transaction(async (tx) => {
         await nacheinander(tx);
-        return wechsle(tx, neuer, ich.id, uhr.jetzt());
+        return wechsle(tx, neuer, von, uhr.jetzt());
       });
       if (!gewechselt)
         return void res.status(409).json({ fehler: 'Inzwischen hat sich etwas geändert' });
@@ -86,11 +91,11 @@ export function schluessel({ db, uhr, aenderungen }: Dienste) {
       .where(isNull(mitglieder.ausgeschiedenAm))
       .orderBy(asc(mitglieder.dabeiSeit), asc(mitglieder.id))
       .limit(1);
-    if (erstes?.id !== ich.id)
+    if (erstes?.id !== von.ich.id)
       return void res.status(403).json({ fehler: 'Das darf nur das erste Mitglied' });
     const neu = await db
       .insert(tabelle)
-      .values({ version, kennung, von: ich.id, seit: uhr.jetzt() })
+      .values({ version, kennung, von: von.ich.id, seit: uhr.jetzt() })
       .onConflictDoNothing()
       .returning();
     if (neu.length) aenderungen.melde('schluessel');

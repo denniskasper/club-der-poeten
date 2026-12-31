@@ -48,18 +48,18 @@ export function geraete({ db, uhr, aenderungen }: Dienste, sicher: boolean) {
   router.delete('/geraete/:id', async (req, res) => {
     const id = z.uuid().parse(req.params.id);
     const { wechsel } = Abmelden.parse(req.body ?? {});
-    const { ich } = sitzung(res);
+    const von = sitzung(res);
     const jetzt = uhr.jetzt();
     try {
       const gefunden = await db.transaction(async (tx) => {
         await nacheinander(tx);
         const weg = await tx
           .delete(sitzungen)
-          .where(and(eq(sitzungen.id, id), eq(sitzungen.mitglied, ich.id)))
+          .where(and(eq(sitzungen.id, id), eq(sitzungen.mitglied, von.ich.id)))
           .returning();
         if (!weg.length) return false;
-        await sperreSchluessel(tx, jetzt);
-        if (wechsel && !(await wechsle(tx, wechsel, ich.id, jetzt))) throw new Veraltet();
+        await sperreSchluessel(tx, jetzt, true);
+        if (wechsel && !(await wechsle(tx, wechsel, von, jetzt))) throw new Veraltet();
         return true;
       });
       if (!gefunden) return void res.status(404).json({ fehler: 'Dieses Gerät gibt es nicht' });
