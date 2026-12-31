@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { zeitraumText } from './datum.ts';
-import { antwortVon, besterZeitraum, hatOffeneAntwort } from './termine.ts';
+import { antwortVon, besterZeitraum, hatOffeneAntwort, uebersicht } from './termine.ts';
 import type { Stimme, Termin, Zeitraum } from './typen.ts';
 
 const leute = ['a', 'b', 'c', 'd', 'e', 'f'].map((id) => ({ id, name: id, kuerzel: id }));
@@ -60,6 +60,30 @@ describe('Antwort nach dem Festlegen', () => {
 
   it('lässt sich ändern', () => {
     expect(antwortVon({ ...fest, antworten: { a: 'nichtDabei' } }, 'a')).toBe('nichtDabei');
+  });
+});
+
+describe('Übersicht', () => {
+  const treffen = (id: string, tag: string, uhrzeit = '18:00', abgesagt = false): Termin => ({
+    ...ausflug([{ id, von: tag, bis: tag, uhrzeit, stimmen: {} }], id),
+    art: 'treffen',
+    id,
+    abgesagt,
+  });
+
+  it('beginnt mit dem nächsten Termin und lässt vergangene und abgesagte weg', () => {
+    const { naechster, weitere } = uebersicht(
+      [
+        treffen('spaeter', '2027-07-01'),
+        treffen('abends', '2027-06-12', '20:00'),
+        treffen('gestern', '2027-06-11'),
+        treffen('abgesagt', '2027-06-12', '08:00', true),
+        treffen('heute', '2027-06-12', '09:00'),
+      ],
+      '2027-06-12',
+    );
+    expect(naechster?.id).toBe('heute');
+    expect(weitere.map((t) => t.id)).toEqual(['abends', 'spaeter']);
   });
 });
 

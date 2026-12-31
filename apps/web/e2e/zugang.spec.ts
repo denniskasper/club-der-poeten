@@ -1,7 +1,8 @@
 import type { Page } from '@playwright/test';
 import { expect, GAST, test } from './hilfe';
 
-const drin = (page: Page) => page.getByRole('heading', { name: 'Der Server ist erreichbar.' });
+const drin = (page: Page) =>
+  page.getByRole('heading', { name: 'Nichts geplant. Leg das nächste Treffen an.' });
 const anmelden = (page: Page) => page.getByRole('heading', { name: 'Club der Poeten' });
 const ohneScrollen = (page: Page) =>
   page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);

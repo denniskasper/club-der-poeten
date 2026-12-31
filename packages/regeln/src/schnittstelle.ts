@@ -1,5 +1,5 @@
 // Was App und Server einander schicken.
-import type { Mitglied, MitgliedId } from './typen.ts';
+import type { Mitglied, MitgliedId, Termin } from './typen.ts';
 
 /** Jeder Bereich der App lädt seine Daten für sich. */
 export type Bereich =
@@ -78,7 +78,10 @@ export interface GesendeteNachricht {
   von: MitgliedId;
   /** ISO 8601 in UTC. */
   zeit: string;
-  inhalt: Verschluesselt;
+  /** Fehlt bei einer Terminkarte. */
+  inhalt?: Verschluesselt;
+  /** Gesetzt, wenn die Nachricht eine Terminkarte ist. */
+  terminId?: string;
 }
 
 export interface Nachrichteninhalt {
@@ -90,6 +93,19 @@ export const stelleImChat = (id: string, von: MitgliedId) => `chat/${id}/${von}`
 
 /** So lang darf der Text einer Nachricht höchstens sein, in UTF-16-Einheiten. */
 export const TEXT_HOECHSTENS = 10_000;
+
+/** Ein Treffen mit feststehendem Datum, für `POST /api/termine`. */
+export interface NeuesTreffen extends Pick<Termin, 'titel' | 'ort' | 'kartenlink' | 'notiz'> {
+  /** Vergibt das Gerät. Doppelt Gesendetes legt der Server nur einmal an. */
+  id: string;
+  /** YYYY-MM-DD */
+  tag: string;
+  /** Eine aus `UHRZEITEN`. */
+  uhrzeit: string;
+}
+
+/** So lang dürfen die Angaben zu einem Termin höchstens sein, in UTF-16-Einheiten. */
+export const TERMIN_HOECHSTENS = { titel: 100, ort: 200, kartenlink: 2000, notiz: 2000 };
 
 /**
  * Was der Server über den WebSocket schickt. Eine Änderung nennt nur den Bereich, nie den Inhalt:

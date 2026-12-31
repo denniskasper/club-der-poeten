@@ -19,10 +19,17 @@ async function lade(): Promise<Nachricht[]> {
     frage<GesendeteNachricht[]>('/nachrichten'),
     schluesselspeicher.alle(),
   ]);
-  const lies = async ({ id, von, zeit, inhalt }: GesendeteNachricht): Promise<Nachricht> => {
+  const lies = async ({
+    id,
+    von,
+    zeit,
+    inhalt,
+    terminId,
+  }: GesendeteNachricht): Promise<Nachricht> => {
     const bekannt = gelesen.get(id);
     if (bekannt) return bekannt;
     const n = { id, von, zeit: zeitIso(new Date(zeit)), reaktionen: {} };
+    if (!inhalt) return { ...n, terminId };
     const passender = schluessel.find((s) => s.version === inhalt.version);
     try {
       if (!passender) throw new Error('Schlüssel fehlt');

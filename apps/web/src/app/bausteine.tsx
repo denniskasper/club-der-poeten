@@ -1,12 +1,14 @@
 import { Link, useRouter } from '@tanstack/react-router';
 import { ArrowLeft, MapPin } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { aufzaehlung, zeitraumText } from '@cdp/regeln/datum';
 import { MITGLIEDER, mitglied } from '@/domain/mitglieder';
 import { suchlink } from '@cdp/regeln/ort';
-import { antworte, legeFest, stimmeAb } from '@/domain/store';
+import { legeFest, stimmeAb } from '@/domain/store';
+import { antworte } from '@/domain/termine';
+import { SERVER_FEHLT } from '@/server/zugang';
 import { antwortVon, besterZeitraum, rueckmeldungen, zaehle } from '@cdp/regeln/termine';
-import type { Mitglied, Stimme, Termin } from '@cdp/regeln/typen';
+import type { Antwort, Mitglied, Stimme, Termin } from '@cdp/regeln/typen';
 import { useIch } from './ich';
 
 export const beschriftung = 'mb-1.5 block text-[15px] font-semibold';
@@ -152,16 +154,39 @@ export function Rueckmeldung({ termin }: { termin: Termin }) {
 
 export function Antwortknoepfe({ termin }: { termin: Termin }) {
   const ich = useIch();
+  const [unterwegs, setUnterwegs] = useState<Antwort>();
+  const [fehler, setFehler] = useState(false);
+
+  async function waehle(antwort: Antwort) {
+    if (unterwegs) return;
+    setUnterwegs(antwort);
+    setFehler(false);
+    try {
+      await antworte(termin.id, antwort);
+    } catch {
+      setFehler(true);
+    } finally {
+      setUnterwegs(undefined);
+    }
+  }
+
   return (
-    <Wahl
-      name={`Antwort zu ${termin.titel}`}
-      wert={antwortVon(termin, ich)}
-      waehle={(a) => antworte(termin.id, ich, a)}
-      optionen={[
-        { wert: 'dabei', text: 'Dabei' },
-        { wert: 'nichtDabei', text: 'Nicht dabei' },
-      ]}
-    />
+    <div>
+      <Wahl
+        name={`Antwort zu ${termin.titel}`}
+        wert={unterwegs ?? antwortVon(termin, ich)}
+        waehle={(a) => void waehle(a)}
+        optionen={[
+          { wert: 'dabei', text: 'Dabei' },
+          { wert: 'nichtDabei', text: 'Nicht dabei' },
+        ]}
+      />
+      {fehler && (
+        <p role="alert" className="mt-3 text-[15px]">
+          {SERVER_FEHLT}
+        </p>
+      )}
+    </div>
   );
 }
 
