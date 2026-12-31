@@ -22,6 +22,11 @@ it('verweigert die Testuhr im Betrieb', () => {
   );
 });
 
+it('verlangt im Betrieb einen Postausgang und verweigert die Testpost', () => {
+  const lies = () => liesEinstellungen({ DATABASE_URL, NODE_ENV: 'production', TESTPOST: 'an' });
+  for (const name of ['TESTPOST', 'MAIL_URL', 'MAIL_VON']) expect(lies).toThrow(name);
+});
+
 it('stehen vollständig in der Beispieldatei', () => {
   const beispiel = readFileSync(new URL('../../../.env.example', import.meta.url), 'utf8');
   // Freiwillige Einstellungen stehen dort auskommentiert.

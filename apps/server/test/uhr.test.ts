@@ -30,6 +30,7 @@ it.each([{}, { zeit: 'morgen' }, { zeit: 5 }, '{kaputt'])(
 );
 
 it('gibt es im Betrieb nicht', async () => {
-  const { sende } = await testserver({ TESTUHR: 'aus' });
+  const { mitglied } = await testserver({ TESTUHR: 'aus' });
+  const { sende } = await mitglied('Merle');
   expect((await sende('PUT', '/api/test/uhr', { zeit: null })).status).toBe(404);
 });

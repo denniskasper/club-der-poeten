@@ -17,6 +17,16 @@ Ports und eine eigene Datenbank, mehrere können also gleichzeitig laufen. Die D
 dem Beenden weiter: `docker compose ls` zeigt sie, `docker compose -p <NAME> down -v` löscht sie
 samt Daten.
 
+Das erste Mitglied legst du an, alle weiteren kommen über einen Einladungslink aus dem Profil:
+
+```sh
+pnpm einrichten --name Merle --email merle@example.org
+```
+
+In der Entwicklung verschickt der Server keine E-Mails. Der Code zum Anmelden steht in der Ausgabe
+von `pnpm dev`. Im Betrieb richtet `node src/einrichten.ts` in `apps/server` das erste Mitglied ein,
+mit denselben Angaben und `DATABASE_URL` in der Umgebung.
+
 Steht `DATABASE_URL` in der Umgebung oder in `.env`, nutzen `pnpm dev` und die Tests statt Docker
 dieses PostgreSQL und legen dort eigene Datenbanken an. Für die Tests zählt nur die Umgebung. Alle
 Einstellungen erklärt [.env.example](.env.example).
@@ -35,6 +45,10 @@ App lädt dann alle Abfragen neu, deren `queryKey` mit diesem Bereich beginnt.
 
 Zeitabhängiges im Server fragt `uhr.jetzt()`, nie `new Date()`. In Playwright stellt
 `server.stelleUhr(…)` diese Uhr, in Servertests `PUT /api/test/uhr`.
+
+Was der Server nach `nurMitglieder` einhängt, ist nur mit Sitzung erreichbar, und `sitzung(res).ich`
+sagt, wer fragt. In Servertests legt `mitglied('Merle')` ein angemeldetes Mitglied an. In Playwright
+ist `page` als Merle angemeldet.
 
 ## Prüfen
 
