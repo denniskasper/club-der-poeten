@@ -1,3 +1,4 @@
+import { nichtAufbewahrt } from '@/chat/postausgang';
 import { sendetGerade } from '@/server/anfrage';
 
 const FELDER = 'textarea, input:not([type=checkbox], [type=radio], [type=hidden])';
@@ -5,6 +6,7 @@ const FELDER = 'textarea, input:not([type=checkbox], [type=radio], [type=hidden]
 /** Ob beim Neuladen etwas verloren ginge. `form.verlauf` und `data-entwurf` wie in `styles.css`. */
 const etwasOffen = () =>
   sendetGerade() ||
+  nichtAufbewahrt() ||
   !!document.querySelector('form.verlauf, [data-entwurf]') ||
   [...document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(FELDER)].some(
     (feld) => !feld.readOnly && feld.value !== '',

@@ -8,6 +8,7 @@ const verlauf = (page: Page) => page.getByRole('log', { name: 'Chat' });
 const nachricht = (page: Page, text: string) => verlauf(page).getByText(text, { exact: true });
 const linie = (page: Page) => verlauf(page).getByText(/^\d+ neue Nachricht(en)?$/);
 const chatLink = (page: Page) => page.getByRole('navigation').getByRole('link', { name: /^Chat/ });
+const startLink = (page: Page) => page.getByRole('navigation').getByRole('link', { name: 'Start' });
 const viele = (anzahl: number, wort = 'Nachricht') =>
   Array.from({ length: anzahl }, (_, i) => `${wort} ${i + 1}`);
 
@@ -148,7 +149,11 @@ test('mit mehreren tausend Nachrichten öffnet der Chat schnell und blättert oh
   server,
 }) => {
   const schluessel = await oeffneChat(page);
-  await page.goto('/');
+  await schreibe(page, 'Von mir');
+  await expect(nachricht(page, 'Von mir')).toBeVisible();
+  await expect.poll(() => page.evaluate(() => localStorage.length)).toBe(0);
+  // Ohne Neuladen, die App kennt also noch den Verlauf von vorher.
+  await startLink(page).click();
   await server.schreibeAls('Jonte', schluessel, viele(5000));
   await server.meldeAlles();
   await expect(page).toHaveTitle('(5000) Club der Poeten');
@@ -167,6 +172,9 @@ test('mit mehreren tausend Nachrichten öffnet der Chat schnell und blättert oh
   expect(antworten).toEqual([100]);
   await expect(nachricht(page, 'Nachricht 4901')).toBeAttached();
   await expect(nachricht(page, 'Nachricht 4900')).toHaveCount(0);
+  // Der Anfang des Ungelesenen ist noch nicht geladen, die Zahl steht trotzdem da.
+  const weiterOben = verlauf(page).getByText('5000 neue Nachrichten, sie beginnen weiter oben');
+  await expect(weiterOben).toBeAttached();
 
   // Die Antwort kommt erst, wenn man schon ganz oben ist. So sieht man jeden Sprung.
   let gibFrei = () => {};
@@ -191,7 +199,7 @@ test('mit mehreren tausend Nachrichten öffnet der Chat schnell und blättert oh
   await expect(nachricht(page, 'Nachricht 4801')).toBeAttached();
 
   // Nach dem nächsten Öffnen ist wieder nur der neueste Teil da.
-  await page.getByRole('navigation').getByRole('link', { name: 'Start' }).click();
+  await startLink(page).click();
   await chatLink(page).click();
   await expect(nachricht(page, 'Ganz neu')).toBeAttached();
   await expect(nachricht(page, 'Nachricht 4801')).toHaveCount(0);
@@ -302,4 +310,47 @@ test('ohne Netz sagt die App, dass man offline ist, und holt danach Verpasstes n
   await page.getByRole('button', { name: 'Erneut senden' }).click();
   await expect(verlauf(page).getByText('Nicht gesendet')).toHaveCount(0);
   await expect(nachricht(page, 'Aus dem Tunnel')).toHaveCount(1);
+});
+
+test('was ohne Verbindung ankommt, gilt nicht als gesehen, auch wenn man selbst etwas sendet', async ({
+  page,
+  server,
+}) => {
+  const schluessel = await oeffneChat(page);
+  // Anfragen gehen durch, nur die Verbindung für Neues kommt nicht zustande.
+  await page.routeWebSocket('**/api/ws', (ws) => ws.close());
+  await page.reload();
+  await expect(
+    page.getByRole('status').filter({ hasText: 'Der Server ist nicht erreichbar' }),
+  ).toBeVisible();
+  await server.schreibeAls('Jonte', schluessel, ['Eins', 'Zwei']);
+  await schreibe(page, 'Von mir');
+  // Auch das allererste im Chat geht dabei nicht verloren.
+  await expect(nachricht(page, 'Eins')).toBeVisible();
+  await expect(nachricht(page, 'Von mir')).toHaveCount(1);
+  await expect(linie(page)).toHaveText('2 neue Nachrichten');
+});
+
+test('scheitert das Nachholen, gilt das Verpasste beim nächsten Mal trotzdem als neu', async ({
+  page,
+  server,
+}) => {
+  const schluessel = await oeffneChat(page);
+  await schreibe(page, 'Von mir');
+  await expect.poll(() => page.evaluate(() => localStorage.length)).toBe(0);
+  await server.stoppe();
+  let gescheitert = 0;
+  await page.route('**/api/nachrichten*', async (r) => {
+    gescheitert++;
+    await r.fulfill({ status: 503, json: {} });
+  });
+  await server.starte();
+  await server.schreibeAls('Jonte', schluessel, ['Eins', 'Zwei']);
+  // Der erste Versuch und drei Wiederholungen.
+  await expect.poll(() => gescheitert, { timeout: 40_000 }).toBeGreaterThanOrEqual(4);
+  await page.waitForTimeout(500);
+  await page.unroute('**/api/nachrichten*');
+  await server.meldeAlles();
+  await expect(nachricht(page, 'Zwei')).toBeVisible();
+  await expect(linie(page)).toHaveText('2 neue Nachrichten');
 });

@@ -10,6 +10,7 @@ const HOECHSTENS_MS = 30_000;
 let stand: Stand = 'wartet';
 let aktuell: WebSocket | undefined;
 let versuche = 0;
+let verbunden = false;
 let luecke = 0;
 /** Bis dahin muss sich der Server gemeldet haben, sonst gilt die Verbindung als abgebrochen. */
 let frist = 0;
@@ -32,17 +33,18 @@ async function ladeNeu(bereich?: string) {
 }
 
 /** Wann zuletzt keine Verbindung stand. Was davor geladen wurde, kann etwas verpasst haben. */
-export const letzteLuecke = () => luecke;
+export const letzteLuecke = () => (verbunden ? luecke : Date.now());
 
 function verbinde() {
   clearTimeout(naechster);
-  luecke = Date.now();
+  verbunden = false;
   const ws = new WebSocket(`${location.origin.replace(/^http/, 'ws')}/api/ws`);
   aktuell = ws;
 
   const trenne = () => {
     if (ws !== aktuell) return;
     aktuell = undefined;
+    verbunden = false;
     clearTimeout(wache);
     ws.close();
     setze('getrennt');
@@ -64,6 +66,7 @@ function verbinde() {
   ws.onopen = () => {
     if (ws !== aktuell) return;
     versuche = 0;
+    verbunden = true;
     luecke = Date.now();
     erwarteEtwasIn(2.5 * PULS_MS);
     setze('offen');
@@ -103,6 +106,7 @@ export function starteVerbindung() {
     clearTimeout(wache);
     const alte = aktuell;
     aktuell = undefined;
+    verbunden = false;
     alte?.close();
     versuche = 0;
     setze('wartet');

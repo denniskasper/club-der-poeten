@@ -229,6 +229,9 @@ it('liefert zuerst nur die neuesten Nachrichten und ältere auf Nachfrage', asyn
   expect(await seite(`?vor=${ids[0]}`)).toEqual([]);
   // Wer schon weit geblättert hat, lädt genau diesen Teil neu.
   expect(await seite(`?ab=${ids[20]}`)).toEqual(ids.slice(20));
+  // Kam seitdem zu viel dazu, beginnt es wieder mit dem neuesten Teil.
+  const mehr = await fuelle(datenbank.url, [await kennung(merle)], 400);
+  expect(await seite(`?ab=${ids[20]}`)).toEqual(mehr.slice(300));
   expect((await merle.hole('/api/nachrichten?vor=x')).status).toBe(400);
   expect((await merle.hole(`/api/nachrichten?ab=${randomUUID()}`)).status).toBe(404);
 });

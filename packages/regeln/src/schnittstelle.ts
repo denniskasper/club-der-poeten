@@ -71,8 +71,9 @@ export interface GesendeteNachricht {
 }
 
 /**
- * So viele Nachrichten liefert `GET /api/nachrichten` auf einmal. Kommen weniger, gibt es keine
- * älteren. Mit `?vor=<id>` kommen die davor, mit `?ab=<id>` alle ab dieser.
+ * So viele Nachrichten liefert `GET /api/nachrichten` auf einmal, bei mehr Ungelesenem bis zu 500.
+ * Kommen weniger, gibt es keine älteren. Mit `?vor=<id>` kommen die davor, mit `?ab=<id>` alle ab
+ * dieser. Wären das mehr als 500, kommt nur der neueste Teil wie ohne `ab`.
  */
 export const NACHRICHTEN_JE_SEITE = 100;
 

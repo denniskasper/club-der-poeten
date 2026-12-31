@@ -55,17 +55,19 @@ async function hole(suche = '', abbruch?: AbortSignal): Promise<Nachricht[]> {
 
 const geladener = () => abfragen.getQueryData<Verlauf>(VERLAUF);
 
-/** Beim ersten Mal nur der neueste Teil, danach alles, was schon geladen war, samt Neuem. */
+/** Beim ersten Mal nur der neueste Teil, danach das Ende des schon Geladenen samt Neuem. */
 async function lade(): Promise<Verlauf> {
-  const ab = geladener()?.nachrichten[0]?.id;
+  const geladen = geladener()?.nachrichten ?? [];
+  const ab = (geladen.at(-NACHRICHTEN_JE_SEITE) ?? geladen[0])?.id;
   const [nachrichten, ungelesen] = await Promise.all([
     hole(ab && `?ab=${ab}`),
     frage<Ungelesen>('/gelesen'),
   ]);
   const bisher = geladener();
-  if (!ab || !bisher)
+  // Kam zu viel dazu, liefert der Server nur den neuesten Teil. Der schließt nicht an das Geladene an.
+  if (!ab || !bisher || nachrichten[0]?.id !== ab)
     return { nachrichten, ungelesen, aeltere: nachrichten.length >= NACHRICHTEN_JE_SEITE };
-  // Was inzwischen beim Hochscrollen dazukam, bleibt.
+  // Was man beim Hochscrollen geladen hat, bleibt davor stehen.
   const davor = bisher.nachrichten.slice(
     0,
     Math.max(
@@ -114,9 +116,12 @@ export const vergissAeltere = () =>
 /** Zeigt eine eigene Nachricht im Verlauf, sobald der Server sie hat. */
 export async function nimmAuf(gesendet: GesendeteNachricht) {
   const n = await lies(gesendet, await schluesselspeicher.alle());
+  // In einen leeren Verlauf kommt sie erst beim Laden, sonst fehlte, was andere davor geschrieben haben.
   aendereVerlauf((v) =>
-    v.nachrichten.some((m) => m.id === n.id) ? v : { ...v, nachrichten: [...v.nachrichten, n] },
+    !v.nachrichten.length || v.nachrichten.some((m) => m.id === n.id)
+      ? v
+      : { ...v, nachrichten: [...v.nachrichten, n] },
   );
   // Auch ohne offene Verbindung kommt so alles an, was andere inzwischen geschrieben haben.
-  void abfragen.invalidateQueries({ queryKey: ['chat'] });
+  await abfragen.invalidateQueries({ queryKey: ['chat'] });
 }

@@ -70,6 +70,8 @@ async function versuche({ nachricht: { id, von, text = '' }, um }: Ungesendet) {
   try {
     await nimmAuf(await gesendet);
     vergiss([id]);
+    // Stand sie schon vorher im Verlauf, ist sie aus der Liste verschwunden, aber neu abgelegt.
+    localStorage.removeItem(fach(von, id));
   } catch {
     setzeGescheitert(id, true);
   }
@@ -90,6 +92,10 @@ export function sendeErneut(id: string) {
   setzeGescheitert(id, false);
   void versuche(eintrag);
 }
+
+/** Ob eine Nachricht beim Neuladen verloren ginge, weil auf dem Gerät kein Platz für sie war. */
+export const nichtAufbewahrt = () =>
+  liste.some(({ nachricht: { id, von } }) => localStorage.getItem(fach(von, id)) === null);
 
 export const verwirf = (id: string) => vergiss([id]);
 

@@ -17,8 +17,8 @@ const Neu = z.strictObject({ id: z.uuid(), inhalt: Verschluesselt(60_000) });
 const Teil = z.strictObject({ vor: z.uuid().optional(), ab: z.uuid().optional() });
 const Gelesen = z.strictObject({ bis: z.uuid() });
 
-/** So viel Ungelesenes lädt die App höchstens auf einmal, damit der Chat schnell öffnet. */
-const UNGELESEN_HOECHSTENS = 500;
+/** Mehr Nachrichten lädt die App nie auf einmal, damit der Chat schnell öffnet. */
+const HOECHSTENS = 500;
 
 const alsNachricht = (n: typeof tabelle.$inferSelect): GesendeteNachricht => ({
   id: n.id,
@@ -63,8 +63,16 @@ export function chat({ db, uhr, aenderungen }: Dienste) {
         .orderBy(desc(tabelle.nummer))
         .limit(anzahl)
     ).reverse();
-  const alleAb = (nummer: number) =>
-    db.select().from(tabelle).where(gte(tabelle.nummer, nummer)).orderBy(asc(tabelle.nummer));
+  /** Alle ab einer Nummer, oder nichts, wenn es zu viele sind. */
+  const alleAb = async (nummer: number) => {
+    const zeilen = await db
+      .select()
+      .from(tabelle)
+      .where(gte(tabelle.nummer, nummer))
+      .orderBy(asc(tabelle.nummer))
+      .limit(HOECHSTENS + 1);
+    return zeilen.length > HOECHSTENS ? undefined : zeilen;
+  };
 
   router.get('/nachrichten', async (req, res) => {
     const teil = Teil.parse(req.query);
@@ -73,13 +81,12 @@ export function chat({ db, uhr, aenderungen }: Dienste) {
       const nummer = await nummerVon(grenze);
       if (nummer === undefined) return unbekannt(res);
       const zeilen = teil.vor ? await neueste(NACHRICHTEN_JE_SEITE, nummer) : await alleAb(nummer);
-      return void res.json(zeilen.map(alsNachricht));
+      if (zeilen) return void res.json(zeilen.map(alsNachricht));
     }
     let zeilen = await neueste(NACHRICHTEN_JE_SEITE);
     // Reicht das nicht bis zum Ungelesenen, kommt es mit, damit man dort anfangen kann zu lesen.
-    const { anzahl, ab } = await ungelesene(sitzung(res).ich.id);
-    if (ab !== null && zeilen[0] && ab < zeilen[0].nummer && anzahl <= UNGELESEN_HOECHSTENS)
-      zeilen = await alleAb(ab);
+    const { ab } = await ungelesene(sitzung(res).ich.id);
+    if (ab !== null && zeilen[0] && ab < zeilen[0].nummer) zeilen = (await alleAb(ab)) ?? zeilen;
     res.json(zeilen.map(alsNachricht));
   });
 

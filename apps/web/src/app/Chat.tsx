@@ -45,7 +45,7 @@ function Inhalt() {
 
 function Geladen() {
   const { data, isError, isFetching, isPaused } = useNachrichten();
-  if (data) return <Gespraech daten={data} frisch={!isFetching} />;
+  if (data) return <Gespraech daten={data} frisch={!isFetching && !isPaused && !isError} />;
   return isError || isPaused ? <Getrennt /> : null;
 }
 
@@ -120,7 +120,7 @@ function Gespraech({ daten, frisch }: { daten: Verlauf; frisch: boolean }) {
             return (
               <p
                 key={e.id}
-                data-neu
+                data-neu={e.weiterOben ? undefined : ''}
                 className="mt-6 flex items-center gap-3 text-[15px] font-semibold text-accent before:h-px before:flex-1 before:bg-accent after:h-px after:flex-1 after:bg-accent"
               >
                 {e.text}

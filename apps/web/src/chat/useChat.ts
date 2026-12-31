@@ -9,7 +9,8 @@ import { useUngesendete } from './postausgang';
 
 export type Eintrag =
   | { typ: 'tag'; id: string; text: string }
-  | { typ: 'neu'; id: string; text: string }
+  /** `weiterOben`: Die erste ungelesene Nachricht ist noch nicht geladen. */
+  | { typ: 'neu'; id: string; text: string; weiterOben?: boolean }
   | {
       typ: 'nachricht';
       id: string;
@@ -22,7 +23,7 @@ export type Eintrag =
 
 const minuten = (a: string, b: string) => (Date.parse(b) - Date.parse(a)) / 60_000;
 
-/** `frisch`: Der Verlauf ist gerade vom Server gekommen und wird nicht noch einmal geladen. */
+/** `frisch`: Der Verlauf ist auf dem Stand des Servers, und das Laden ist weder nötig noch gescheitert. */
 export function useChat(ich: MitgliedId, daten: Verlauf, frisch: boolean) {
   const { nachrichten, ungelesen } = daten;
   const { versteckt } = useZustand();
@@ -149,14 +150,16 @@ export function useChat(ich: MitgliedId, daten: Verlauf, frisch: boolean) {
 
   const eintraege: Eintrag[] = [];
   let vorher: Nachricht | undefined;
+  const neuText = neu?.anzahl === 1 ? '1 neue Nachricht' : `${neu?.anzahl} neue Nachrichten`;
+  if (neu && daten.aeltere && !nachrichten.some((n) => n.id === neu.ab)) {
+    const text = `${neuText}, sie beginnen weiter oben`;
+    eintraege.push({ typ: 'neu', id: 'neu', text, weiterOben: true });
+  }
   const reiheEin = (n: Nachricht, ungesendet?: 'unterwegs' | 'gescheitert') => {
     const tag = n.zeit.slice(0, 10);
     const neuerTag = vorher?.zeit.slice(0, 10) !== tag;
     if (neuerTag) eintraege.push({ typ: 'tag', id: `tag-${tag}`, text: verlaufTagText(tag) });
-    if (n.id === neu?.ab) {
-      const text = neu.anzahl === 1 ? '1 neue Nachricht' : `${neu.anzahl} neue Nachrichten`;
-      eintraege.push({ typ: 'neu', id: 'neu', text });
-    }
+    if (n.id === neu?.ab) eintraege.push({ typ: 'neu', id: 'neu', text: neuText });
     const anfang =
       neuerTag ||
       n.id === neu?.ab ||
