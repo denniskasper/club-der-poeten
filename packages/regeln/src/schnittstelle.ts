@@ -143,7 +143,7 @@ export interface GesendeteNachricht {
   /** ISO 8601 in UTC. */
   zeit: string;
   /**
-   * Fehlt bei Terminkarte und Ausgabe und wenn die Nachricht gelöscht ist, für alle oder nur für
+   * Fehlt bei Terminkarte, Ausgabe und Zahlung und wenn die Nachricht gelöscht ist, für alle oder nur für
    * das fragende Mitglied.
    */
   inhalt?: Verschluesselt;
@@ -153,6 +153,10 @@ export interface GesendeteNachricht {
   ausgabeId?: string;
   /** Die Ausgabe dazu gibt es nicht mehr. */
   ausgabeGeloescht?: true;
+  /** Gesetzt, wenn die Nachricht die Gruppe bei einer Ungeklärten Zahlung um Hilfe bittet. */
+  zahlungId?: string;
+  /** Die Zahlung dazu gibt es nicht mehr. */
+  zahlungGeloescht?: true;
   antwortAuf?: string;
   reaktionen: GesendeteReaktion[];
   /** Das fragende Mitglied hat sie nur für sich gelöscht. */
@@ -304,10 +308,12 @@ export interface NeueAusgabe extends Pick<Ausgabe, 'betrag' | 'bezahltVon' | 'fu
   /** Vergibt das Gerät. Doppelt Gesendetes trägt der Server nur einmal ein. */
   id: string;
   inhalt: Verschluesselt;
+  /** Die Kennung des Belegs, schon hochgeladen. */
+  datei?: string;
 }
 
 /** Eine Ausgabe, wie der Server sie kennt. `fuer` steht in der Reihenfolge des Beitritts. */
-export interface GesendeteAusgabe extends NeueAusgabe {
+export interface GesendeteAusgabe extends Omit<NeueAusgabe, 'datei'> {
   eingetragenVon: MitgliedId;
   /** ISO 8601 in UTC. */
   zeit: string;
@@ -315,9 +321,10 @@ export interface GesendeteAusgabe extends NeueAusgabe {
 
 export interface Ausgabeninhalt {
   titel: string;
+  beleg?: Fotoinhalt;
 }
 
-/** Die Stelle, an die der Titel einer Ausgabe beim Verschlüsseln gebunden wird. */
+/** Die Stelle, an die der Inhalt einer Ausgabe beim Verschlüsseln gebunden wird. */
 export const stelleDerAusgabe = (id: string, eingetragenVon: MitgliedId) =>
   `geld/${id}/${eingetragenVon}`;
 
@@ -341,14 +348,33 @@ export interface GesendeteZahlung
       'status' | 'wiederAb' | 'angekommen' | 'eingetragen' | 'eingetragenVon' | 'zeit'
     > {
   ablehnungen: number;
+  /** Verschlüsselt ist ein `Nachweisinhalt`. Unbeteiligte bekommen ihn erst, wenn `imChat` gilt. */
+  nachweis?: Verschluesselt;
+  imChat?: true;
 }
+
+export interface Nachweisinhalt {
+  nachweis: Fotoinhalt;
+}
+
+/** Ein Nachweis, dessen Datei schon hochgeladen ist. */
+export interface NeuerNachweis {
+  inhalt: Verschluesselt;
+  datei: string;
+}
+
+/** Die Stelle, an die ein Nachweis beim Verschlüsseln gebunden wird. `von` ist der Zahler. */
+export const stelleDesNachweises = (zahlung: string, von: MitgliedId) =>
+  `zahlung/${zahlung}/nachweis/${von}`;
 
 /**
  * Für `POST /api/zahlungen/:id/aktion`. Beim Zustimmen steht der Teilbetrag dabei, den das Mitglied
- * gesehen hat. Hat er sich inzwischen geändert, gilt die Zustimmung nicht.
+ * gesehen hat. Hat er sich inzwischen geändert, gilt die Zustimmung nicht. Wer noch einmal fragt,
+ * behält ohne Angabe den bisherigen Nachweis, `null` entfernt ihn.
  */
 export type NeueAktion =
-  | { aktion: Exclude<Zahlungsaktion, 'teilbetrag' | 'zustimmen'> }
+  | { aktion: Exclude<Zahlungsaktion, 'teilbetrag' | 'zustimmen' | 'nochEinmalFragen'> }
+  | { aktion: 'nochEinmalFragen'; nachweis?: NeuerNachweis | null }
   | { aktion: 'teilbetrag' | 'zustimmen'; betrag: number };
 
 export interface Zahlungsweg {

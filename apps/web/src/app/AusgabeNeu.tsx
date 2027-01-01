@@ -3,16 +3,16 @@ import { Check } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { anteile, euroText, liesBetrag } from '@cdp/regeln/geld';
 import { AUSGABE_HOECHSTENS } from '@cdp/regeln/schnittstelle';
+import type { Bilddatei } from '@/foto';
 import { trageEin } from '@/domain/ausgaben';
 import { MITGLIEDER, useMitglieder } from '@/domain/mitglieder';
 import { useTermine } from '@/domain/termine';
 import { useZugriff } from '@/server/schluessel';
 import { SERVER_FEHLT } from '@/server/zugang';
 import { rueckmeldungen } from '@cdp/regeln/termine';
-import type { Foto, Termin } from '@cdp/regeln/typen';
+import type { Termin } from '@cdp/regeln/typen';
 import { beschriftung, Bild, Fehler, feldStil, Kopf } from './bausteine';
 import { BelegWahl } from './Beleg';
-import { IM_GELD } from './bereiche';
 import { useIch } from './ich';
 
 /** Wer die Gruppe verlassen hat, zahlt bei Neuem nicht mehr mit. */
@@ -71,11 +71,14 @@ function Formular({ termine, terminId: anfang }: { termine: Termin[]; terminId?:
   const leute = aktive();
   const bezahltVon = leute.some((m) => m.id === zahler) ? zahler : ich;
   const fuer = gewaehlt.filter((id) => leute.some((m) => m.id === id));
-  const [beleg, setBeleg] = useState<Foto>();
+  const [beleg, setBeleg] = useState<Bilddatei>();
+  /** Der Beleg wird noch verkleinert. Vorher abgeschickt, fehlte er. */
+  const [belegKommt, setBelegKommt] = useState(false);
   const [fehler, setFehler] = useState('');
   const [laeuft, setLaeuft] = useState(false);
+  const formular = useRef<HTMLFormElement>(null);
   /** Was zuletzt nicht ankam. Vielleicht fehlte nur die Antwort, dann hat der Server es schon. */
-  const gescheitert = useRef<{ id: string; inhalt: string }>(undefined);
+  const gescheitert = useRef<{ id: string; inhalt: string; beleg?: Bilddatei }>(undefined);
 
   const betrag = liesBetrag(eingabe);
   const geteilt = betrag && fuer.length ? anteile({ betrag, fuer, bezahltVon }) : [];
@@ -83,7 +86,7 @@ function Formular({ termine, terminId: anfang }: { termine: Termin[]; terminId?:
   const ungleich = geteilt.some((t) => t.betrag !== kleinster);
 
   async function speichern() {
-    if (laeuft) return;
+    if (laeuft || belegKommt) return;
     if (!betrag) return setFehler('Gib einen Betrag ein, zum Beispiel 48,50.');
     if (betrag > AUSGABE_HOECHSTENS.betrag)
       return setFehler(`Mehr als ${euroText(AUSGABE_HOECHSTENS.betrag)} gehen nicht auf einmal.`);
@@ -100,23 +103,27 @@ function Formular({ termine, terminId: anfang }: { termine: Termin[]; terminId?:
       terminId: terminId || undefined,
     };
     const inhalt = JSON.stringify(ausgabe);
-    const id =
-      gescheitert.current?.inhalt === inhalt ? gescheitert.current.id : crypto.randomUUID();
+    const vorher = gescheitert.current;
+    const dieselbe = vorher?.inhalt === inhalt && vorher.beleg === beleg;
+    const id = dieselbe ? vorher.id : crypto.randomUUID();
     setLaeuft(true);
     setFehler('');
     try {
-      await trageEin(ich, { id, ...ausgabe });
+      await trageEin(ich, { id, beleg, ...ausgabe });
     } catch {
-      gescheitert.current = { id, inhalt };
+      gescheitert.current = { id, inhalt, beleg };
       setLaeuft(false);
       return setFehler(`Die Ausgabe ist nicht eingetragen. ${SERVER_FEHLT}`);
     }
+    // Ein Beleg braucht bei schlechtem Netz lange. Wer inzwischen woanders ist, bleibt dort.
+    if (!formular.current) return;
     if (router.history.canGoBack()) router.history.back();
     else void router.navigate({ to: '/geld' });
   }
 
   return (
     <form
+      ref={formular}
       noValidate
       className="verlauf grid grid-cols-1 content-start gap-y-6 px-5 pt-3 pb-10 lg:grid-cols-2 lg:grid-rows-[auto_1fr] lg:gap-x-10 lg:px-10 xl:gap-x-16 xl:px-14"
       onSubmit={(e) => {
@@ -209,12 +216,12 @@ function Formular({ termine, terminId: anfang }: { termine: Termin[]; terminId?:
               `${ungleich ? 'Rund ' : ''}${euroText(kleinster)} pro Person bei ${fuer.length} ${fuer.length === 1 ? 'Person' : 'Leuten'}`}
           </p>
         </fieldset>
-        {IM_GELD.belege && <BelegWahl beleg={beleg} setBeleg={setBeleg} />}
+        <BelegWahl beleg={beleg} setBeleg={setBeleg} setKommt={setBelegKommt} />
       </div>
       <div className="space-y-6">
         {fehler && <Fehler>{fehler}</Fehler>}
         <button
-          disabled={laeuft}
+          disabled={laeuft || belegKommt}
           className="h-13 w-full rounded-full bg-accent text-lg font-semibold text-on-accent active:scale-[.98] disabled:opacity-60 lg:w-fit lg:px-10"
         >
           Eintragen

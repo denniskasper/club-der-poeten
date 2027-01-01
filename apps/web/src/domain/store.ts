@@ -15,16 +15,12 @@ let zustand: Zustand = {
   nachrichten: [],
 };
 
-/** Kann der Server noch nicht, siehe `IM_GELD`. */
-export const stelleInChat = (ich: MitgliedId, id: string) => sende(ich, { zahlungId: id });
-
 export function sende(
   ich: MitgliedId,
   inhalt: {
     text?: string;
     antwortAuf?: string;
     terminId?: string;
-    zahlungId?: string;
   },
 ) {
   const id = `n${crypto.randomUUID()}`;

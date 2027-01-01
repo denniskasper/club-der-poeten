@@ -1,4 +1,5 @@
 import type { Browser, Page, Response } from '@playwright/test';
+import { bilddatei, waehleBild } from './bild';
 import { neuesMitglied } from './gruppe';
 import { expect, GAST, test } from './hilfe';
 
@@ -229,6 +230,187 @@ test('„Erneut senden“ nach einem Wechsel ergibt ein Foto, das alle öffnen k
     for (const p of [page, tarek]) await expect(foto(p)).toHaveCount(0);
   }
   await tarek.context().close();
+});
+
+/** Öffnet das Bild groß und wartet, bis es wirklich zu sehen ist. */
+async function siehtBild(page: Page, art: 'Beleg' | 'Nachweis') {
+  await knopf(page, `${art} groß ansehen`).click();
+  const bild = page.getByRole('dialog', { name: art }).getByRole('img', { name: art });
+  await expect.poll(() => bild.evaluate((i: HTMLImageElement) => i.naturalWidth)).toBe(800);
+  await page.keyboard.press('Escape');
+  await expect(bild).toBeHidden();
+}
+
+test('wechselt der Schlüssel zwischen Hochladen und Absenden, bleiben Beleg und Nachweis lesbar', async ({
+  page,
+  browser,
+  server,
+}) => {
+  await server.stelleUhr(HEUTE);
+  await page.clock.setFixedTime(HEUTE);
+  const tarek = await zuZweit(page, browser, server);
+  await tarek.clock.setFixedTime(HEUTE);
+  /** Das Bild kommt an, der Inhalt dazu nicht. Dann wechselt der Schlüssel. */
+  const scheitert = async (p: Page, pfad: string, absenden: () => Promise<void>) => {
+    const { version } = await versionJetzt(page);
+    await p.route(pfad, (r) => (r.request().method() === 'POST' ? r.abort() : r.fallback()));
+    const hochgeladen = p.waitForResponse('**/api/dateien/*');
+    await absenden();
+    expect((await hochgeladen).status()).toBe(204);
+    await expect(p.getByRole('alert')).toBeVisible();
+    await wechsle(page, browser, server);
+    await expect.poll(async () => (await versionJetzt(page)).version).toBe(version + 1);
+    await p.unroute(pfad);
+  };
+
+  await page.goto('/ausgabe');
+  await page.getByRole('textbox', { name: 'Betrag' }).fill('30');
+  await page.getByRole('textbox', { name: 'Wofür' }).fill('Hotel');
+  await waehleBild(page, await bilddatei(page));
+  await expect(knopf(page, 'Beleg groß ansehen')).toBeVisible();
+  await scheitert(page, '**/api/ausgaben', () => knopf(page, 'Eintragen').click());
+  await knopf(page, 'Eintragen').click();
+  await expect(page).not.toHaveURL(/ausgabe/);
+  // Auch auf Merles Gerät kommt das Bild nach dem Neuladen vom Server.
+  for (const p of [page, tarek]) {
+    await p.goto('/geld');
+    await p.locator('details', { hasText: 'Hotel' }).locator('summary').click();
+    await siehtBild(p, 'Beleg');
+    await p.locator('details', { hasText: 'Hotel' }).locator('summary').click();
+  }
+
+  await tarek.getByRole('button', { name: /als beglichen markieren/ }).click();
+  await knopf(tarek, 'Bar').click();
+  await knopf(tarek, 'Als beglichen eintragen').click();
+  await knopf(page, 'Nein').click();
+  await knopf(page, 'Nichts bekommen').click();
+  await knopf(tarek, 'Noch einmal fragen').click();
+  await waehleBild(tarek, await bilddatei(tarek));
+  await expect(knopf(tarek, 'Nachweis groß ansehen')).toBeVisible();
+  await scheitert(tarek, '**/aktion', () => knopf(tarek, 'Merle fragen').click());
+  await knopf(tarek, 'Merle fragen').click();
+  await siehtBild(page, 'Nachweis');
+
+  // Wechselt er erst beim Absenden, schickt die App beides von selbst noch einmal.
+  await knopf(page, 'Nein').click();
+  await knopf(page, 'Nichts bekommen').click();
+  await knopf(tarek, 'Noch einmal fragen').click();
+  await knopf(tarek, 'Nachweis entfernen').click();
+  await waehleBild(tarek, await bilddatei(tarek));
+  await expect(knopf(tarek, 'Nachweis groß ansehen')).toBeVisible();
+  const { version } = await versionJetzt(page);
+  const gesendet: [version: number, status: number][] = [];
+  tarek.on('response', (r) => {
+    if (r.url().endsWith('/aktion'))
+      gesendet.push([r.request().postDataJSON().nachweis.inhalt.version, r.status()]);
+  });
+  let erstes = true;
+  await tarek.route('**/aktion', async (r) => {
+    if (erstes) {
+      erstes = false;
+      await wechsle(page, browser, server);
+    }
+    await r.fallback();
+  });
+  await knopf(tarek, 'Merle fragen').click();
+  await expect
+    .poll(() => gesendet)
+    .toEqual([
+      [version, 409],
+      [version + 1, 204],
+    ]);
+  await siehtBild(page, 'Nachweis');
+  await tarek.context().close();
+});
+
+test('einen Nachweis mit neuem Schlüssel liest auch, wer vom Wechsel nichts erfahren hat', async ({
+  page,
+  browser,
+  server,
+}) => {
+  await server.stelleUhr(HEUTE);
+  await page.clock.setFixedTime(HEUTE);
+  const tarek = await zuZweit(page, browser, server);
+  await tarek.clock.setFixedTime(HEUTE);
+  await trageAusgabeEin(tarek, 'Hotel');
+  await page.goto('/geld');
+  await page.getByRole('button', { name: /als beglichen markieren/ }).click();
+  await knopf(page, 'Bar').click();
+  await knopf(page, 'Als beglichen eintragen').click();
+  // Tareks Gerät erfährt nur von der Zahlung und muss sich den Schlüssel dafür selbst holen.
+  await tarek.routeWebSocket('**/api/ws', (ws) => {
+    const server = ws.connectToServer();
+    server.onMessage((m) => {
+      if (JSON.parse(String(m)).bereich !== 'schluessel') ws.send(m);
+    });
+  });
+  await tarek.goto('/geld');
+  await knopf(tarek, 'Nein').click();
+  await knopf(tarek, 'Nichts bekommen').click();
+  await expect(knopf(page, 'Noch einmal fragen')).toBeVisible();
+  await wechsle(page, browser, server);
+  await expect.poll(async () => (await versionJetzt(page)).version).toBe(2);
+  await knopf(page, 'Noch einmal fragen').click();
+  await waehleBild(page, await bilddatei(page));
+  await expect(knopf(page, 'Nachweis groß ansehen')).toBeVisible();
+  await knopf(page, 'Tarek fragen').click();
+  await siehtBild(tarek, 'Nachweis');
+  await tarek.context().close();
+});
+
+test('verlässt einer der beiden die Gruppe, bleibt die Karte mit dem Nachweis für alle', async ({
+  page,
+  browser,
+  server,
+}) => {
+  await server.stelleUhr(HEUTE);
+  await page.clock.setFixedTime(HEUTE);
+  const tarek = await zuZweit(page, browser, server);
+  await tarek.clock.setFixedTime(HEUTE);
+  const ida = await neuesMitglied(page, browser, server, 'Ida');
+  await ida.clock.setFixedTime(HEUTE);
+  // Nur wer schon einmal da war, bekommt nach Tareks Austritt den neuen Schlüssel.
+  const dabei = ida.waitForResponse('**/api/schluessel/ausweis');
+  await ida.goto('/');
+  expect((await dabei).status()).toBe(204);
+  await trageAusgabeEin(tarek, 'Hotel', '45');
+  for (const p of [page, tarek]) await p.goto('/geld');
+  await page.getByRole('button', { name: /als beglichen markieren/ }).click();
+  await knopf(page, 'Bar').click();
+  await knopf(page, 'Als beglichen eintragen').click();
+  const sagNein = async () => {
+    await knopf(tarek, 'Nein').click();
+    await knopf(tarek, 'Nichts bekommen').click();
+  };
+  await sagNein();
+  await knopf(page, 'Noch einmal fragen').click();
+  await waehleBild(page, await bilddatei(page));
+  await expect(knopf(page, 'Nachweis groß ansehen')).toBeVisible();
+  await knopf(page, 'Tarek fragen').click();
+  await sagNein();
+  await knopf(page, 'In den Chat stellen').click();
+  await knopf(page, 'Für alle sichtbar machen').click();
+  await expect(page.getByRole('link', { name: 'Steht im Chat' })).toBeVisible();
+  // Merle fragt noch einmal, und Tarek geht, ohne zu antworten.
+  await knopf(page, 'Noch einmal fragen').click();
+  await knopf(page, 'Tarek fragen').click();
+  await expect(knopf(tarek, 'Ja, bestätigen')).toBeVisible();
+  await verlasse(tarek);
+
+  await ida.goto('/chat');
+  const karte = verlauf(ida).locator('section').filter({ hasText: 'um eure Hilfe' });
+  await expect(karte).toContainText('Merle an Tarek, 15,00 €');
+  await expect(karte).toContainText('Tarek ist nicht mehr dabei, noch nicht bestätigt.');
+  await siehtBild(ida, 'Nachweis');
+
+  // Merle entscheidet jetzt allein und sieht dabei den Nachweis.
+  const kasten = page.getByRole('region', { name: 'Zahlung an Tarek' });
+  await expect(kasten).toContainText('Tarek ist nicht mehr dabei.');
+  await expect(kasten.getByRole('link', { name: 'Steht im Chat' })).toBeVisible();
+  await siehtBild(page, 'Nachweis');
+  await kasten.getByRole('button', { name: 'Ja, bestätigen' }).click();
+  await expect(karte).toContainText('Geklärt: 15,00 € sind beglichen.');
+  for (const p of [tarek, ida]) await p.context().close();
 });
 
 test('wer einen Wechsel verpasst hat, liest danach auch Kommentare und Geld', async ({

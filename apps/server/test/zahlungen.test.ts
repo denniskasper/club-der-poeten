@@ -3,6 +3,7 @@ import {
   alsZahlungsweg,
   stelleDerAusgabe,
   stelleDerZahlung,
+  type GesendeteNachricht,
   type GesendeteZahlung,
   type Ich,
   type Zahlungsweg,
@@ -81,6 +82,8 @@ const AKTIONEN = [
   'nochEinmalFragen',
   'zurueckziehen',
   'rueckgaengig',
+  // Steht nicht in der Tabelle: erst nach dem zweiten Widerspruch.
+  'inDenChat',
 ] as const;
 type Stand = 'offen' | 'ungeklaert' | 'teilbetrag' | 'bestaetigt';
 type Wer = 'zahler' | 'empfaenger' | 'dritte';
@@ -365,4 +368,56 @@ it('zeigt und nimmt ohne Sitzung nichts', async () => {
   expect((await trageEin(gast, neu())).status).toBe(401);
   expect((await tu(gast, zahlung.id, 'bestaetigen')).status).toBe(401);
   expect(await zahlungen(merle)).toMatchObject([{ status: 'offen' }]);
+});
+
+it('stellt eine Zahlung erst nach dem zweiten Widerspruch und nur einmal in den Chat', async () => {
+  const { merle, tarek, ida, ids, neu, sende } = await gruppe();
+  await sende('PUT', '/api/test/uhr', { zeit: '2031-05-04T10:00:00Z' });
+  const zahlung = neu();
+  const { id } = zahlung;
+  const stelle = async (client: Client) => (await tu(client, id, 'inDenChat')).status;
+  const karten = async (client: Client) =>
+    (await json<GesendeteNachricht[]>(client.hole('/api/nachrichten'))).filter((n) => n.zahlungId);
+  await trageEin(tarek, zahlung);
+  await tu(merle, id, 'nichtsBekommen');
+  expect(await stelle(tarek)).toBe(409);
+  await tu(tarek, id, 'nochEinmalFragen');
+  await tu(merle, id, 'teilbetrag', 300);
+  expect(await stelle(ida)).toBe(403);
+  expect(await karten(ida)).toEqual([]);
+
+  const naechste = await ida.hoereZu();
+  expect(await Promise.all([stelle(tarek), stelle(merle), stelle(tarek)])).toEqual([204, 204, 204]);
+  const gemeldet = [await naechste(), await naechste()];
+  expect(gemeldet).toContainEqual({ art: 'aenderung', bereich: 'geld' });
+  expect(gemeldet).toContainEqual({ art: 'aenderung', bereich: 'chat' });
+  const alle = await karten(ida);
+  expect(alle).toEqual([
+    {
+      id: expect.any(String),
+      von: expect.toBeOneOf([ids.tarek, ids.merle]),
+      zeit: expect.stringMatching(/^2031-05-04T10:00:/),
+      zahlungId: id,
+      reaktionen: [],
+    },
+  ]);
+  expect(await zahlungen(ida)).toMatchObject([{ id, imChat: true, status: 'teilbetrag' }]);
+
+  // Die Karte gehört zur Zahlung: Niemand löscht sie für alle oder reagiert darauf.
+  const pfad = `/api/nachrichten/${alle[0]!.id}`;
+  const bittsteller = alle[0]!.von === ids.tarek ? tarek : merle;
+  expect((await bittsteller.sende('DELETE', pfad)).status).toBe(409);
+  const inhalt = { version: 1, daten: 'x'.repeat(40) };
+  expect((await ida.sende('PUT', `${pfad}/reaktion`, { inhalt })).status).toBe(409);
+
+  // Auch geklärt bleibt sie stehen. Ist die Zahlung weg, sagt es der Chat.
+  await tu(merle, id, 'bestaetigen');
+  expect(await zahlungen(ida)).toMatchObject([{ id, imChat: true }]);
+  expect(await karten(ida)).toEqual(alle);
+  const danach = await ida.hoereZu();
+  await tu(merle, id, 'rueckgaengig');
+  expect(await danach()).toEqual({ art: 'aenderung', bereich: 'chat' });
+  expect(await danach()).toEqual({ art: 'aenderung', bereich: 'geld' });
+  expect(await karten(ida)).toEqual([{ ...alle[0], zahlungGeloescht: true }]);
+  expect(await stelle(tarek)).toBe(404);
 });

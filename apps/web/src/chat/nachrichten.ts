@@ -5,8 +5,10 @@ import {
   alsReaktion,
   stelleDerReaktion,
   stelleImChat,
+  type Ausgabeninhalt,
   type GesendeteNachricht,
   type Nachrichteninhalt,
+  type Nachweisinhalt,
   type Reaktionsinhalt,
   type Ungelesen,
   type Verschluesselt,
@@ -55,14 +57,16 @@ export async function lies<T>(
   }
 }
 
-/** Gelöschtes bleibt auch nicht im Speicher dieses Geräts, ebenso wenig Foto oder Aufnahme darin. */
+/** Gelöschtes bleibt auch nicht im Speicher dieses Geräts, ebenso wenig Bild oder Aufnahme darin. */
 export function vergiss(anfang: string) {
   for (const [stelle, { klar }] of gelesen) {
     if (!stelle.startsWith(anfang)) continue;
     gelesen.delete(stelle);
-    const { foto, sprache } = klar as Partial<Nachrichteninhalt>;
-    if (foto) vergissDatei(foto.datei.id);
-    if (sprache) vergissDatei(sprache.datei.id);
+    const { foto, sprache, beleg, nachweis } = klar as Partial<
+      Nachrichteninhalt & Ausgabeninhalt & Nachweisinhalt
+    >;
+    for (const mitDatei of [foto, sprache, beleg, nachweis])
+      if (mitDatei) vergissDatei(mitDatei.datei.id);
   }
 }
 
@@ -85,13 +89,14 @@ async function alsNachricht(
   schluessel: Gruppenschluessel[],
   gesendet: GesendeteNachricht,
 ): Promise<Nachricht> {
-  const { id, von, zeit, inhalt, antwortAuf, terminId, ausgabeId, versteckt } = gesendet;
+  const { id, von, zeit, inhalt, antwortAuf, terminId, ausgabeId, zahlungId, versteckt } = gesendet;
   const n = { id, von, zeit: zeitIso(new Date(zeit)), reaktionen: {} };
   if (terminId) return { ...n, terminId };
   if (ausgabeId) {
     if (gesendet.ausgabeGeloescht) vergiss(`geld/${ausgabeId}/`);
     return { ...n, ausgabeId, geloescht: gesendet.ausgabeGeloescht };
   }
+  if (zahlungId) return { ...n, zahlungId, geloescht: gesendet.zahlungGeloescht };
   if (!inhalt) {
     vergiss(`chat/${id}/`);
     return { ...n, geloescht: true, versteckt };

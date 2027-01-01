@@ -3,7 +3,11 @@ import { readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
   DATEI_HOECHSTENS,
+  stelleDerAusgabe,
+  stelleDesNachweises,
   stelleImChat,
+  type GesendeteAusgabe,
+  type GesendeteZahlung,
   type GesendeteNachricht,
   type Ich,
 } from '@cdp/regeln/schnittstelle';
@@ -35,9 +39,12 @@ async function neueDatei(client: Client, id: string = randomUUID()) {
   return { id, geheim };
 }
 
+const idVon = async (client: Client) => ((await (await client.hole('/api/ich')).json()) as Ich).id;
+
 async function schreibe(client: Client, datei?: string, id: string = randomUUID()) {
-  const ich = (await (await client.hole('/api/ich')).json()) as Ich;
-  const inhalt = await verschluessle(schluessel, stelleImChat(id, ich.id), { text: '' });
+  const inhalt = await verschluessle(schluessel, stelleImChat(id, await idVon(client)), {
+    text: '',
+  });
   const antwort = await client.sende('POST', '/api/nachrichten', { id, inhalt, datei });
   return { id, status: antwort.status };
 }
@@ -153,3 +160,155 @@ it('räumt nach einem Tag auf, was niemand abgeschickt hat, und sonst nichts', a
   );
   expect(await readFile(join(dateien, benutzt.id))).toEqual(Buffer.from(benutzt.geheim));
 });
+
+/** Eine Ausgabe über 20 €, von Merle für sich und Tarek bezahlt. */
+async function neueAusgabe(merle: Client, tarek: Client, datei?: string) {
+  const [von, mit] = await Promise.all([merle, tarek].map(idVon));
+  const id = randomUUID();
+  const klar = { titel: 'Hotel' };
+  const inhalt = await verschluessle(schluessel, stelleDerAusgabe(id, von!), klar);
+  return { id, inhalt, betrag: 2000, bezahltVon: von, fuer: [von, mit], datei };
+}
+const ausgaben = async (client: Client) =>
+  (await (await client.hole('/api/ausgaben')).json()) as GesendeteAusgabe[];
+
+it('hebt einen Beleg auf, bis die Ausgabe gelöscht wird', async () => {
+  const { merle, tarek, dateien } = await gruppe();
+  const { id, geheim } = await neueDatei(merle);
+  const ausgabe = await neueAusgabe(merle, tarek, id);
+  const trageEin = (client: Client, neu: object) => client.sende('POST', '/api/ausgaben', neu);
+  // Fremde oder unbekannte Dateien gelten nicht, und dann entsteht auch keine Ausgabe.
+  expect((await trageEin(tarek, ausgabe)).status).toBe(409);
+  expect((await trageEin(merle, { ...ausgabe, datei: randomUUID() })).status).toBe(409);
+  expect(await ausgaben(merle)).toEqual([]);
+  expect(await verlauf(merle)).toEqual([]);
+
+  expect((await trageEin(merle, ausgabe)).status).toBe(201);
+  // Kam nur die Antwort nicht an, schickt das Gerät alles noch einmal.
+  expect((await ladeHoch(merle, id, geheim)).status).toBe(204);
+  expect((await trageEin(merle, ausgabe)).status).toBe(201);
+  expect(await ausgaben(tarek)).toHaveLength(1);
+  const antwort = await tarek.hole(`/api/dateien/${id}`);
+  expect(new Uint8Array(await antwort.arrayBuffer())).toEqual(geheim);
+
+  const pfad = `/api/ausgaben/${ausgabe.id}`;
+  expect((await tarek.sende('DELETE', pfad)).status).toBe(403);
+  expect(await status(tarek, id)).toBe(200);
+  expect((await merle.sende('DELETE', pfad)).status).toBe(204);
+  expect(await status(merle, id)).toBe(404);
+  expect(await readdir(dateien)).toEqual([]);
+  expect((await merle.sende('DELETE', pfad)).status).toBe(204);
+});
+
+/** Tarek hat Merle 10 € gegeben, und sie hat nichts bekommen. Ida ist nicht beteiligt. */
+async function ungeklaert() {
+  const gruppeMitIda = await gruppe();
+  const { merle, tarek } = gruppeMitIda;
+  const ida = await gruppeMitIda.mitglied('Ida');
+  await merle.sende('POST', '/api/ausgaben', await neueAusgabe(merle, tarek));
+  const [an, von] = await Promise.all([merle, tarek].map(idVon));
+  const id = randomUUID();
+  const zahlung = { id, von, an, betrag: 1000, art: 'bar' };
+  expect((await tarek.sende('POST', '/api/zahlungen', zahlung)).status).toBe(201);
+  const tu = async (client: Client, aktion: string, mehr: object = {}) =>
+    (await client.sende('POST', `/api/zahlungen/${id}/aktion`, { aktion, ...mehr })).status;
+  const widersprich = async () => expect(await tu(merle, 'nichtsBekommen')).toBe(204);
+  await widersprich();
+  /** Ein Nachweis, wie ihn die App schickt, zur schon hochgeladenen Datei. */
+  const nachweis = async (datei: string) => {
+    const foto = { datei: { id: datei, version: 1, typ: 'image/jpeg' }, breite: 3, hoehe: 4 };
+    const stelle = stelleDesNachweises(id, von!);
+    return { datei, inhalt: await verschluessle(schluessel, stelle, { nachweis: foto }) };
+  };
+  const sieh = async (client: Client) =>
+    ((await (await client.hole('/api/zahlungen')).json()) as GesendeteZahlung[])[0];
+  return { ...gruppeMitIda, ida, id, tu, widersprich, nachweis, sieh };
+}
+
+it('gibt einen Nachweis nur den beiden Beteiligten, bis er im Chat steht', async () => {
+  const { merle, tarek, ida, tu, widersprich, nachweis, sieh } = await ungeklaert();
+  const { id, geheim } = await neueDatei(tarek);
+  // Schon vor dem Fragen bekommt ihn niemand sonst.
+  expect(await status(tarek, id)).toBe(200);
+  for (const client of [merle, ida]) expect(await status(client, id)).toBe(404);
+
+  const neu = await nachweis(id);
+  expect(await tu(tarek, 'nochEinmalFragen', { nachweis: neu })).toBe(204);
+  for (const client of [merle, tarek]) {
+    expect((await sieh(client))!.nachweis).toEqual(neu.inhalt);
+    const antwort = await client.hole(`/api/dateien/${id}`);
+    expect(new Uint8Array(await antwort.arrayBuffer())).toEqual(geheim);
+  }
+  // Ida erfährt nicht einmal, dass es einen gibt.
+  expect(await sieh(ida)).toMatchObject({ status: 'offen' });
+  expect(await sieh(ida)).not.toHaveProperty('nachweis');
+  expect(await status(ida, id)).toBe(404);
+
+  await widersprich();
+  expect(await status(ida, id)).toBe(404);
+  expect(await tu(merle, 'inDenChat')).toBe(204);
+  expect(await sieh(ida)).toMatchObject({ imChat: true, nachweis: neu.inhalt });
+  expect(await status(ida, id)).toBe(200);
+});
+
+it('behält, ersetzt oder entfernt den Nachweis beim nächsten Fragen', async () => {
+  const { merle, tarek, dateien, tu, widersprich, nachweis, sieh } = await ungeklaert();
+  const erste = await neueDatei(tarek);
+  const neu = await nachweis(erste.id);
+  await tu(tarek, 'nochEinmalFragen', { nachweis: neu });
+  await widersprich();
+  expect(await tu(tarek, 'nochEinmalFragen')).toBe(204);
+  expect((await sieh(merle))!.nachweis).toEqual(neu.inhalt);
+  expect(await status(merle, erste.id)).toBe(200);
+
+  await widersprich();
+  const zweite = await neueDatei(tarek);
+  const ersatz = await nachweis(zweite.id);
+  expect(await tu(tarek, 'nochEinmalFragen', { nachweis: ersatz })).toBe(204);
+  expect((await sieh(merle))!.nachweis).toEqual(ersatz.inhalt);
+  expect(await readdir(dateien)).toEqual([zweite.id]);
+
+  await widersprich();
+  expect(await tu(tarek, 'nochEinmalFragen', { nachweis: null })).toBe(204);
+  expect(await sieh(merle)).not.toHaveProperty('nachweis');
+  expect(await readdir(dateien)).toEqual([]);
+});
+
+it('nimmt als Nachweis nur eine eigene, freie und verschlüsselte Datei', async () => {
+  const { merle, tarek, tu, nachweis, sieh } = await ungeklaert();
+  const fremd = await nachweis((await neueDatei(merle)).id);
+  const benutzt = await neueDatei(tarek);
+  await schreibe(tarek, benutzt.id);
+  const frei = await nachweis((await neueDatei(tarek)).id);
+  const frage = (neu: unknown) => tu(tarek, 'nochEinmalFragen', { nachweis: neu });
+  for (const falsch of [
+    fremd,
+    await nachweis(benutzt.id),
+    await nachweis(randomUUID()),
+    { ...frei, inhalt: { ...frei.inhalt, version: 2 } },
+  ])
+    expect(await frage(falsch)).toBe(409);
+  for (const falsch of ['bild', { datei: frei.datei }, { ...frei, foto: 'Kontoauszug' }])
+    expect(await frage(falsch)).toBe(400);
+  expect(await tu(tarek, 'zurueckziehen', { nachweis: frei })).toBe(400);
+  expect(await sieh(merle)).toMatchObject({ status: 'ungeklaert' });
+  expect(await frage(frei)).toBe(204);
+});
+
+it.each(['zurueckziehen', 'rueckgaengig'])(
+  'entfernt beim Löschen der Zahlung auch den Nachweis (%s)',
+  async (aktion) => {
+    const { merle, tarek, dateien, tu, nachweis } = await ungeklaert();
+    const { id } = await neueDatei(tarek);
+    await tu(tarek, 'nochEinmalFragen', { nachweis: await nachweis(id) });
+    if (aktion === 'rueckgaengig') {
+      expect(await tu(merle, 'bestaetigen')).toBe(204);
+      expect(await status(merle, id)).toBe(200);
+    }
+    const wer = aktion === 'rueckgaengig' ? merle : tarek;
+    expect(await tu(wer, aktion)).toBe(204);
+    expect(await status(merle, id)).toBe(404);
+    expect(await readdir(dateien)).toEqual([]);
+    expect(await tu(wer, aktion)).toBe(204);
+  },
+);

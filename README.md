@@ -53,8 +53,8 @@ löschen. In Playwright legt `server.schreibeAls(…)` auch tausende auf einmal 
 Eigene Nachrichten gehen über `src/chat/postausgang.ts` hinaus. Bis der Server sie bestätigt, liegen
 sie verschlüsselt auf dem Gerät, Fotos und Aufnahmen daneben in `src/geraet/dateiablage.ts`. Beim
 Abmelden und beim Verlassen der Gruppe verschwinden sie.
-Ausgaben und Terminkarten zählen beim Ungelesenen mit. Solange eine davon noch nicht geladen ist,
-gilt nichts als gelesen.
+Ausgaben, Terminkarten und Zahlungen im Chat zählen beim Ungelesenen mit. Solange davon etwas noch
+nicht geladen ist, gilt nichts als gelesen.
 
 Zeitabhängiges im Server fragt `uhr.jetzt()`, nie `new Date()`. In Playwright stellt
 `server.stelleUhr(…)` diese Uhr, in Servertests `PUT /api/test/uhr`.
@@ -70,14 +70,15 @@ Ausgaben, zählt dieses Mitglied nicht. Seine Termine dürfen dann alle ändern 
 
 Ein Termin steht mit einer eigenen Zeile in `nachrichten` im Chat. Sie trägt statt eines
 verschlüsselten Inhalts nur die Kennung des Termins, und die Terminkarte zeigt immer dessen
-aktuellen Stand. Genauso steht jede neue Ausgabe mit einer eigenen Zeile darin. In Playwright holt
-`neuesMitglied(…)` aus `e2e/gruppe.ts` weitere Mitglieder dazu, deren Gerät den Chat schon lesen
-kann.
+aktuellen Stand. Genauso stehen darin jede neue Ausgabe und jede Zahlung, zu der jemand die Gruppe
+um Hilfe bittet. In Playwright holt `neuesMitglied(…)` aus `e2e/gruppe.ts` weitere Mitglieder dazu,
+deren Gerät den Chat schon lesen kann.
 
 Was bei einer Zahlung in welchem Stand geht und für wen, steht in `@cdp/regeln/zahlungen`. Der Server
 führt es aus, sperrt dabei die Zahlung und lehnt alles andere ab. Hat eine der beiden Personen die
-Gruppe verlassen, entscheidet die andere allein. Gelöschte Zahlungen bleiben als
-leere Zeile, damit ein wiederholtes Senden sie nicht zurückbringt.
+Gruppe verlassen, entscheidet die andere allein und stellt nichts mehr in den Chat. Was dort schon
+steht, bleibt samt Nachweis für alle sichtbar. Gelöschte Zahlungen bleiben als leere Zeile, damit ein
+wiederholtes Senden sie nicht zurückbringt.
 
 Push-Nachrichten verschickt der Server mit `push.sendeAnAlleAusser(…)` oder `push.sendeAn(…)`, wie
 `melde` erst nach dem Speichern. Was sie sagen, steht allein in `src/push/anlaesse.ts`: Mitglied und
@@ -100,10 +101,10 @@ Inhalte und E-Mail-Adressen enthalten.
 
 ## Verschlüsseln
 
-Texte, Fotos, Sprachnachrichten und Reaktionen im Chat, Kommentare, die Titel von Ausgaben und der
-Freitext zur Zahlungsart kann der Server nicht lesen. Der Schlüssel entsteht in der App des ersten
-Mitglieds, liegt in `src/geraet/schluesselspeicher.ts` und wandert als QR-Code auf andere Geräte. Der
-Server kennt davon Version und Kennung.
+Texte, Fotos, Sprachnachrichten und Reaktionen im Chat, Kommentare, Titel und Belege von Ausgaben,
+Nachweise und den Freitext zur Zahlungsart kann der Server nicht lesen. Der Schlüssel entsteht in der
+App des ersten Mitglieds, liegt in `src/geraet/schluesselspeicher.ts` und wandert als QR-Code auf
+andere Geräte. Der Server kennt davon Version und Kennung.
 
 Wird ein Gerät abgemeldet oder verlässt jemand die Gruppe, sperrt der Server den Schlüssel für alles
 Weitere. Ein verbleibendes Gerät erzeugt dann von selbst den nächsten und legt ihn für jedes andere
@@ -131,9 +132,8 @@ darf, prüft `apps/server/test/chat.test.ts`. Beim Laden nennt `schluesselFuer(�
 holt einen fehlenden nach. Gibt es nur wenige mögliche Inhalte, verrät sie schon
 ihre Länge. `alsReaktion` füllt sie deshalb auf.
 
-Fotos und andere Dateien gehen verschlüsselt und getrennt vom Inhalt zum Server, jede mit
-höchstens `DATEI_HOECHSTENS` Bytes. Sprachnachrichten nehmen denselben Weg, und Belege und Nachweise
-können ihn auch benutzen:
+Fotos und andere Dateien gehen verschlüsselt und getrennt vom Inhalt zum Server, jede mit höchstens
+`DATEI_HOECHSTENS` Bytes. Sprachnachrichten, Belege und Nachweise nehmen denselben Weg:
 
 1. Die App verschlüsselt mit `packe(schluessel, id, blob)` aus `src/server/dateien.ts` und lädt das
    Paket mit `ladeHoch(…)` hoch, beides im selben `mitSchluessel(…)` wie das Senden des Inhalts.
@@ -143,6 +143,9 @@ können ihn auch benutzen:
    `dateien.benutze(…)` mit der Version des Inhalts auf und beim Löschen `dateien.loesche(…)`, beides in seiner Transaktion.
 3. Angezeigt wird sie mit `useDatei(…)` und `useAdresse(…)`. Ist der Inhalt gelöscht, entfernt
    `vergissDatei(id)` sie aus dem Speicher des Geräts.
+
+Wer eine Datei bekommt, entscheidet `sichtbarFuer` in `src/bereiche/dateien.ts`: alle Mitglieder,
+einen Nachweis aber nur die beiden Beteiligten, bis die Zahlung im Chat steht.
 
 Was nach einem Tag zu keinem Inhalt gehört, löscht der Server beim nächsten Hochladen. Die Dateien
 liegen im Ordner `DATEIEN`, bei `pnpm dev` in `apps/server/dateien`.

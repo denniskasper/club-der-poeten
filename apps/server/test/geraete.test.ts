@@ -6,6 +6,7 @@ import {
   stelleDerAusgabe,
   stelleDerReaktion,
   stelleDerZahlung,
+  stelleDesNachweises,
   stelleImChat,
   type Empfaenger,
   type Geraet,
@@ -291,6 +292,114 @@ it('nimmt eine Nachricht nur mit einer Datei an, die denselben Schlüssel hat', 
   expect(await json(tarek.hole('/api/nachrichten'))).toEqual([]);
   expect(await ladeHoch(neuer)).toBe(204);
   expect(await schreibe(neuer)).toBe(201);
+});
+
+/** Tarek schuldet Merle 10 €, und laut Merle ist seine Zahlung nicht angekommen. */
+async function ungeklaert({ handy, tarek }: Awaited<ReturnType<typeof gruppe>>) {
+  const { id: an } = await json<Ich>(handy.hole('/api/ich'));
+  const { id: von } = await json<Ich>(tarek.hole('/api/ich'));
+  const ausgabe = randomUUID();
+  const klar = { titel: 'Hotel' };
+  const inhalt = await verschluessle(handy.bekannte[0]!, stelleDerAusgabe(ausgabe, an), klar);
+  const neu = { id: ausgabe, inhalt, betrag: 1000, bezahltVon: an, fuer: [von] };
+  expect(await status(handy.sende('POST', '/api/ausgaben', neu))).toBe(201);
+  const id = randomUUID();
+  const zahlung = { id, von, an, betrag: 1000, art: 'bar' };
+  expect(await status(tarek.sende('POST', '/api/zahlungen', zahlung))).toBe(201);
+  const tu = (client: Client, aktion: string, mehr: object = {}) =>
+    status(client.sende('POST', `/api/zahlungen/${id}/aktion`, { aktion, ...mehr }));
+  expect(await tu(handy, 'nichtsBekommen')).toBe(204);
+  const ladeHoch = async (mit: Gruppenschluessel, datei: string) => {
+    const geheim = await verschluessleDatei(mit, datei, new TextEncoder().encode('Ein Bild'));
+    return status(tarek.sende('PUT', `/api/dateien/${datei}?version=${mit.version}`, geheim));
+  };
+  const frage = async (mit: Gruppenschluessel, datei: string) => {
+    const foto = { datei: { id: datei, version: mit.version, typ: 'image/jpeg' } };
+    const nachweis = await verschluessle(mit, stelleDesNachweises(id, von), { nachweis: foto });
+    return tu(tarek, 'nochEinmalFragen', { nachweis: { datei, inhalt: nachweis } });
+  };
+  return { id, von, an, tu, ladeHoch, frage };
+}
+
+it('nimmt Beleg und Nachweis nur mit dem aktuellen Schlüssel an, Bild und Inhalt mit demselben', async () => {
+  const server = await gruppe();
+  const { handy, laptop, tarek, schluessel } = server;
+  const { von, an, tu, ladeHoch, frage } = await ungeklaert(server);
+  const [beleg, nachweis] = [randomUUID(), randomUUID()];
+  const trageEin = async (mit: Gruppenschluessel) => {
+    const inhalt = await verschluessle(mit, stelleDerAusgabe(beleg, von), { titel: 'Eis' });
+    const ausgabe = { id: beleg, inhalt, betrag: 800, bezahltVon: von, fuer: [von, an] };
+    return status(tarek.sende('POST', '/api/ausgaben', { ...ausgabe, datei: beleg }));
+  };
+  const wege = [
+    { datei: beleg, sende: trageEin, ok: 201 },
+    { datei: nachweis, sende: (mit: Gruppenschluessel) => frage(mit, nachweis), ok: 204 },
+  ];
+  for (const { datei } of wege) expect(await ladeHoch(schluessel, datei)).toBe(204);
+
+  // Der Schlüssel wechselt zwischen Hochladen und Absenden.
+  await laptop.sende('DELETE', '/api/sitzung');
+  for (const { sende } of wege) expect(await sende(schluessel)).toBe(409);
+  expect(await status(tarek.sende('POST', '/api/schluessel', await tarek.wechsle()))).toBe(204);
+  await tarek.holeNach();
+  const neuer = tarek.bekannte[0]!;
+  for (const { datei, sende, ok } of wege) {
+    expect(await sende(schluessel)).toBe(409);
+    // Das Bild liegt noch mit dem alten da.
+    expect(await sende(neuer)).toBe(409);
+    expect(await ladeHoch(neuer, datei)).toBe(204);
+    expect(await sende(neuer)).toBe(ok);
+  }
+  expect(await json<GesendeteAusgabe[]>(handy.hole('/api/ausgaben'))).toHaveLength(2);
+  const [zahlung] = await json<GesendeteZahlung[]>(handy.hole('/api/zahlungen'));
+  expect(zahlung).toMatchObject({ status: 'offen', nachweis: { version: 2 } });
+
+  // Ohne neues Bild braucht das Fragen keinen Schlüssel, und der frühere Nachweis bleibt.
+  expect(await tu(handy, 'nichtsBekommen')).toBe(204);
+  await handy.sende('DELETE', '/api/sitzung');
+  expect(await tu(tarek, 'nochEinmalFragen')).toBe(204);
+  expect(await status(tarek.hole(`/api/dateien/${nachweis}`))).toBe(200);
+});
+
+it.each(['zahler', 'empfaenger'] as const)(
+  'lässt Karte und Nachweis im Chat stehen, wenn der %s die Gruppe verlässt',
+  async (geht) => {
+    const server = await gruppe();
+    const { handy, tarek, mitglied, schluessel } = server;
+    const ida = await mitZugang(await mitglied('Ida'), schluessel);
+    const { id, tu, ladeHoch, frage } = await ungeklaert(server);
+    const datei = randomUUID();
+    await ladeHoch(schluessel, datei);
+    expect(await frage(schluessel, datei)).toBe(204);
+    expect(await tu(handy, 'nichtsBekommen')).toBe(204);
+    expect(await tu(handy, 'inDenChat')).toBe(204);
+    const [weg, bleibt] = geht === 'zahler' ? [tarek, handy] : [handy, tarek];
+    expect(await status(weg.sende('DELETE', '/api/ich'))).toBe(204);
+
+    for (const pfad of [`dateien/${datei}`, 'zahlungen', 'ausgaben'])
+      expect(await status(weg.hole(`/api/${pfad}`)), pfad).toBe(401);
+    for (const client of [bleibt, ida]) {
+      expect(await status(client.hole(`/api/dateien/${datei}`))).toBe(200);
+      const zahlungen = await json<GesendeteZahlung[]>(client.hole('/api/zahlungen'));
+      expect(zahlungen).toMatchObject([{ id, imChat: true, nachweis: { version: 1 } }]);
+      const verlauf = await json<GesendeteNachricht[]>(client.hole('/api/nachrichten'));
+      expect(verlauf.filter((n) => n.zahlungId === id)).toHaveLength(1);
+    }
+    // Zieht das verbliebene Mitglied sie zurück, verschwindet auch das Bild.
+    expect(await tu(bleibt, 'zurueckziehen')).toBe(204);
+    expect(await status(ida.hole(`/api/dateien/${datei}`))).toBe(404);
+  },
+);
+
+it('stellt nichts mehr in den Chat, wenn das verbliebene Mitglied allein entscheidet', async () => {
+  const server = await gruppe();
+  const { handy, tarek } = server;
+  const { tu } = await ungeklaert(server);
+  expect(await tu(tarek, 'nochEinmalFragen')).toBe(204);
+  expect(await tu(handy, 'nichtsBekommen')).toBe(204);
+  expect(await status(tarek.sende('DELETE', '/api/ich'))).toBe(204);
+  expect(await tu(handy, 'inDenChat')).toBe(403);
+  expect(await tu(handy, 'bestaetigen')).toBe(204);
 });
 
 it('hebt den neuesten Schlüssel auf, auch wenn ein Gerät mehrere Wechsel verpasst hat', async () => {

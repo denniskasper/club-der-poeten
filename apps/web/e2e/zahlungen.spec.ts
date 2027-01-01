@@ -1,4 +1,5 @@
 import type { Browser, Locator, Page } from '@playwright/test';
+import { bilddatei, waehleBild } from './bild';
 import { neuesMitglied } from './gruppe';
 import { expect, test } from './hilfe';
 
@@ -161,12 +162,11 @@ test('eine Ungeklärte Zahlung bleibt bei beiden stehen, bis sie geklärt ist', 
     await expect(p.getByRole('button', { name: /als beglichen markieren/ })).toHaveCount(0);
   }
   await knopf(kasten(tarek), 'Noch einmal fragen').click();
+  await knopf(kasten(tarek), 'Merle fragen').click();
   await expect(kasten(page)).toContainText('Schau bitte noch einmal nach: Ist das Geld da?');
   await knopf(kasten(page), 'Nein').click();
   await knopf(kasten(page), 'Nichts bekommen').click();
   await expect(kasten(tarek)).toContainText('weiterhin nicht bekommen');
-  // In den Chat stellen kommt noch.
-  await expect(knopf(tarek, 'In den Chat stellen')).toHaveCount(0);
 
   await knopf(kasten(tarek), 'Zahlung zurückziehen').click();
   await knopf(kasten(tarek), 'Wirklich zurückziehen').click();
@@ -215,6 +215,7 @@ test('stimmt der Zahler einem Teilbetrag zu, bleibt der Rest als Schuld', async 
   await expect(kasten(tarek)).toContainText('Laut Merle sind von deinen 15,00 € nur 5,00 €');
   await expect(geld(tarek, 'Geld, 1 zu klären')).toBeVisible();
   await knopf(kasten(tarek), 'Nein, widersprechen').click();
+  await knopf(kasten(tarek), 'Merle fragen').click();
 
   await expect(kasten(page)).toContainText('Schau bitte noch einmal nach');
   await melde('12,50');
@@ -251,4 +252,152 @@ test('kommt etwas nicht an oder zu spät, erklärt es die App', async ({ page, b
   await expect(tarek.getByRole('alert')).toContainText('Hier hat sich gerade etwas geändert.');
   await expect(eintrag(page, 'Beglichen, bestätigt von Merle')).toBeVisible();
   await tarek.context().close();
+});
+
+const karte = (page: Page) =>
+  page.getByRole('log', { name: 'Chat' }).locator('section').filter({ hasText: 'um eure Hilfe' });
+const nachweis = (wo: Page | Locator) => knopf(wo, 'Nachweis groß ansehen');
+
+test('ein Nachweis bleibt unter den beiden, bis einer die Gruppe um Hilfe bittet', async ({
+  page,
+  browser,
+  server,
+}) => {
+  const tarek = await zuZweit(page, browser, server);
+  const ida = await neuesMitglied(page, browser, server, 'Ida');
+  await ida.clock.setFixedTime(HEUTE);
+  const adresse = new URL(page.url()).origin;
+  await ida.goto(`${adresse}/geld`);
+  const sagNein = async () => {
+    await knopf(kasten(page), 'Nein').click();
+    await knopf(kasten(page), 'Nichts bekommen').click();
+  };
+  await trageEin(tarek, 'PayPal');
+  await sagNein();
+  // Nach dem ersten Widerspruch klären es die beiden noch unter sich.
+  await expect(kasten(tarek)).toBeVisible();
+  for (const p of [page, tarek]) await expect(knopf(p, 'In den Chat stellen')).toHaveCount(0);
+
+  await knopf(kasten(tarek), 'Noch einmal fragen').click();
+  await waehleBild(tarek, await bilddatei(tarek));
+  await expect(nachweis(tarek)).toBeVisible();
+  const hochgeladen = tarek.waitForRequest(/\/api\/dateien\//);
+  const gefragt = tarek.waitForRequest(/\/aktion$/);
+  await knopf(kasten(tarek), 'Merle fragen').click();
+  // Verschlüsselt: weder ein JPEG noch seine Maße.
+  expect((await hochgeladen).postDataBuffer()!.subarray(0, 2).toString('hex')).not.toBe('ffd8');
+  expect((await gefragt).postData()).not.toMatch(/breite|image/);
+  const datei = new URL((await hochgeladen).url()).pathname;
+
+  await expect(kasten(page)).toContainText('Schau bitte noch einmal nach');
+  await nachweis(kasten(page)).click();
+  const gross = page.getByRole('dialog', { name: 'Nachweis' });
+  await expect(gross.getByRole('img', { name: 'Nachweis' })).toBeVisible();
+  await knopf(gross, 'Schließen').click();
+  await expect(gross).toBeHidden();
+  const darf = async (p: Page) => (await p.request.get(adresse + datei)).status();
+  expect(await darf(page)).toBe(200);
+  expect(await darf(ida)).toBe(404);
+
+  await sagNein();
+  await expect(kasten(tarek)).toContainText('weiterhin nicht bekommen');
+  await expect(eintrag(ida, 'Ungeklärt, laut Merle nichts angekommen')).toBeVisible();
+  await expect(knopf(ida, 'In den Chat stellen')).toHaveCount(0);
+  await ida.goto(`${adresse}/chat`);
+  await expect(ida.getByRole('log', { name: 'Chat' })).toContainText('Hotel');
+
+  // Erst die Rückfrage, dann sehen es alle.
+  await knopf(tarek, 'In den Chat stellen').click();
+  await expect(kasten(tarek)).toContainText(
+    'Alle sehen dann Betrag und Datum und das Bild vom Nachweis.',
+  );
+  await knopf(tarek, 'Abbrechen').click();
+  await expect(knopf(page, 'In den Chat stellen')).toBeVisible();
+  await expect(karte(ida)).toHaveCount(0);
+  expect(await darf(ida)).toBe(404);
+  await knopf(tarek, 'In den Chat stellen').click();
+  await knopf(tarek, 'Für alle sichtbar machen').click();
+  for (const p of [page, tarek])
+    await expect(p.getByRole('link', { name: 'Steht im Chat' })).toBeVisible();
+  await expect(karte(ida)).toContainText('Tarek bittet um eure Hilfe');
+  await expect(karte(ida)).toContainText('Tarek an Merle, 15,00 €');
+  await expect(karte(ida)).toContainText('Laut Merle ist nichts angekommen.');
+  await expect(ida.getByRole('link', { name: 'Unter Geld klären' })).toHaveCount(0);
+  await nachweis(karte(ida)).click();
+  await expect(ida.getByRole('img', { name: 'Nachweis' })).toBeVisible();
+  await ida.keyboard.press('Escape');
+
+  // Die Karte folgt jedem Schritt. Der frühere Nachweis liegt beim nächsten Fragen schon bereit.
+  await knopf(kasten(tarek), 'Noch einmal fragen').click();
+  await expect(nachweis(tarek)).toBeVisible();
+  await expect(kasten(tarek)).toContainText('Einen Nachweis sehen dort alle.');
+  await knopf(kasten(tarek), 'Nachweis entfernen').click();
+  await knopf(kasten(tarek), 'Merle fragen').click();
+  await expect(karte(ida)).toContainText('Merle schaut noch einmal nach.');
+  await expect(nachweis(ida)).toHaveCount(0);
+  expect(await darf(tarek)).toBe(404);
+
+  await knopf(kasten(page), 'Ja, bestätigen').click();
+  await expect(karte(ida)).toContainText('Geklärt: 15,00 € sind angekommen.');
+  await knopf(page, 'Rückgängig machen').click();
+  await expect(ida.getByText('Zahlung zurückgezogen')).toBeVisible();
+  await expect(karte(ida)).toHaveCount(0);
+  await tarek.context().close();
+  await ida.context().close();
+});
+
+test('auch ohne Schlüssel sagt die App, dass alle den Nachweis sehen werden', async ({
+  page,
+  browser,
+  server,
+}) => {
+  const tarek = await zuZweit(page, browser, server);
+  const sagNein = async () => {
+    await knopf(kasten(page), 'Nein').click();
+    await knopf(kasten(page), 'Nichts bekommen').click();
+  };
+  await trageEin(tarek, 'Bar');
+  await sagNein();
+  await expect(kasten(tarek)).toBeVisible();
+
+  // Ob sein Gerät den Schlüssel hat, ist noch offen. Trotzdem fragt die App erst nach dem Nachweis.
+  await tarek.route('**/api/schluessel', (r) => r.abort());
+  await tarek.reload();
+  await knopf(kasten(tarek), 'Noch einmal fragen').click();
+  await expect(knopf(kasten(tarek), 'Merle fragen')).toBeVisible();
+  await expect(tarek.getByText('Nachweis (freiwillig)')).toBeVisible();
+  await tarek.unroute('**/api/schluessel');
+  await tarek.reload();
+  await knopf(kasten(tarek), 'Noch einmal fragen').click();
+  await waehleBild(tarek, await bilddatei(tarek));
+  await expect(nachweis(tarek)).toBeVisible();
+  await knopf(kasten(tarek), 'Merle fragen').click();
+  await expect(nachweis(kasten(page))).toBeVisible();
+
+  // Merles zweites Gerät ist angemeldet, hat den Schlüssel aber noch nicht.
+  const { cookies } = await page.context().storageState();
+  const kontext = await browser.newContext({ storageState: { cookies, origins: [] } });
+  const neu = await kontext.newPage();
+  await neu.clock.setFixedTime(HEUTE);
+  await neu.goto(`${new URL(page.url()).origin}/geld`);
+  await expect(kasten(neu)).toContainText('Dieses Gerät kann den Nachweis nicht lesen');
+  await sagNein();
+  await knopf(neu, 'In den Chat stellen').click();
+  await expect(kasten(neu)).toContainText(
+    'Alle sehen dann Betrag und Datum und das Bild vom Nachweis.',
+  );
+  await knopf(neu, 'Für alle sichtbar machen').click();
+  await expect(neu.getByRole('link', { name: 'Steht im Chat' })).toBeVisible();
+
+  // Die Karte kennt auch „Noch nicht da“ und das Zurückziehen.
+  await knopf(kasten(tarek), 'Noch einmal fragen').click();
+  await knopf(kasten(tarek), 'Merle fragen').click();
+  await knopf(kasten(neu), 'Nein').click();
+  await knopf(kasten(neu), 'Noch nicht da, frag in 2 Tagen').click();
+  await page.goto('/chat');
+  await expect(karte(page)).toContainText('Bei Merle ist das Geld noch nicht da.');
+  await knopf(tarek, 'Zurückziehen').click();
+  await expect(page.getByText('Zahlung zurückgezogen')).toBeVisible();
+  await expect(karte(page)).toHaveCount(0);
+  for (const p of [neu, tarek]) await p.context().close();
 });
