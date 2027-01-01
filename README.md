@@ -81,14 +81,16 @@ Für einen weiteren verschlüsselten Inhalt verschlüsselt die App mit `verschlu
 `alsReaktion` füllt sie deshalb auf.
 
 Fotos und andere Dateien gehen verschlüsselt und getrennt vom Inhalt zum Server, jede mit
-höchstens `DATEI_HOECHSTENS` Bytes. Sprachnachrichten, Belege und Nachweise benutzen denselben Weg:
+höchstens `DATEI_HOECHSTENS` Bytes. Sprachnachrichten, Belege und Nachweise können
+denselben Weg benutzen:
 
 1. Die App lädt mit `ladeHoch(id, blob)` aus `src/server/dateien.ts` hoch und legt den
    `Dateiverweis`, den sie zurückbekommt, in den verschlüsselten Inhalt. Daneben nennt sie dem Server
    die `id`.
 2. Der Bereich im Server hat dafür eine Spalte, die auf `dateien` zeigt. Er ruft beim Speichern
    `dateien.benutze(…)` auf und beim Löschen `dateien.loesche(…)`, beides in seiner Transaktion.
-3. Angezeigt wird sie mit `useDatei(…)` und `useAdresse(…)`.
+3. Angezeigt wird sie mit `useDatei(…)` und `useAdresse(…)`. Ist der Inhalt gelöscht, entfernt
+   `vergissDatei(id)` sie aus dem Speicher des Geräts.
 
 Was nach einem Tag zu keinem Inhalt gehört, löscht der Server beim nächsten Hochladen. Die Dateien
 liegen im Ordner `DATEIEN`, bei `pnpm dev` in `apps/server/dateien`.

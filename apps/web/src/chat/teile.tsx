@@ -287,6 +287,9 @@ export function Eingabe({
 }) {
   const [text, setText] = useState('');
   const [foto, setFoto] = useState<Bilddatei>();
+  /** Auf dem Weg zur Vorschau: Kamera oder Auswahl ist offen, oder das Foto wird noch verkleinert. */
+  const [fotoKommt, setFotoKommt] = useState<'auswahl' | 'verkleinern'>();
+  const verkleinert = fotoKommt === 'verkleinern';
   const [fehler, setFehler] = useState('');
   const datei = useRef<HTMLInputElement>(null);
   const kamera = useRef<HTMLInputElement>(null);
@@ -306,7 +309,7 @@ export function Eingabe({
   }>(undefined);
 
   async function abschicken() {
-    if (!bereit || laeuft) return;
+    if (!bereit || laeuft || verkleinert) return;
     const neu = text.trim();
     const antwortAuf = chat.antwortAuf?.id;
     const alt = gescheitert.current;
@@ -342,10 +345,17 @@ export function Eingabe({
     chat.setAntwortAuf(undefined);
   }
 
+  function oeffne(auswahl: HTMLInputElement) {
+    setFotoKommt('auswahl');
+    auswahl.oncancel = () => setFotoKommt(undefined);
+    auswahl.click();
+  }
+
   async function uebernimm(e: ChangeEvent<HTMLInputElement>) {
     const gewaehlt = e.target.files?.[0];
     e.target.value = '';
-    if (!gewaehlt) return;
+    if (!gewaehlt) return setFotoKommt(undefined);
+    setFotoKommt('verkleinern');
     try {
       setFoto(await verkleinere(gewaehlt));
       setFehler('');
@@ -353,13 +363,15 @@ export function Eingabe({
       if (matchMedia('(pointer: fine)').matches) textfeld.current?.focus();
     } catch {
       setFehler(FOTO_FEHLER);
+    } finally {
+      setFotoKommt(undefined);
     }
   }
 
   return (
     <form
       className={className}
-      data-entwurf={bereit || !!chat.antwortAuf || undefined}
+      data-entwurf={bereit || !!fotoKommt || !!chat.antwortAuf || undefined}
       onSubmit={(e) => {
         e.preventDefault();
         void abschicken();
@@ -412,14 +424,14 @@ export function Eingabe({
         {/* Am Handy liegen die Knöpfe im Textfeld und machen beim Schreiben Platz. */}
         {IM_CHAT.fotos && (
           <div
-            className={`flex shrink-0 max-sm:absolute max-sm:right-14 max-sm:bottom-0 max-sm:transition-opacity max-sm:duration-150 sm:gap-2 ${text ? 'max-sm:invisible max-sm:opacity-0' : ''}`}
+            className={`flex shrink-0 pointer-coarse:absolute pointer-coarse:right-14 pointer-coarse:bottom-0 pointer-coarse:transition-opacity pointer-coarse:duration-150 ${text ? 'pointer-coarse:invisible pointer-coarse:opacity-0' : ''}`}
           >
             <button
               type="button"
               className={`grid size-11 shrink-0 place-items-center pointer-fine:hidden ${knopf}`}
               aria-label="Foto aufnehmen"
-              disabled={laeuft}
-              onClick={() => kamera.current?.click()}
+              disabled={laeuft || verkleinert}
+              onClick={() => oeffne(kamera.current!)}
             >
               <Camera size={22} />
             </button>
@@ -427,8 +439,8 @@ export function Eingabe({
               type="button"
               className={`grid size-11 shrink-0 place-items-center ${knopf}`}
               aria-label="Foto auswählen"
-              disabled={laeuft}
-              onClick={() => datei.current?.click()}
+              disabled={laeuft || verkleinert}
+              onClick={() => oeffne(datei.current!)}
             >
               <ImagePlus size={22} />
             </button>
@@ -452,7 +464,7 @@ export function Eingabe({
           maxLength={TEXT_HOECHSTENS}
           placeholder="Nachricht"
           aria-label="Nachricht"
-          className={`field-sizing-content max-h-32 min-h-11 min-w-0 flex-1 resize-none text-base outline-none placeholder:text-soft ${feld} ${text || !IM_CHAT.fotos ? '' : 'max-sm:pr-24'}`}
+          className={`field-sizing-content max-h-32 min-h-11 min-w-0 flex-1 resize-none text-base outline-none placeholder:text-soft ${feld} ${text || !IM_CHAT.fotos ? '' : 'pointer-coarse:pr-24'}`}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
             // Am Handy macht Enter eine neue Zeile, gesendet wird mit dem Knopf.
@@ -469,7 +481,7 @@ export function Eingabe({
             key="senden"
             type="submit"
             aria-label="Senden"
-            disabled={!bereit || fotoLaeuft}
+            disabled={!bereit || fotoLaeuft || verkleinert}
             className={`grid h-11 min-w-11 shrink-0 place-items-center disabled:opacity-40 ${senden}`}
           >
             {sendenInhalt}

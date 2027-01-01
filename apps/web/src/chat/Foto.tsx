@@ -34,14 +34,14 @@ export function Fotobild({ foto, name }: { foto: Fotoinhalt; name: string }) {
       ref={platz}
       role="img"
       aria-label={name}
-      className="grid max-w-full place-items-center overflow-hidden bg-tint/8"
+      className="relative grid max-w-full place-items-center overflow-hidden bg-tint/8"
       style={{
         aspectRatio: verhaeltnis,
         width: `max(12rem, min(${foto.breite}px, ${30 * verhaeltnis}rem))`,
       }}
     >
       {adresse ? (
-        <img src={adresse} alt="" className="size-full object-contain" />
+        <img src={adresse} alt="" className="absolute inset-0 size-full object-contain" />
       ) : (
         <span className="grid justify-items-center gap-2 px-4 text-center text-[15px] text-soft">
           <ImageIcon size={24} aria-hidden />

@@ -86,23 +86,30 @@ test('am Handy liegen Kamera und Galerie im Textfeld, mit Maus gibt es nur die D
     await expect(galerie).toBeVisible();
     return;
   }
-  const feld = (await textfeld(page).boundingBox())!;
-  for (const knopf of [kamera, galerie]) {
-    const k = (await knopf.boundingBox())!;
-    expect(k.x).toBeGreaterThan(feld.x);
-    expect(k.x + k.width).toBeLessThanOrEqual(feld.x + feld.width);
-    expect(k.y).toBeGreaterThanOrEqual(feld.y - 1);
+  const hochkant = page.viewportSize()!;
+  const quer = { width: 840, height: 400 };
+  for (const groesse of [hochkant, quer]) {
+    await page.setViewportSize(groesse);
+    const feld = (await textfeld(page).boundingBox())!;
+    for (const knopf of [kamera, galerie]) {
+      const k = (await knopf.boundingBox())!;
+      expect(k.x).toBeGreaterThan(feld.x);
+      expect(k.x + k.width).toBeLessThanOrEqual(feld.x + feld.width);
+      expect(k.y).toBeGreaterThanOrEqual(feld.y - 1);
+    }
+    await textfeld(page).fill('Hallo');
+    await expect(kamera).toBeHidden();
+    await expect(galerie).toBeHidden();
+    await textfeld(page).fill('');
+    await expect(kamera).toBeVisible();
+    await expect(galerie).toBeVisible();
   }
   const auswahl = page.waitForEvent('filechooser');
   await kamera.click();
   // `capture` öffnet am Handy direkt die Kamera.
   expect(await (await auswahl).element().getAttribute('capture')).toBe('environment');
-  await textfeld(page).fill('Hallo');
-  await expect(kamera).toBeHidden();
-  await expect(galerie).toBeHidden();
-  await textfeld(page).fill('');
-  await expect(kamera).toBeVisible();
-  await expect(galerie).toBeVisible();
+  // Solange die Kamera offen ist, lädt keine neue Version die Seite neu.
+  await expect(page.locator('form[data-entwurf]')).toBeVisible();
 });
 
 test('ein Foto kommt verkleinert, verschlüsselt und ohne Aufnahmeort an, bis man es für alle löscht', async ({
@@ -275,6 +282,61 @@ test('während des Hochladens bleibt das Foto stehen und lässt sich nicht doppe
   await istGeladen(page);
   await expect(textfeld(page)).toHaveValue('Und noch was');
   expect(uploads).toBe(1);
+});
+
+test('wird das Foto noch verkleinert, geht der Text nicht ohne es hinaus', async ({ page }) => {
+  await oeffneChat(page);
+  const bild = await handyfoto(page);
+  await page.evaluate(() => {
+    const echt = window.createImageBitmap.bind(window);
+    const frei = new Promise((fertig) => window.addEventListener('gibfrei', fertig));
+    window.createImageBitmap = (async (datei: Blob) => {
+      await frei;
+      return echt(datei);
+    }) as typeof window.createImageBitmap;
+  });
+  await textfeld(page).fill('Mit Foto');
+  // Am Handy machen die Knöpfe beim Schreiben Platz, die Auswahl kann aber schon offen sein.
+  await page
+    .locator('input[type=file]:not([capture])')
+    .setInputFiles({ name: 'foto.jpg', mimeType: 'image/jpeg', buffer: bild });
+  await expect(page.getByRole('button', { name: 'Senden' })).toBeDisabled();
+  await textfeld(page).evaluate((el: HTMLTextAreaElement) => el.form!.requestSubmit());
+  await expect(textfeld(page)).toHaveValue('Mit Foto');
+  await page.evaluate(() => window.dispatchEvent(new Event('gibfrei')));
+  await expect(vorschau(page)).toBeVisible();
+  await senden(page);
+  await expect(vorschau(page)).toHaveCount(0);
+  await expect(verlauf(page).getByText('Mit Foto')).toHaveCount(1);
+  await expect(foto(page)).toHaveCount(1);
+});
+
+test('sehr hohe und sehr breite Bilder sind ganz zu sehen', async ({ page }) => {
+  await oeffneChat(page);
+  for (const [breite, hoehe] of [
+    [200, 1600],
+    [1600, 200],
+  ] as const) {
+    const png = await page.evaluate(
+      ([b, h]) => {
+        const leinwand = document.createElement('canvas');
+        [leinwand.width, leinwand.height] = [b, h];
+        return leinwand.toDataURL('image/png').split(',')[1]!;
+      },
+      [breite, hoehe] as const,
+    );
+    await waehle(page, Buffer.from(png, 'base64'), 'bild.png', 'image/png');
+    await senden(page);
+    await expect(vorschau(page)).toHaveCount(0);
+    const neues = geladen(page).last();
+    await expect
+      .poll(() => neues.evaluate((i: HTMLImageElement) => [i.naturalWidth, i.naturalHeight]))
+      .toEqual([breite, hoehe]);
+    const bild = (await neues.boundingBox())!;
+    const platz = (await foto(page).last().boundingBox())!;
+    expect(bild.height).toBeLessThanOrEqual(platz.height + 1);
+    expect(bild.width).toBeLessThanOrEqual(platz.width + 1);
+  }
 });
 
 test('was kein Bild ist, wird erklärt und nicht gesendet', async ({ page }) => {
