@@ -1,6 +1,6 @@
-import { Link } from '@tanstack/react-router';
+import { Link, useRouterState } from '@tanstack/react-router';
 import { ChevronDown, ReceiptText } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { aufzaehlung, verlaufTagText } from '@cdp/regeln/datum';
 import { ZAHLUNGSWEG_HOECHSTENS } from '@cdp/regeln/schnittstelle';
 import { anteile, euroText, schulden, wegText, type Schuld } from '@cdp/regeln/geld';
@@ -49,6 +49,7 @@ function Uebersicht({ ausgaben, zahlungen }: { ausgaben: Ausgabe[]; zahlungen: Z
   // Kommt jemand dazu, gilt „für alle“ nicht mehr. Um Mitternacht wird aus „Heute“ „Gestern“.
   useMitglieder();
   useHeute();
+  useAngetippte(zahlungen);
   const alle = schulden(ausgaben, zahlungen);
   const schulde = alle.filter((s) => s.von === ich);
   const bekomme = alle.filter((s) => s.an === ich);
@@ -130,6 +131,22 @@ function Uebersicht({ ausgaben, zahlungen }: { ausgaben: Ausgabe[]; zahlungen: Z
       </section>
     </div>
   );
+}
+
+/**
+ * Führt zu der Zahlung, deren Push-Nachricht jemand angetippt hat, auch wenn sie erst danach lädt.
+ * Der Router sucht sie nur ein einziges Mal, gleich nach dem Wechsel der Seite.
+ */
+function useAngetippte(zahlungen: Zahlung[]) {
+  const { hash, state } = useRouterState({ select: (s) => s.location });
+  const gezeigt = useRef<string>(undefined);
+  useEffect(() => {
+    if (!hash || gezeigt.current === state.__TSR_key) return;
+    const kasten = document.getElementById(hash);
+    if (!kasten) return;
+    gezeigt.current = state.__TSR_key;
+    kasten.scrollIntoView();
+  }, [hash, state.__TSR_key, zahlungen]);
 }
 
 function Summe({ text, betrag, akzent }: { text: string; betrag: number; akzent?: boolean }) {

@@ -22,17 +22,28 @@ export const usePush = () =>
 
 const ladeNeu = () => abfragen.invalidateQueries({ queryKey: ['push'] });
 
+/** Ging nur die Antwort verloren, gilt es trotzdem. Auch das steht danach da. */
+async function sendeUndLade(aenderung: () => Promise<void>) {
+  try {
+    await aenderung();
+  } catch (fehler) {
+    void ladeNeu();
+    throw fehler;
+  }
+  await ladeNeu();
+}
+
 /** Gibt zurück, warum es nicht ging, falls das Mitglied es nicht erlaubt. */
 export async function schaltePushEin(schluessel: string) {
   const empfaenger = await push.schalteEin(schluessel);
   if (typeof empfaenger === 'string') return empfaenger;
-  await sende('PUT', '/push', empfaenger);
-  await ladeNeu();
+  await sendeUndLade(() => sende('PUT', '/push', empfaenger));
 }
 
 export async function schaltePushAus() {
-  await sende('DELETE', '/push');
-  // Der Server schickt nichts mehr. Ob auch der Browser aufräumt, ist dann egal.
-  await push.schalteAus().catch(() => {});
-  await ladeNeu();
+  await sendeUndLade(async () => {
+    await sende('DELETE', '/push');
+    // Der Server schickt nichts mehr. Ob auch der Browser aufräumt, ist dann egal.
+    await push.schalteAus().catch(() => {});
+  });
 }

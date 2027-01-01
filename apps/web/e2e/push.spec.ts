@@ -182,6 +182,21 @@ test('erklärt, was zu tun ist, wenn das Gerät nichts zulässt', async ({ page 
   await expect(page.getByRole('alert')).toHaveCount(0);
 });
 
+test('zeigt den wahren Stand, wenn nur die Antwort des Servers verloren geht', async ({ page }) => {
+  await ersetzePushdienst(page);
+  await page.goto('/profil');
+  await page.route('**/api/push', async (route) => {
+    if (route.request().method() === 'GET') return route.continue();
+    await route.fetch();
+    await route.abort();
+  });
+  for (const an of [true, false]) {
+    await schalter(page).click();
+    await expect(schalter(page)).toBeChecked({ checked: an });
+    await expect(page.getByRole('alert')).toHaveCount(0);
+  }
+});
+
 test('zeigt Nachrichten an, und ein Tippen führt zur passenden Stelle', async ({
   page,
   browser,
@@ -296,6 +311,58 @@ test('bei einer Zahlung führt ein Tippen zur Frage unter „Geld“', async ({
   await tippeAn(page, titel);
   await expect(page).toHaveURL(/\/geld#/);
   await expect(frage).toBeInViewport();
+});
+
+test('ein Tippen führt auch dann hin, wenn die App geschlafen hat', async ({
+  page,
+  browser,
+  server,
+}) => {
+  await ersetzePushdienst(page);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Ich habe ihn aufbewahrt' }).click();
+  const tarek = await neuesMitglied(page, browser, server, 'Tarek');
+  const adresse = new URL(page.url()).origin;
+  const endpunkt = await schalteEin(page);
+  await page.goto('/ausgabe');
+  await page.getByRole('textbox', { name: 'Betrag' }).fill('30');
+  await page.getByRole('textbox', { name: 'Wofür' }).fill('Hotel');
+  await page.getByRole('button', { name: 'Eintragen', exact: true }).click();
+  await expect(page).not.toHaveURL(/ausgabe/);
+
+  // Diese Verbindung steht scheinbar, meldet aber nichts mehr.
+  await page.routeWebSocket('**/api/ws', () => {});
+  await page.setViewportSize({ width: 400, height: 320 });
+  await page.goto('/geld');
+  await expect(page.getByText('Hotel')).toBeVisible();
+  await page.waitForLoadState('networkidle');
+  await page.locator('.verlauf').evaluate((el) => (el.scrollTop = el.scrollHeight));
+
+  await tarek.goto(`${adresse}/geld`);
+  await tarek.getByRole('button', { name: /als beglichen markieren/ }).click();
+  await tarek.getByRole('button', { name: 'Bar', exact: true }).click();
+  await tarek.getByRole('button', { name: 'Als beglichen eintragen' }).click();
+  await expect.poll(async () => (await server.pushAn(endpunkt)).length).toBe(1);
+  const pizza = await legeAn(tarek, 'Pizza essen');
+  const [zahlung, termin] = await server.pushAn(endpunkt);
+
+  const frage = page.getByRole('region', { name: 'Zahlung von Tarek' });
+  await expect(frage).toHaveCount(0);
+  await stelleZu(page, zahlung!);
+  await tippeAn(page, zahlung!.titel);
+  await expect(frage).toBeInViewport();
+
+  // Derselbe Kasten noch einmal: Auch eine zweite Frage zur selben Zahlung führt dorthin.
+  await page.locator('.verlauf').evaluate((el) => (el.scrollTop = el.scrollHeight));
+  await expect(frage).not.toBeInViewport();
+  await stelleZu(page, zahlung!);
+  await tippeAn(page, zahlung!.titel);
+  await expect(frage).toBeInViewport();
+
+  await stelleZu(page, termin!);
+  await tippeAn(page, termin!.titel);
+  await expect(page).toHaveURL(`/termin/${pizza}`);
+  await expect(page.getByRole('heading', { name: 'Pizza essen' })).toBeVisible();
 });
 
 test('nach dem Abmelden kommt nichts mehr', async ({ page, browser, server }) => {

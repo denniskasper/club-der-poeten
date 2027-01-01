@@ -46,19 +46,22 @@ export function PushZeile() {
 function Schalter({ glocke }: { glocke: ReactNode }) {
   const { data, isError } = usePush();
   const [laeuft, setLaeuft] = useState(false);
-  const [fehler, setFehler] = useState('');
+  /** `an`: Wie der Schalter dabei stand. Steht er inzwischen anders, hat es doch geklappt. */
+  const [misslungen, setMisslungen] = useState<{ text: string; an: boolean }>();
   const hinweis = useId();
   const an = !!data?.an;
+  const fehler = misslungen?.an === an ? misslungen.text : '';
 
   async function schalteUm() {
     if (!data || laeuft) return;
     setLaeuft(true);
-    setFehler('');
+    setMisslungen(undefined);
     try {
       if (an) await schaltePushAus();
-      else if ((await schaltePushEin(data.schluessel)) === 'gesperrt') setFehler(GESPERRT);
+      else if ((await schaltePushEin(data.schluessel)) === 'gesperrt')
+        setMisslungen({ text: GESPERRT, an });
     } catch {
-      setFehler(GEHT_NICHT);
+      setMisslungen({ text: GEHT_NICHT, an });
     } finally {
       setLaeuft(false);
     }

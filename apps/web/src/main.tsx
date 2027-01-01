@@ -134,7 +134,10 @@ if (import.meta.env.PROD) router.subscribe('onResolved', starteVersionswechsel()
 
 // Der Service Worker sagt, welche Push-Nachricht jemand angetippt hat.
 navigator.serviceWorker?.addEventListener('message', ({ data }: MessageEvent) => {
-  if (typeof data?.oeffne === 'string') router.history.push(data.oeffne);
+  if (typeof data?.oeffne !== 'string') return;
+  // Im Schlaf hat die App nichts mitbekommen. Sonst hieße es, den neuen Termin gebe es nicht mehr.
+  void abfragen.invalidateQueries();
+  router.history.push(data.oeffne);
 });
 
 createRoot(document.getElementById('root')!).render(
