@@ -69,9 +69,9 @@ Inhalte und E-Mail-Adressen enthalten.
 
 ## Verschlüsseln
 
-Texte im Chat kann der Server nicht lesen. Der Schlüssel entsteht in der App des ersten Mitglieds,
-liegt in `src/geraet/schluesselspeicher.ts` und wandert als QR-Code auf andere Geräte. Der Server
-kennt davon Version und Kennung.
+Texte und Reaktionen im Chat kann der Server nicht lesen. Der Schlüssel entsteht in der App des
+ersten Mitglieds, liegt in `src/geraet/schluesselspeicher.ts` und wandert als QR-Code auf andere
+Geräte. Der Server kennt davon Version und Kennung.
 
 Wird ein Gerät abgemeldet oder verlässt jemand die Gruppe, sperrt der Server den Schlüssel für alles
 Weitere. Ein verbleibendes Gerät erzeugt dann von selbst den nächsten und legt ihn für jedes andere
@@ -90,7 +90,8 @@ Für einen weiteren verschlüsselten Inhalt verschlüsselt die App mit `verschlu
 `@cdp/regeln/verschluesselung` und sendet ihn in `mitSchluessel(…)`, das nach einem Wechsel den neuen
 Schlüssel holt. Der Server prüft ihn mit `Verschluesselt(…)`, fragt im selben Vorgang
 `giltFuerNeues(…)`, antwortet sonst mit 409 und speichert Version und Daten. Was er dabei nie sehen
-darf, prüft `apps/server/test/chat.test.ts`.
+darf, prüft `apps/server/test/chat.test.ts`. Gibt es nur wenige mögliche Inhalte, verrät sie schon
+ihre Länge. `alsReaktion` füllt sie deshalb auf.
 
 Web Crypto und Kamera gibt es im Browser nur über HTTPS oder auf `localhost`.
 

@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import {
+  alsReaktion,
+  stelleDerReaktion,
   stelleImChat,
   type Empfaenger,
   type Geraet,
@@ -166,6 +168,40 @@ it('wechselt beim Abmelden den Schlüssel: Verbleibende lesen alles, das entfern
   const alle = await json<GesendeteNachricht[]>(handy.hole('/api/nachrichten'));
   const gelesen = await Promise.all(alle.map((n) => entziffere(n, [schluessel])));
   expect(gelesen).toEqual(['Vorher', 'unlesbar', 'unlesbar']);
+});
+
+it('nimmt auch Reaktionen und Antworten nach dem Abmelden nur mit dem neuen Schlüssel an', async () => {
+  const { handy, laptop, tarek, schluessel } = await gruppe();
+  await handy.schreibe('Vorher');
+  const [vorher] = await json<GesendeteNachricht[]>(tarek.hole('/api/nachrichten'));
+  const { id: ich } = await json<Ich>(tarek.hole('/api/ich'));
+  const reagiere = async (mit: Gruppenschluessel) => {
+    const stelle = stelleDerReaktion(vorher!.id, ich);
+    const inhalt = await verschluessle(mit, stelle, alsReaktion(['👍']));
+    return status(tarek.sende('PUT', `/api/nachrichten/${vorher!.id}/reaktion`, { inhalt }));
+  };
+  const antworte = async (mit: Gruppenschluessel) => {
+    const id = randomUUID();
+    const antwortAuf = vorher!.id;
+    const inhalt = await verschluessle(mit, stelleImChat(id, ich, antwortAuf), { text: 'Ja' });
+    return status(tarek.sende('POST', '/api/nachrichten', { id, inhalt, antwortAuf }));
+  };
+  expect(await reagiere(schluessel)).toBe(204);
+
+  await laptop.sende('DELETE', '/api/sitzung');
+  expect(await reagiere(schluessel)).toBe(409);
+  expect(await antworte(schluessel)).toBe(409);
+  await tarek.sende('POST', '/api/schluessel', await tarek.wechsle());
+  await tarek.holeNach();
+  expect(await reagiere(schluessel)).toBe(409);
+  expect(await antworte(schluessel)).toBe(409);
+  expect(await reagiere(tarek.bekannte[0]!)).toBe(204);
+  expect(await antworte(tarek.bekannte[0]!)).toBe(201);
+  const alle = await json<GesendeteNachricht[]>(handy.hole('/api/nachrichten'));
+  expect(alle).toMatchObject([
+    { inhalt: { version: 1 }, reaktionen: [{ von: ich, inhalt: { version: 2 } }] },
+    { inhalt: { version: 2 }, antwortAuf: vorher!.id },
+  ]);
 });
 
 it('hebt den neuesten Schlüssel auf, auch wenn ein Gerät mehrere Wechsel verpasst hat', async () => {

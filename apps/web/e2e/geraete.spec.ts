@@ -18,6 +18,12 @@ async function schreibe(page: Page, text: string) {
   await expect(verlauf(page).getByText(text)).toBeVisible();
 }
 
+async function reagiere(page: Page, text: string, emoji: string) {
+  await verlauf(page).getByRole('button', { name: text, exact: true }).click();
+  await page.getByRole('button', { name: `Mit ${emoji} reagieren` }).click();
+}
+const reaktion = (page: Page, name: string) => verlauf(page).getByRole('button', { name });
+
 async function gibEmailUndCode(page: Page, server: Server, email: string, knopf: string) {
   await page.getByRole('textbox', { name: 'E-Mail-Adresse' }).fill(email);
   await page.getByRole('button', { name: 'Code schicken' }).click();
@@ -152,6 +158,10 @@ test('wer die Gruppe verlässt, wird vorher gefragt und bleibt für die anderen 
   await schreibe(tarek, 'Ich ziehe weg');
   await page.goto('/chat');
   await expect(verlauf(page).getByText('Ich ziehe weg')).toBeVisible();
+  await reagiere(tarek, 'Ich ziehe weg', '👍');
+  await expect(reaktion(page, '👍 von Tarek')).toBeVisible();
+  await reagiere(page, 'Ich ziehe weg', '😮');
+  await expect(reaktion(page, '😮 von Merle')).toBeVisible();
 
   await tarek.goto('/profil');
   await tarek.getByRole('button', { name: 'Gruppe verlassen' }).click();
@@ -173,7 +183,13 @@ test('wer die Gruppe verlässt, wird vorher gefragt und bleibt für die anderen 
   );
   await schreibe(page, 'Schade');
   expect((await gesendet).request().postDataJSON().inhalt.version).toBe(2);
+  // Die Reaktion von vorher geht dabei nicht verloren.
+  const reagiert = page.waitForResponse((r) => r.url().endsWith('/reaktion') && r.ok());
+  await reagiere(page, 'Ich ziehe weg', '❤️');
+  expect((await reagiert).request().postDataJSON().inhalt.version).toBe(2);
   await page.reload();
+  for (const name of ['👍 von Tarek', '😮 von Merle', '❤️ von Merle'])
+    await expect(reaktion(page, name)).toBeVisible();
   await expect(verlauf(page).getByText('Tarek', { exact: true })).toBeVisible();
   await expect(verlauf(page).getByText('Schade')).toBeVisible();
   await tarek.context().close();
