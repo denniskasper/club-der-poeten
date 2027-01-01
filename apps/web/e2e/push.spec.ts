@@ -223,7 +223,13 @@ test('im offenen Chat führt ein Tippen von weit oben zum Neuen', async ({
   const endpunkt = await schalteEin(page);
   for (let i = 0; i < 3; i++) await schreibe(page, `Zeile ${i}\n`.repeat(25).trim());
   const verlauf = page.getByRole('log', { name: 'Chat' });
-  await verlauf.evaluate((el) => (el.scrollTop = 0));
+  // Kommt die Bestätigung der eigenen Nachricht erst danach, springt der Chat noch einmal nach unten.
+  await expect(page.getByText('Wird gesendet')).toHaveCount(0);
+  await expect(async () => {
+    await verlauf.evaluate((el) => (el.scrollTop = 0));
+    await page.waitForTimeout(500);
+    expect(await verlauf.evaluate((el) => el.scrollTop)).toBe(0);
+  }).toPass();
   await tarek.goto(`${new URL(page.url()).origin}/chat`);
   await tarek.getByRole('textbox', { name: 'Nachricht' }).fill('Wer bringt Eis mit?');
   await tarek.getByRole('button', { name: 'Senden', exact: true }).click();
