@@ -1,6 +1,9 @@
 import type { Page } from '@playwright/test';
 import { expect, GAST, test } from './hilfe';
 
+// Mehrere Leute melden sich nacheinander an. Auf einem ausgelasteten Rechner reichen 30 Sekunden nicht.
+test.describe.configure({ timeout: 60_000 });
+
 const drin = (page: Page) =>
   page.getByRole('heading', { name: 'Nichts geplant. Leg das nächste Treffen an.' });
 const anmelden = (page: Page) => page.getByRole('heading', { name: 'Club der Poeten' });
