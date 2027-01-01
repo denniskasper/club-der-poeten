@@ -3,8 +3,10 @@ import { connect, createServer, type AddressInfo } from 'node:net';
 import { once } from 'node:events';
 import {
   alsReaktion,
+  alsZahlungsweg,
   stelleAmTermin,
   stelleDerAusgabe,
+  stelleDerZahlung,
   stelleDerReaktion,
   stelleImChat,
   type GesendeteNachricht,
@@ -200,6 +202,17 @@ it('bekommt weder Text noch Schlüssel zu sehen: nicht in der Leitung, in Adress
     fuer: [ich, tarekId],
   });
   expect(eingetragen.status).toBe(201);
+  const zahlung = randomUUID();
+  const weg = alsZahlungsweg('Goldmünzen');
+  const beglichen = await ueberLeitung.sende('POST', '/api/zahlungen', {
+    id: zahlung,
+    von: tarekId,
+    an: ich,
+    betrag: 1000,
+    art: 'anders',
+    inhalt: await verschluessle(schluessel, stelleDerZahlung(zahlung, ich), weg),
+  });
+  expect(beglichen.status).toBe(201);
   const termin = randomUUID();
   const treffen = { id: termin, titel: 'Zelten', tag: '2031-05-10', uhrzeit: '18:00' };
   expect((await merle.sende('POST', '/api/termine', treffen)).status).toBe(201);
@@ -237,7 +250,7 @@ it('bekommt weder Text noch Schlüssel zu sehen: nicht in der Leitung, in Adress
   };
   // Die Probe greift: Verschlüsselt ist alles überall angekommen, und es gab ein Protokoll.
   const verschluesselt = [...angekommen.matchAll(/"daten":"([\w-]+)"/g)];
-  expect(verschluesselt).toHaveLength(4);
+  expect(verschluesselt).toHaveLength(5);
   for (const [, daten] of verschluesselt) expect(gesehen.datenbank).toContain(daten);
   expect(gesehen.protokoll).toContain('42P01');
   expect(gesehen.protokoll).toMatch(/chat\.ts:\d+/);
@@ -251,6 +264,7 @@ it('bekommt weder Text noch Schlüssel zu sehen: nicht in der Leitung, in Adress
     kommentar,
     'Ahornbaum',
     'Seeblickzimmer',
+    'Goldmünzen',
     schluessel.geheimnis,
   ].flatMap((wort) => [
     wort,

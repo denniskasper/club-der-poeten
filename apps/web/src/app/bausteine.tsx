@@ -185,6 +185,27 @@ export const warumNicht = (grund: unknown) =>
     ? 'Hier hat sich gerade etwas geändert. Sieh dir den neuen Stand an.'
     : SERVER_FEHLT;
 
+/** Für Knöpfe, die etwas zum Server schicken: höchstens eins auf einmal, und mit dem Grund, wenn es nicht klappt. */
+export function useSenden() {
+  const [laeuft, setLaeuft] = useState(false);
+  const [fehler, setFehler] = useState('');
+  async function sende(tu: () => Promise<unknown>) {
+    if (laeuft) return false;
+    setLaeuft(true);
+    setFehler('');
+    try {
+      await tu();
+      return true;
+    } catch (grund) {
+      setFehler(warumNicht(grund));
+      return false;
+    } finally {
+      setLaeuft(false);
+    }
+  }
+  return { laeuft, fehler, sende };
+}
+
 /** Zeigt sofort, was gewählt ist, und nimmt es zurück, wenn es nicht ankommt. */
 function GesendeteWahl<T extends string>({
   sende,

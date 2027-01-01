@@ -78,6 +78,13 @@
       "when": 1798781165845,
       "tag": "20270101052605_huge_scalphunter",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1798785115000,
+      "tag": "20270101063154_keen_king_cobra",
+      "breakpoints": true
     }
   ]
 }

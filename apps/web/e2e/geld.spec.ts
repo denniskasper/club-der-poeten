@@ -167,8 +167,8 @@ test('Geld verrechnet nur zwischen je zwei Mitgliedern', async ({ page, browser,
   await expect(ida!.locator('summary')).toHaveText([/Kaffee/, /Eis/, /Hotel/]);
   await expect(ausgabe(ida!, 'Kaffee')).toContainText('Tarek hat für Ida bezahlt');
   await expect(ausgabe(ida!, 'Eis')).toContainText('Tarek hat bezahlt, geteilt mit Merle');
-  // Begleichen und Belege kommen noch.
-  await expect(ida!.getByRole('button', { name: /beglichen/ })).toHaveCount(0);
+  // Begleichen kann nur, wer beteiligt ist: Ida ihre zwei Schulden, aber nicht die von Tarek.
+  await expect(ida!.getByRole('button', { name: /beglichen/ })).toHaveCount(2);
   for (const p of [tarek!, ida!]) await p.context().close();
 });
 

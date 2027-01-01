@@ -242,6 +242,49 @@ export const beteiligte = pgTable(
   (t) => [primaryKey({ columns: [t.ausgabe, t.mitglied] })],
 );
 
+/** Eine als beglichen eingetragene Schuld. Was wann geht, sagen die gemeinsamen Regeln. */
+export const zahlungen = pgTable(
+  'zahlungen',
+  {
+    /** Vergibt das Gerät. Sie ist mit verschlüsselt, und doppelt Gesendetes fällt daran auf. */
+    id: uuid().primaryKey(),
+    von: uuid()
+      .notNull()
+      .references(() => mitglieder.id),
+    an: uuid()
+      .notNull()
+      .references(() => mitglieder.id),
+    /** In Cent, wie alle Beträge. Nach einer Einigung der Teilbetrag. */
+    betrag: integer().notNull(),
+    art: text({ enum: ['bar', 'paypal', 'anders'] }).notNull(),
+    /** Die freiwillige Angabe zu „anders“. */
+    version: integer().references(() => schluessel.version),
+    /** Verschlüsselt, siehe `Verschluesselt`. */
+    daten: text(),
+    /** Leer, sobald der Betrag gilt. */
+    status: text({ enum: ['offen', 'ungeklaert', 'teilbetrag'] }),
+    /** Bis dahin fragt die App den Empfänger nicht noch einmal. */
+    wiederAb: timestamp('wieder_ab', { withTimezone: true }),
+    /** Was laut Empfänger angekommen ist, nur beim Teilbetrag. */
+    angekommen: integer(),
+    /** Der zuerst eingetragene Betrag, falls sich beide auf weniger geeinigt haben. */
+    eingetragen: integer(),
+    /** Wie oft der Empfänger widersprochen hat. */
+    ablehnungen: integer().notNull().default(0),
+    eingetragenVon: uuid('eingetragen_von')
+      .notNull()
+      .references(() => mitglieder.id),
+    zeit: timestamp({ withTimezone: true }).notNull(),
+    /** Zurückgezogen oder rückgängig gemacht. Die Zeile bleibt gegen Wiederholtes. */
+    geloescht: boolean().notNull().default(false),
+  },
+  (t) => [
+    uniqueIndex('zahlungen_eine_unbestaetigte')
+      .on(t.von, t.an)
+      .where(sql`${t.status} IS NOT NULL AND NOT ${t.geloescht}`),
+  ],
+);
+
 /** Was zu einem Termin gesagt wird. Im Chat erscheint davon nur die Anzahl. */
 export const kommentare = pgTable('kommentare', {
   /** Vergibt das Gerät. Sie ist mit verschlüsselt, und doppelt Gesendetes fällt daran auf. */
