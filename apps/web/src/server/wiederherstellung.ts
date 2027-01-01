@@ -37,9 +37,8 @@ async function lege(ich: string, schluessel: Gruppenschluessel, ersetzt: string 
 
 async function lade(ich: string, schluessel?: Gruppenschluessel): Promise<Codestand> {
   let stand = await hole();
-  // Codes aus der Zeit, als es noch keine neuen Schlüssel gab, enthalten nur den alten.
-  const veraltet = stand && !stand.umschlag && stand.inhalt.version !== schluessel?.version;
-  if (schluessel && (!stand || veraltet)) {
+  // Einen veralteten gleich ersetzen und nicht erst, wenn er nach einem Wechsel nichts mehr öffnet.
+  if (schluessel && (!stand || stand.veraltet)) {
     await lege(ich, schluessel, stand?.kennung ?? null).catch((fehler) => {
       // Ein anderes Gerät war schneller. Dann zeigt jenes den Code. Oder der Schlüssel ist schon
       // wieder ein anderer, dann lädt die App auch das hier neu.

@@ -27,7 +27,7 @@ export function wiederherstellung({ db, uhr, aenderungen }: Dienste) {
       .from(tabelle)
       .where(eq(tabelle.mitglied, sitzung(res).ich.id));
     if (!zeile) return void res.json(null);
-    const { kennung, version, daten, umschlag, umschlagVersion } = zeile;
+    const { kennung, version, daten, ausweis, umschlag, umschlagVersion } = zeile;
     const aktueller = await aktuellerSchluessel(db);
     res.json({
       kennung,
@@ -36,6 +36,7 @@ export function wiederherstellung({ db, uhr, aenderungen }: Dienste) {
         umschlagVersion === aktueller?.version && {
           umschlag: { version: aktueller.version, kennung: aktueller.kennung, daten: umschlag },
         }),
+      ...(!ausweis && { veraltet: true }),
     } satisfies Wiederherstellung);
   });
 

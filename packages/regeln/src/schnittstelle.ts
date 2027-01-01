@@ -113,6 +113,8 @@ export interface Wiederherstellung {
   inhalt: Verschluesselt;
   /** Der aktuelle Schlüssel, falls er neuer ist als der in `inhalt`. Öffnen lässt er sich nur mit dem Code. */
   umschlag?: Schluesselstand & { daten: string };
+  /** Der Code bekommt keine künftigen Schlüssel, etwa weil er älter ist als der Schlüsselwechsel. */
+  veraltet?: true;
 }
 
 /** Eine Nachricht, wie der Server sie kennt. Verschlüsselt ist ein `Nachrichteninhalt`. */

@@ -327,9 +327,24 @@ it('lässt den Wiederherstellungscode nach einem Wechsel weiter gelten', async (
   const neues = await melde('tarek@example.org');
   const stand = await json<Wiederherstellung>(neues.hole(PFAD));
   expect(await oeffneMitCode(code, id, stand)).toEqual(handy.bekannte[0]);
+  expect(stand.veraltet).toBeUndefined();
   // Ein Code mit dem alten Schlüssel wäre von Anfang an veraltet.
   const alt = await verschliesseMitCode(code, id, schluessel);
   expect(await status(neues.sende('PUT', PFAD, { ...alt, ersetzt: paket.kennung }))).toBe(409);
+});
+
+it('meldet einen Wiederherstellungscode, der keine neuen Schlüssel bekommt', async () => {
+  const { handy, laptop, tarek, schluessel } = await gruppe();
+  const { id } = await json<Ich>(tarek.hole('/api/ich'));
+  const paket = await verschliesseMitCode(neuerWiederherstellungscode(), id, schluessel);
+  const oeffentlich = await oeffentlicherTeil(await neuesPaar());
+  const ausweis = await neuerAusweis(neuerSchluessel(1), paket.kennung, oeffentlich);
+  const PFAD = '/api/wiederherstellung';
+  const inhalt = { ...paket, ausweis, ersetzt: null };
+  expect(await status(tarek.sende('PUT', PFAD, inhalt))).toBe(204);
+  const wechsel = await handy.wechsle(laptop.id);
+  await handy.sende('DELETE', `/api/geraete/${laptop.id}`, { wechsel });
+  expect(await json(tarek.hole(PFAD))).toMatchObject({ kennung: paket.kennung, veraltet: true });
 });
 
 it('lässt ein Mitglied gehen: Name und Nachrichten bleiben, der Zugang endet überall', async () => {
