@@ -38,6 +38,12 @@ const Neu = z
     path: ['fuer'],
   }) satisfies z.ZodType<NeueAusgabe>;
 
+/** Immer in derselben Reihenfolge, damit überall dieselben Mitglieder die übrigen Cent tragen. */
+export const FUER = sql<string[]>`(
+  SELECT json_agg(b.mitglied ORDER BY m.dabei_seit, m.id)
+  FROM ${beteiligte} b JOIN ${mitglieder} m ON m.id = b.mitglied
+  WHERE b.ausgabe = ${tabelle}.id)`;
+
 /** Kennt Beträge und Beteiligte, aber nie den Titel. Wer wem etwas schuldet, rechnet die App aus. */
 export function geld({ db, uhr, aenderungen }: Dienste) {
   const router = Router();
@@ -53,10 +59,7 @@ export function geld({ db, uhr, aenderungen }: Dienste) {
         zeit: tabelle.zeit,
         version: tabelle.version,
         daten: tabelle.daten,
-        fuer: sql<string[]>`(
-          SELECT json_agg(b.mitglied ORDER BY m.dabei_seit, m.id)
-          FROM ${beteiligte} b JOIN ${mitglieder} m ON m.id = b.mitglied
-          WHERE b.ausgabe = ${tabelle}.id)`,
+        fuer: FUER,
       })
       .from(tabelle)
       .where(isNotNull(tabelle.daten))

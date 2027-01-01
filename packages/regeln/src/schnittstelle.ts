@@ -1,5 +1,6 @@
 // Was App und Server einander schicken.
-import type { Ausgabe, Mitglied, MitgliedId, NeuesDatum, Termin } from './typen.ts';
+import type { Ausgabe, Mitglied, MitgliedId, NeuesDatum, Termin, Zahlung } from './typen.ts';
+import type { Zahlungsaktion } from './zahlungen.ts';
 
 /** Jeder Bereich der App lädt seine Daten für sich. */
 export type Bereich =
@@ -219,6 +220,52 @@ export const stelleDerAusgabe = (id: string, eingetragenVon: MitgliedId) =>
 
 /** Der Titel in UTF-16-Einheiten, der Betrag in Cent. */
 export const AUSGABE_HOECHSTENS = { titel: 100, betrag: 10_000_000 };
+
+/** Eine beglichene Schuld für `POST /api/zahlungen`. Verschlüsselt ist ein `Zahlungsweg`. */
+export interface NeueZahlung extends Pick<Zahlung, 'von' | 'an' | 'betrag' | 'art'> {
+  /** Vergibt das Gerät. Doppelt Gesendetes trägt der Server nur einmal ein. */
+  id: string;
+  /** Die freiwillige Angabe zu „anders“. */
+  inhalt?: Verschluesselt;
+}
+
+/** Eine Zahlung, wie der Server sie kennt. `zeit` und `wiederAb` in ISO 8601 und UTC. */
+export interface GesendeteZahlung
+  extends
+    NeueZahlung,
+    Pick<
+      Zahlung,
+      'status' | 'wiederAb' | 'angekommen' | 'eingetragen' | 'eingetragenVon' | 'zeit'
+    > {
+  ablehnungen: number;
+}
+
+/**
+ * Für `POST /api/zahlungen/:id/aktion`. Beim Zustimmen steht der Teilbetrag dabei, den das Mitglied
+ * gesehen hat. Hat er sich inzwischen geändert, gilt die Zustimmung nicht.
+ */
+export type NeueAktion =
+  | { aktion: Exclude<Zahlungsaktion, 'teilbetrag' | 'zustimmen'> }
+  | { aktion: 'teilbetrag' | 'zustimmen'; betrag: number };
+
+export interface Zahlungsweg {
+  text: string;
+  /** Nur Leerzeichen, siehe `alsZahlungsweg`. */
+  fuellung: string;
+}
+
+/** So lang darf er höchstens sein, in UTF-16-Einheiten. */
+export const ZAHLUNGSWEG_HOECHSTENS = 40;
+
+/** Immer gleich lang. Sonst verriete schon die Länge, ob da „Überweisung“ steht. */
+export function alsZahlungsweg(text: string): Zahlungsweg {
+  const bytes = new TextEncoder().encode(JSON.stringify(text)).length;
+  return { text, fuellung: ' '.repeat(Math.max(0, 200 - bytes)) };
+}
+
+/** Die Stelle, an die der Zahlungsweg beim Verschlüsseln gebunden wird. */
+export const stelleDerZahlung = (id: string, eingetragenVon: MitgliedId) =>
+  `zahlung/${id}/${eingetragenVon}`;
 
 /**
  * Was der Server über den WebSocket schickt. Eine Änderung nennt nur den Bereich, nie den Inhalt:
