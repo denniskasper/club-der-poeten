@@ -79,12 +79,14 @@ export const nachrichten = pgTable('nachrichten', {
     .references(() => mitglieder.id),
   zeit: timestamp({ withTimezone: true }).notNull(),
   antwortAuf: uuid('antwort_auf').references((): AnyPgColumn => nachrichten.id),
-  /** Beides fehlt bei einer Terminkarte und sobald die Nachricht für alle gelöscht ist. */
+  /** Beides fehlt bei Terminkarte und Ausgabe und sobald die Nachricht für alle gelöscht ist. */
   version: integer().references(() => schluessel.version),
   /** Verschlüsselt, siehe `Verschluesselt`. */
   daten: text(),
   /** Gesetzt, wenn die Nachricht eine Terminkarte ist. */
   termin: uuid().references(() => termine.id),
+  /** Gesetzt, wenn die Nachricht eine neue Ausgabe meldet. */
+  ausgabe: uuid().references(() => ausgaben.id),
 });
 
 /** Eine Zeile je Mitglied, mit allen seinen Emojis zu dieser Nachricht. */
@@ -169,6 +171,39 @@ export const antworten = pgTable(
     antwort: text({ enum: ['dabei', 'nichtDabei'] }).notNull(),
   },
   (t) => [primaryKey({ columns: [t.termin, t.mitglied] })],
+);
+
+export const ausgaben = pgTable('ausgaben', {
+  /** Vergibt das Gerät. Sie ist mit verschlüsselt, und doppelt Gesendetes fällt daran auf. */
+  id: uuid().primaryKey(),
+  /** In Cent. */
+  betrag: integer().notNull(),
+  bezahltVon: uuid('bezahlt_von')
+    .notNull()
+    .references(() => mitglieder.id),
+  termin: uuid().references(() => termine.id),
+  eingetragenVon: uuid('eingetragen_von')
+    .notNull()
+    .references(() => mitglieder.id),
+  zeit: timestamp({ withTimezone: true }).notNull(),
+  /** Der Titel. Beides fehlt, sobald die Ausgabe gelöscht ist. */
+  version: integer().references(() => schluessel.version),
+  /** Verschlüsselt, siehe `Verschluesselt`. */
+  daten: text(),
+});
+
+/** Unter wem eine Ausgabe geteilt wird. Wie viel jeder trägt, sagen die gemeinsamen Regeln. */
+export const beteiligte = pgTable(
+  'beteiligte',
+  {
+    ausgabe: uuid()
+      .notNull()
+      .references(() => ausgaben.id),
+    mitglied: uuid()
+      .notNull()
+      .references(() => mitglieder.id),
+  },
+  (t) => [primaryKey({ columns: [t.ausgabe, t.mitglied] })],
 );
 
 /** Höchstens eine je Mitglied. Ein neuer Wiederherstellungscode ersetzt sie. */

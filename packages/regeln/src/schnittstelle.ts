@@ -1,5 +1,5 @@
 // Was App und Server einander schicken.
-import type { Mitglied, MitgliedId, Termin } from './typen.ts';
+import type { Ausgabe, Mitglied, MitgliedId, Termin } from './typen.ts';
 
 /** Jeder Bereich der App lädt seine Daten für sich. */
 export type Bereich =
@@ -79,12 +79,16 @@ export interface GesendeteNachricht {
   /** ISO 8601 in UTC. */
   zeit: string;
   /**
-   * Fehlt bei einer Terminkarte und wenn die Nachricht gelöscht ist, für alle oder nur für das
-   * fragende Mitglied.
+   * Fehlt bei Terminkarte und Ausgabe und wenn die Nachricht gelöscht ist, für alle oder nur für
+   * das fragende Mitglied.
    */
   inhalt?: Verschluesselt;
   /** Gesetzt, wenn die Nachricht eine Terminkarte ist. */
   terminId?: string;
+  /** Gesetzt, wenn die Nachricht eine neue Ausgabe meldet. */
+  ausgabeId?: string;
+  /** Die Ausgabe dazu gibt es nicht mehr. */
+  ausgabeGeloescht?: true;
   antwortAuf?: string;
   reaktionen: GesendeteReaktion[];
   /** Das fragende Mitglied hat sie nur für sich gelöscht. */
@@ -139,6 +143,31 @@ export interface NeuesTreffen extends Pick<Termin, 'titel' | 'ort' | 'kartenlink
 
 /** So lang dürfen die Angaben zu einem Termin höchstens sein, in UTF-16-Einheiten. */
 export const TERMIN_HOECHSTENS = { titel: 100, ort: 200, kartenlink: 2000, notiz: 2000 };
+
+/** Eine Ausgabe für `POST /api/ausgaben`. Verschlüsselt ist ein `Ausgabeninhalt`. */
+export interface NeueAusgabe extends Pick<Ausgabe, 'betrag' | 'bezahltVon' | 'fuer' | 'terminId'> {
+  /** Vergibt das Gerät. Doppelt Gesendetes trägt der Server nur einmal ein. */
+  id: string;
+  inhalt: Verschluesselt;
+}
+
+/** Eine Ausgabe, wie der Server sie kennt. `fuer` steht in der Reihenfolge des Beitritts. */
+export interface GesendeteAusgabe extends NeueAusgabe {
+  eingetragenVon: MitgliedId;
+  /** ISO 8601 in UTC. */
+  zeit: string;
+}
+
+export interface Ausgabeninhalt {
+  titel: string;
+}
+
+/** Die Stelle, an die der Titel einer Ausgabe beim Verschlüsseln gebunden wird. */
+export const stelleDerAusgabe = (id: string, eingetragenVon: MitgliedId) =>
+  `geld/${id}/${eingetragenVon}`;
+
+/** Der Titel in UTF-16-Einheiten, der Betrag in Cent. */
+export const AUSGABE_HOECHSTENS = { titel: 100, betrag: 10_000_000 };
 
 /**
  * Was der Server über den WebSocket schickt. Eine Änderung nennt nur den Bereich, nie den Inhalt:

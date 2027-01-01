@@ -3,6 +3,7 @@ import { connect, createServer, type AddressInfo } from 'node:net';
 import { once } from 'node:events';
 import {
   alsReaktion,
+  stelleDerAusgabe,
   stelleDerReaktion,
   stelleImChat,
   type GesendeteNachricht,
@@ -157,7 +158,7 @@ it('bekommt weder Text noch Schlüssel zu sehen: nicht in der Leitung, in Adress
     vi.spyOn(aus, 'write').mockImplementation((text) => !!protokoll.push(text));
   onTestFinished(() => void vi.restoreAllMocks());
 
-  const { merle, schluessel, datenbank, port } = await gruppe();
+  const { merle, tarek, schluessel, datenbank, port } = await gruppe();
   // Schneidet jedes Byte mit, das beim Server ankommt, auch Adressen und Kopfzeilen.
   const leitung: Buffer[] = [];
   const zapfstelle = createServer((von) => {
@@ -185,6 +186,19 @@ it('bekommt weder Text noch Schlüssel zu sehen: nicht in der Leitung, in Adress
   expect(gesendet.status).toBe(201);
   const { id } = await json<GesendeteNachricht>(Promise.resolve(gesendet));
   expect((await reagiere(ueberLeitung, schluessel, id, ['😮'])).status).toBe(204);
+  const { id: ich } = await json<Ich>(merle.hole('/api/ich'));
+  const { id: tarekId } = await json<Ich>(tarek.hole('/api/ich'));
+  const ausgabe = randomUUID();
+  const titel = { titel: 'Seeblickzimmer' };
+  const ausgabeninhalt = await verschluessle(schluessel, stelleDerAusgabe(ausgabe, ich), titel);
+  const eingetragen = await ueberLeitung.sende('POST', '/api/ausgaben', {
+    id: ausgabe,
+    inhalt: ausgabeninhalt,
+    betrag: 4850,
+    bezahltVon: ich,
+    fuer: [ich, tarekId],
+  });
+  expect(eingetragen.status).toBe(201);
 
   const pg = new Pg({ connectionString: datenbank.url });
   await pg.connect();
@@ -209,16 +223,19 @@ it('bekommt weder Text noch Schlüssel zu sehen: nicht in der Leitung, in Adress
   // Die Probe greift: Verschlüsselt ist die Nachricht überall angekommen, und es gab ein Protokoll.
   const [, daten] = gesehen.leitung.match(/"daten":"([\w-]+)"/)!;
   expect(gesehen.datenbank).toContain(daten);
+  expect(gesehen.datenbank).toContain(ausgabeninhalt.daten);
   expect(gesehen.protokoll).toContain('42P01');
   expect(gesehen.protokoll).toMatch(/chat\.ts:\d+/);
 
   const bytes = Buffer.from(schluessel.geheimnis, 'base64url');
-  const verraeter = [text, 'Leuchtturm', '😮', schluessel.geheimnis].flatMap((wort) => [
-    wort,
-    Buffer.from(wort).toString('latin1'),
-    Buffer.from(wort).toString('base64url').slice(0, -2),
-    Buffer.from(wort).toString('hex'),
-  ]);
+  const verraeter = [text, 'Leuchtturm', 'Seeblickzimmer', '😮', schluessel.geheimnis].flatMap(
+    (wort) => [
+      wort,
+      Buffer.from(wort).toString('latin1'),
+      Buffer.from(wort).toString('base64url').slice(0, -2),
+      Buffer.from(wort).toString('hex'),
+    ],
+  );
   verraeter.push(bytes.toString('hex'), bytes.toString('base64'), bytes.toString('latin1'));
   for (const [wo, inhalt] of Object.entries(gesehen))
     for (const wort of verraeter) expect(inhalt.includes(wort), `${wo}: ${wort}`).toBe(false);
