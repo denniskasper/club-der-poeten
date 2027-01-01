@@ -45,7 +45,8 @@ export function rueckmeldungen(termin: Termin, mitglieder: Mitglied[]) {
   return {
     dabei: mitglieder.filter((m) => antwortVon(termin, m.id) === 'dabei'),
     nichtDabei: mitglieder.filter((m) => antwortVon(termin, m.id) === 'nichtDabei'),
-    offen: mitglieder.filter((m) => !antwortVon(termin, m.id)),
+    // Wer die Gruppe verlassen hat, antwortet nicht mehr. Eine frühere Antwort bleibt stehen.
+    offen: mitglieder.filter((m) => !m.ausgeschieden && !antwortVon(termin, m.id)),
   };
 }
 

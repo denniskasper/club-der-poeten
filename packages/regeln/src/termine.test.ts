@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { zeitraumText } from './datum.ts';
-import { antwortVon, besterZeitraum, hatOffeneAntwort, uebersicht } from './termine.ts';
+import {
+  antwortVon,
+  besterZeitraum,
+  hatOffeneAntwort,
+  rueckmeldungen,
+  uebersicht,
+} from './termine.ts';
 import type { Stimme, Termin, Zeitraum } from './typen.ts';
 
 const leute = ['a', 'b', 'c', 'd', 'e', 'f'].map((id) => ({ id, name: id, kuerzel: id }));
@@ -61,6 +67,19 @@ describe('Antwort nach dem Festlegen', () => {
   it('lässt sich ändern', () => {
     expect(antwortVon({ ...fest, antworten: { a: 'nichtDabei' } }, 'a')).toBe('nichtDabei');
   });
+});
+
+it('erwartet von Ausgeschiedenen keine Antwort mehr, zeigt aber ihre frühere', () => {
+  const termin = ausflug([{ id: 'x', von: '2027-06-12', bis: '2027-06-12', stimmen: {} }], 'x');
+  const [a, b, c] = leute;
+  const gegangen = [
+    a!,
+    { ...b!, ausgeschieden: true as const },
+    { ...c!, ausgeschieden: true as const },
+  ];
+  const stand = rueckmeldungen({ ...termin, antworten: { b: 'dabei' } }, gegangen);
+  expect(stand.dabei.map((m) => m.id)).toEqual(['b']);
+  expect(stand.offen.map((m) => m.id)).toEqual(['a']);
 });
 
 describe('Übersicht', () => {
