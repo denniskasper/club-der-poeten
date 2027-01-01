@@ -282,6 +282,39 @@ test('lassen sich die Ausgaben nicht laden, fehlen im Chat nur ihre Zeilen', asy
   await tarek!.context().close();
 });
 
+test('eine neue Ausgabe zählt als ungelesen, bis man ihre Zeile im Chat sieht', async ({
+  page,
+  browser,
+  server,
+}) => {
+  const [tarek] = await gruppe(page, browser, server, 'Tarek');
+  const adresse = new URL(page.url()).origin;
+  await tarek!.goto(adresse);
+  await page.goto('/chat');
+  await page.getByRole('textbox', { name: 'Nachricht' }).fill('Ich hole die Karten');
+  await knopf(page, 'Senden').click();
+  await expect(tarek!).toHaveTitle('(1) Club der Poeten');
+  await trageEin(page, '20', 'Kinokarten');
+  await expect(tarek!).toHaveTitle('(2) Club der Poeten');
+
+  // Die Zeile fehlt noch, also hat Tarek sie nicht gelesen.
+  let gibFrei = () => {};
+  const frei = new Promise<void>((fertig) => (gibFrei = fertig));
+  await tarek!.route('**/api/ausgaben', async (r) => {
+    await frei;
+    await r.continue();
+  });
+  await tarek!.goto(`${adresse}/chat`);
+  await expect(verlauf(tarek!)).toContainText('Ich hole die Karten');
+  await tarek!.waitForTimeout(500);
+  await expect(tarek!).toHaveTitle('(2) Club der Poeten');
+  gibFrei();
+  await expect(verlauf(tarek!)).toContainText('Kinokarten');
+  await expect(verlauf(tarek!).getByText('2 neue Nachrichten')).toBeVisible();
+  await expect(tarek!).toHaveTitle('Club der Poeten');
+  await tarek!.context().close();
+});
+
 test('ohne Schlüssel bleiben Titel verborgen, Beträge und Schulden aber sichtbar', async ({
   page,
   browser,

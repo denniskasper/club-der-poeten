@@ -334,3 +334,30 @@ test('das neue Treffen öffnet sich, auch wenn die Termine langsam laden', async
   await expect(page.getByRole('heading', { name: 'Pizza essen' })).toBeVisible();
   expect(gesehen.join('\n')).not.toMatch(/nicht erreichbar|gibt es nicht mehr/);
 });
+
+test('eine Terminkarte zählt als ungelesen, bis man sie sieht', async ({
+  page,
+  browser,
+  server,
+}) => {
+  const [ida] = await gruppe(page, browser, server, 'Ida');
+  // Sonst verdeckt der Code am Handy einen Teil des Chats.
+  await knopf(page, 'Ich habe ihn aufbewahrt').click();
+  await legeAn(ida!, 'Pizza essen', 'Samstag, 10. Mai');
+  await expect(page).toHaveTitle('(1) Club der Poeten');
+
+  // Die Karte ist da, ihr Termin aber noch nicht. Dann ist sie nicht zu sehen und nicht gelesen.
+  await page.route('**/api/termine', (r) => r.fulfill({ json: [] }));
+  await page.goto('/chat');
+  await expect(verlauf(page)).toBeVisible();
+  await page.waitForTimeout(500);
+  await expect(karte(page, 'Pizza essen')).toHaveCount(0);
+  await expect(page).toHaveTitle('(1) Club der Poeten');
+
+  await page.unroute('**/api/termine');
+  await server.stelleUhr(HEUTE);
+  await expect(karte(page, 'Pizza essen')).toBeVisible();
+  await expect(verlauf(page).getByText('1 neue Nachricht')).toBeVisible();
+  await expect(page).toHaveTitle('Club der Poeten');
+  await ida!.context().close();
+});

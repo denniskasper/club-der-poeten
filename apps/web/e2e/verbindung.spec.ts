@@ -1,6 +1,9 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './hilfe';
 
+// Ein Test startet den Server zweimal. Auf einem ausgelasteten Rechner reichen 30 Sekunden nicht.
+test.describe.configure({ timeout: 60_000 });
+
 const geladen = (page: Page) =>
   page.getByRole('heading', { name: 'Nichts geplant. Leg das nächste Treffen an.' });
 const getrennt = (page: Page) => page.getByText('Der Server ist nicht erreichbar.');

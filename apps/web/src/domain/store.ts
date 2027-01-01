@@ -11,14 +11,12 @@ interface Zustand {
   termine: Termin[];
   zahlungen: Zahlung[];
   nachrichten: Nachricht[];
-  gelesenBis: Record<MitgliedId, string>;
 }
 
 let zustand: Zustand = {
   termine: [],
   zahlungen: [],
   nachrichten: [],
-  gelesenBis: {},
 };
 const hoerer = new Set<() => void>();
 
@@ -36,8 +34,6 @@ export function useZustand(): Zustand {
     () => zustand,
   );
 }
-
-export const leseZustand = () => zustand;
 
 export function begleiche(
   ich: MitgliedId,
@@ -125,26 +121,11 @@ export function sende(
   },
 ) {
   const id = `n${crypto.randomUUID()}`;
-  // Wer von anderswo etwas in den Chat stellt, hat Ungelesenes damit noch nicht gelesen.
-  const allesGelesen = zustand.gelesenBis[ich] === zustand.nachrichten.at(-1)?.id;
   setze({
     ...zustand,
     nachrichten: [
       ...zustand.nachrichten,
       { id, von: ich, zeit: zeitIso(new Date()), reaktionen: {}, ...inhalt },
     ],
-    gelesenBis: allesGelesen ? { ...zustand.gelesenBis, [ich]: id } : zustand.gelesenBis,
   });
-}
-
-export function allesGelesen(ich: MitgliedId) {
-  const letzte = zustand.nachrichten.at(-1)?.id;
-  if (letzte && zustand.gelesenBis[ich] !== letzte) {
-    setze({ ...zustand, gelesenBis: { ...zustand.gelesenBis, [ich]: letzte } });
-  }
-}
-
-export function ungelesene(z: Zustand, ich: MitgliedId) {
-  const bis = z.nachrichten.findIndex((n) => n.id === z.gelesenBis[ich]);
-  return z.nachrichten.slice(bis + 1).filter((n) => n.von !== ich);
 }

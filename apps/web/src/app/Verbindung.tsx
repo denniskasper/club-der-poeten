@@ -1,4 +1,5 @@
-import { useVerbindung } from '@/server/verbindung';
+import { WifiOff } from 'lucide-react';
+import { useNetz } from '@/server/verbindung';
 
 export const TEXTE = {
   getrennt: {
@@ -11,17 +12,19 @@ export const TEXTE = {
   },
 };
 
-/** Sagt am Start, warum gerade nichts Neues kommt. Was schon geladen ist, bleibt darunter stehen. */
-export function Verbindungshinweis({ className }: { className: string }) {
-  const getrennt = useVerbindung() === 'getrennt';
-  const { titel, text } = navigator.onLine ? TEXTE.getrennt : TEXTE.offline;
+/** Steht über jeder Seite, solange nichts Neues ankommen kann. */
+export function Verbindungshinweis() {
+  const netz = useNetz();
   return (
-    <div role="status">
-      {getrennt && (
-        <div className={`rounded-2xl bg-surface px-4 py-3 ${className}`}>
-          <p className="font-semibold">{titel}</p>
-          <p className="text-[15px] text-soft">{text}</p>
-        </div>
+    <div role="status" className="shrink-0">
+      {netz !== 'da' && (
+        <p className="flex items-start gap-3 bg-surface px-5 py-2.5 text-[15px] leading-snug">
+          <WifiOff size={18} className="mt-px shrink-0 text-soft" aria-hidden />
+          <span>
+            <span className="font-semibold">{TEXTE[netz].titel.replace(/\.$/, '')}.</span>{' '}
+            <span className="text-soft">{TEXTE[netz].text}</span>
+          </span>
+        </p>
       )}
     </div>
   );

@@ -9,6 +9,8 @@ export type Bereich =
   | 'schluessel'
   | 'wiederherstellung'
   | 'chat'
+  // Nur, was dieses Mitglied gelesen hat. Der Verlauf selbst ist gleich geblieben.
+  | 'chat/gelesen'
   | 'termine'
   | 'geld';
 
@@ -99,6 +101,23 @@ export interface GesendeteNachricht {
 export interface GesendeteReaktion {
   von: MitgliedId;
   inhalt: Verschluesselt;
+}
+
+/**
+ * So viele Nachrichten liefert `GET /api/nachrichten` auf einmal, bei mehr Ungelesenem bis zu
+ * `NACHRICHTEN_HOECHSTENS`. Kommen weniger, gibt es keine älteren. Mit `?vor=<id>` kommen die davor,
+ * mit `?ab=<id>` alle ab dieser. Wären das zu viele, kommt nur der neueste Teil wie ohne `ab`. Mit
+ * beidem kommen die zwischen den zweien, `ab` eingeschlossen, und zwar höchstens die letzten 500.
+ */
+export const NACHRICHTEN_JE_SEITE = 100;
+/** Mehr Nachrichten lädt die App nie auf einmal, damit der Chat schnell öffnet. */
+export const NACHRICHTEN_HOECHSTENS = 500;
+
+/** Antwort auf `GET /api/gelesen`. Sie gilt für alle Geräte des Mitglieds, andere sehen sie nicht. */
+export interface Ungelesen {
+  anzahl: number;
+  /** Die erste ungelesene Nachricht. */
+  ab: string | null;
 }
 
 export interface Nachrichteninhalt {

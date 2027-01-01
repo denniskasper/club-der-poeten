@@ -70,6 +70,17 @@ it('zeigt eine neue Ausgabe allen und stellt ihre Zeile in den Chat', async () =
   ]);
 });
 
+it('zählt eine neue Ausgabe bei den anderen als ungelesen', async () => {
+  const { merle, tarek, hotel } = await gruppe();
+  await trageEin(merle, await hotel());
+  const [zeile] = await chat(tarek);
+  const ungelesen = (client: Client) => json(client.hole('/api/gelesen'));
+  expect(await ungelesen(tarek)).toEqual({ anzahl: 1, ab: zeile!.id });
+  expect(await ungelesen(merle)).toEqual({ anzahl: 0, ab: null });
+  await tarek.sende('PUT', '/api/gelesen', { bis: zeile!.id });
+  expect(await ungelesen(tarek)).toEqual({ anzahl: 0, ab: null });
+});
+
 it('ordnet eine Ausgabe auf Wunsch einem Termin zu, und jeder darf für andere eintragen', async () => {
   const { merle, tarek, ids, hotel } = await gruppe();
   const terminId = randomUUID();

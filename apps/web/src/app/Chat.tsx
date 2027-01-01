@@ -1,10 +1,11 @@
 import { Link } from '@tanstack/react-router';
-import { Wallet } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { CircleAlert, Wallet } from 'lucide-react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { Fotobild } from '@/chat/Foto';
 import { Abspieler } from '@/chat/Sprache';
 import { Aktionen, Eingabe, Reaktionen, Zitat } from '@/chat/teile';
-import { useNachrichten } from '@/chat/nachrichten';
+import { useNachrichten, type Verlauf } from '@/chat/nachrichten';
+import { sendeErneut, verwirf } from '@/chat/postausgang';
 import { useChat, type Chat as ChatStand } from '@/chat/useChat';
 import { uhrzeit, wannText } from '@cdp/regeln/datum';
 import { anteile, euroText } from '@cdp/regeln/geld';
@@ -52,23 +53,46 @@ function Inhalt() {
   return zugriff.isError ? <Getrennt /> : null;
 }
 
+/**
+ * Karte und Termin laden getrennt, ebenso Zeile und Ausgabe. Beide zusammen zu zeigen, hält den
+ * Verlauf unten. Auf die Ausgaben wartet der Chat nicht, solange fehlen nur ihre Zeilen. Fehlt noch
+ * etwas, gilt nichts als gelesen, sonst wäre es auch das, was noch niemand sieht.
+ */
+function mitKarten(verlauf: Verlauf, termine: Termin[], ausgaben: Ausgabe[] = []) {
+  const ids = new Set([...termine, ...ausgaben].map((x) => x.id));
+  const da = verlauf.nachrichten.filter((n) => {
+    const id = n.terminId ?? n.ausgabeId;
+    return !id || n.geloescht || ids.has(id);
+  });
+  if (da.length === verlauf.nachrichten.length) return { verlauf, vollstaendig: true };
+  const ungelesen = { anzahl: 0, ab: null };
+  return { verlauf: { ...verlauf, nachrichten: da, ungelesen }, vollstaendig: false };
+}
+
 function Geladen() {
   const nachrichten = useNachrichten();
   const termine = useTermine();
   const ausgaben = useAusgaben();
-  if (nachrichten.data && termine.data) {
-    // Auf die Ausgaben wartet der Chat nicht. Solange sie fehlen, fehlen nur ihre Zeilen.
-    const bezahlt = ausgaben.data ?? [];
-    // Karte und Termin laden getrennt, ebenso Zeile und Ausgabe. Beide zusammen zu zeigen, hält den
-    // Verlauf unten.
-    const ids = new Set([...termine.data, ...bezahlt].map((x) => x.id));
-    const da = nachrichten.data.filter((n) => {
-      const id = n.terminId ?? n.ausgabeId;
-      return !id || n.geloescht || ids.has(id);
-    });
-    return <Gespraech nachrichten={da} termine={termine.data} ausgaben={bezahlt} />;
+  const daten = useMemo(
+    () =>
+      nachrichten.data && termine.data && mitKarten(nachrichten.data, termine.data, ausgaben.data),
+    [nachrichten.data, termine.data, ausgaben.data],
+  );
+  if (daten && termine.data) {
+    const { isError, isFetching, isPaused } = nachrichten;
+    const frisch = daten.vollstaendig && !isFetching && !isPaused && !isError;
+    return (
+      <Gespraech
+        daten={daten.verlauf}
+        termine={termine.data}
+        ausgaben={ausgaben.data ?? []}
+        frisch={frisch}
+      />
+    );
   }
-  return nachrichten.isError || termine.isError ? <Getrennt /> : null;
+  return [nachrichten, termine].some((a) => !a.data && (a.isError || a.isPaused)) ? (
+    <Getrennt />
+  ) : null;
 }
 
 const Getrennt = () => (
@@ -106,18 +130,20 @@ function OhneZugang() {
 }
 
 function Gespraech({
-  nachrichten,
+  daten,
   termine,
   ausgaben,
+  frisch,
 }: {
-  nachrichten: Nachricht[];
+  daten: Verlauf;
   termine: Termin[];
   ausgaben: Ausgabe[];
+  frisch: boolean;
 }) {
   const ich = useIch();
   // Kommt jemand Neues erst nach seiner Nachricht an, steht dann doch der Name da.
   useMitglieder();
-  const chat = useChat(ich, nachrichten);
+  const chat = useChat(ich, daten, frisch);
   return (
     <>
       <div
@@ -125,10 +151,21 @@ function Gespraech({
         role="log"
         aria-label="Chat"
         tabIndex={0}
-        className="verlauf px-4 pb-5 focus-visible:-outline-offset-2 lg:px-5"
+        className="verlauf px-4 pb-5 [overflow-anchor:none] focus-visible:-outline-offset-2 lg:px-5"
         onScroll={chat.beimScrollen}
       >
-        {!chat.eintraege.length && (
+        {chat.aeltere && (
+          <div className="grid h-13 place-items-center text-[15px] text-soft">
+            {chat.aeltere.stand === 'fehler' ? (
+              <button className="h-11 font-semibold text-accent" onClick={chat.aeltere.lade}>
+                Ältere Nachrichten laden
+              </button>
+            ) : (
+              chat.aeltere.stand && 'Ältere Nachrichten werden geladen …'
+            )}
+          </div>
+        )}
+        {!chat.eintraege.length && !chat.aeltere && (
           <p className="pt-7 text-center text-[17px] text-soft">
             Noch keine Nachrichten. Schreib die erste.
           </p>
@@ -144,7 +181,7 @@ function Gespraech({
             return (
               <p
                 key={e.id}
-                data-neu
+                data-neu={e.weiterOben ? undefined : ''}
                 className="mt-6 flex items-center gap-3 text-[15px] font-semibold text-accent before:h-px before:flex-1 before:bg-accent after:h-px after:flex-1 after:bg-accent"
               >
                 {e.text}
@@ -194,7 +231,7 @@ function Gespraech({
                   </p>
                 )}
                 <div
-                  className={`max-w-full overflow-hidden rounded-[18px] ${eigene ? 'bg-eigene' : 'bg-surface'} ${e.anfang ? (eigene ? 'rounded-tr-md' : 'rounded-tl-md') : ''}`}
+                  className={`max-w-full overflow-hidden rounded-[18px] ${e.ungesendet === 'unterwegs' ? 'opacity-60' : ''} ${eigene ? 'bg-eigene' : 'bg-surface'} ${e.anfang ? (eigene ? 'rounded-tr-md' : 'rounded-tl-md') : ''}`}
                 >
                   <Zitat
                     chat={chat}
@@ -208,7 +245,7 @@ function Gespraech({
                       umschalten={() => chat.umschalten(n.id)}
                     />
                   ) : (
-                    <Blase chat={chat} n={n}>
+                    <Blase chat={chat} n={n} fest={!!e.ungesendet}>
                       {n.geloescht && (
                         <span className="block px-4 py-2.5 text-soft italic">
                           {eigene
@@ -221,7 +258,9 @@ function Gespraech({
                           Dieses Gerät kann diese Nachricht nicht lesen
                         </span>
                       )}
-                      {n.foto && <Fotobild foto={n.foto} name={`Foto von ${m.name}`} />}
+                      {n.foto && (
+                        <Fotobild foto={n.foto} inhalt={e.bild} name={`Foto von ${m.name}`} />
+                      )}
                       {n.text && (
                         // Unter einem Foto wird der Text nie breiter als das Foto.
                         <span
@@ -233,6 +272,15 @@ function Gespraech({
                     </Blase>
                   )}
                 </div>
+                {e.ungesendet === 'unterwegs' &&
+                  (n.foto ? (
+                    <p role="status" className="px-1 pt-1 text-sm text-soft">
+                      Foto wird gesendet …
+                    </p>
+                  ) : (
+                    <span className="sr-only">Wird gesendet</span>
+                  ))}
+                {e.ungesendet === 'gescheitert' && <NichtGesendet id={n.id} />}
                 <Reaktionen
                   chat={chat}
                   n={n}
@@ -261,13 +309,43 @@ function Gespraech({
   );
 }
 
-/** Antippen öffnet die Aktionen. */
-function Blase({ chat, n, children }: { chat: ChatStand; n: Nachricht; children: ReactNode }) {
+function NichtGesendet({ id }: { id: string }) {
   return (
+    <p className="flex w-max max-w-[calc(100vw-2rem)] flex-wrap items-center justify-end gap-x-3 px-1 text-sm">
+      <span className="flex items-center gap-1.5 font-semibold text-aufnahme">
+        <CircleAlert size={16} aria-hidden />
+        Nicht gesendet
+      </span>
+      <button className="h-11 font-semibold text-accent" onClick={() => sendeErneut(id)}>
+        Erneut senden
+      </button>
+      <button className="h-11 text-soft" onClick={() => verwirf(id)}>
+        Verwerfen
+      </button>
+    </p>
+  );
+}
+
+/** Antippen öffnet die Aktionen. */
+function Blase({
+  chat,
+  n,
+  fest,
+  children,
+}: {
+  chat: ChatStand;
+  n: Nachricht;
+  /** Noch nicht gesendet, dann gibt es darauf auch keine Aktionen. */
+  fest: boolean;
+  children: ReactNode;
+}) {
+  return (
+    // Immer derselbe Knopf. Sonst verschwände ein Foto kurz, sobald es gesendet ist.
     <button
-      className="block w-full text-left hover:bg-tint/8 focus-visible:-outline-offset-2"
-      aria-haspopup="dialog"
-      aria-expanded={chat.aktiv === n.id}
+      className="block w-full text-left focus-visible:-outline-offset-2 enabled:hover:bg-tint/8"
+      disabled={fest}
+      aria-haspopup={fest ? undefined : 'dialog'}
+      aria-expanded={fest ? undefined : chat.aktiv === n.id}
       onClick={() => chat.umschalten(n.id)}
     >
       {children}

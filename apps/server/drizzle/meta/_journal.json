@@ -71,6 +71,13 @@
       "when": 1798779875853,
       "tag": "20270101050435_wealthy_avengers",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1798781165845,
+      "tag": "20270101052605_huge_scalphunter",
+      "breakpoints": true
     }
   ]
 }

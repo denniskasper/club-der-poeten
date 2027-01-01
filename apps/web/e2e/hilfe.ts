@@ -1,7 +1,10 @@
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { neueTestdatenbank } from '@cdp/werkzeug/datenbank';
+import { randomUUID } from 'node:crypto';
+import { stelleImChat } from '@cdp/regeln/schnittstelle';
+import { verschluessle, type Gruppenschluessel } from '@cdp/regeln/verschluesselung';
+import { neueTestdatenbank, verwalte } from '@cdp/werkzeug/datenbank';
 import {
   APP,
   freierPort,
@@ -20,11 +23,21 @@ interface Server {
   stelleUhr: (zeit: string | null) => Promise<void>;
   /** Der Code, der zuletzt an diese Adresse gegangen wäre. */
   codeAn: (email: string) => Promise<string>;
+  /**
+   * Legt Nachrichten eines anderen Mitglieds direkt in die Datenbank, auch tausende auf einmal. Die
+   * App erfährt davon erst, wenn sie neu lädt, sich neu verbindet oder nach `meldeAlles`.
+   */
+  schreibeAls: (name: string, schluessel: Gruppenschluessel, texte: string[]) => Promise<void>;
+  /** Alle offenen Apps laden neu, was sie zeigen. */
+  meldeAlles: () => Promise<void>;
   /** Ab jetzt liefert die Adresse eine neue Version der App. Sie steht in `data-version`. */
   veroeffentliche: (version: string) => void;
 }
 
 const MERLE = 'merle@example.org';
+
+/** Mitglieder, die in `schreibeAls` nur schreiben und selbst kein Gerät haben. */
+const ANDERE: Record<string, string> = { Jonte: randomUUID(), Ida: randomUUID() };
 
 /** Für `test.use`: Der Browser ist nicht angemeldet. */
 export const GAST = { storageState: { cookies: [], origins: [] } };
@@ -85,6 +98,27 @@ export const test = basis.extend<{ server: Server; stapel: { server: Server; adr
             body: JSON.stringify({ zeit }),
           });
           expect(antwort.status).toBe(204);
+        },
+        meldeAlles: () => server.stelleUhr(null),
+        async schreibeAls(name, schluessel, texte) {
+          const von = ANDERE[name]!;
+          await verwalte(
+            datenbank.url,
+            `INSERT INTO mitglieder (id, name, email, dabei_seit) VALUES ($1, $2, $3, now())
+             ON CONFLICT DO NOTHING`,
+            [von, name, `${name.toLowerCase()}@example.org`],
+          );
+          const ids = texte.map(() => randomUUID());
+          const inhalte = await Promise.all(
+            texte.map((text, i) => verschluessle(schluessel, stelleImChat(ids[i]!, von), { text })),
+          );
+          await verwalte(
+            datenbank.url,
+            `INSERT INTO nachrichten (id, von, zeit, version, daten)
+             SELECT id, $1, now(), $2, daten
+             FROM unnest($3::uuid[], $4::text[]) WITH ORDINALITY AS t(id, daten, nr) ORDER BY nr`,
+            [von, schluessel.version, ids, inhalte.map((i) => i.daten)],
+          );
         },
         async codeAn(email) {
           const antwort = await fetch(`${direkt}/test/post?an=${encodeURIComponent(email)}`);

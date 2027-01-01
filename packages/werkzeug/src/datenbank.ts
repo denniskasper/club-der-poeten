@@ -33,11 +33,12 @@ export async function postgres(): Promise<string> {
   return `postgres://cdp@${stdout.trim()}/postgres`;
 }
 
-async function verwalte(zugang: string, befehl: string) {
+/** Führt einen einzelnen Befehl auf einer eigenen Verbindung aus. */
+export async function verwalte(zugang: string, befehl: string, werte?: unknown[]) {
   const client = new Client({ connectionString: zugang });
   await client.connect();
   try {
-    await client.query(befehl);
+    await client.query(befehl, werte);
   } finally {
     await client.end();
   }
