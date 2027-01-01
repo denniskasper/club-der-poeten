@@ -1,20 +1,27 @@
-import { Camera, Images, X } from 'lucide-react';
+import { Camera, ImageIcon, Images, X } from 'lucide-react';
 import { useRef, useState, type ChangeEvent } from 'react';
-import type { Foto } from '@cdp/regeln/typen';
-import { FOTO_FEHLER, liesFoto } from '@/foto';
+import type { Fotoinhalt } from '@cdp/regeln/schnittstelle';
+import { FOTO_FEHLER, verkleinere, type Bilddatei } from '@/foto';
+import { useAdresse, useDatei } from '@/server/dateien';
 import { Fehler } from './bausteine';
 
-/** Größer als Fotos im Chat, damit auch Kleingedrucktes lesbar bleibt. */
-const MAXIMAL = 1600;
+type Art = 'Beleg' | 'Nachweis';
+
+/** So breit bleibt auch ein langer Kassenzettel, sonst wäre seine Schrift nicht mehr lesbar. */
+const LESBAR = 800;
 
 export function BelegWahl({
   art = 'Beleg',
   beleg,
   setBeleg,
+  setKommt,
 }: {
-  art?: 'Beleg' | 'Nachweis';
-  beleg?: Foto;
-  setBeleg: (beleg?: Foto) => void;
+  art?: Art;
+  /** Gerade ausgewählt oder schon früher mitgeschickt. */
+  beleg?: Bilddatei | Fotoinhalt;
+  setBeleg: (beleg?: Bilddatei) => void;
+  /** Sagt, ob gerade ein Bild verkleinert wird. Solange lässt sich nichts abschicken. */
+  setKommt: (kommt: boolean) => void;
 }) {
   const kamera = useRef<HTMLInputElement>(null);
   const galerie = useRef<HTMLInputElement>(null);
@@ -25,11 +32,14 @@ export function BelegWahl({
     const gewaehlt = e.target.files?.[0];
     e.target.value = '';
     if (!gewaehlt) return;
+    setKommt(true);
     try {
-      setBeleg(await liesFoto(gewaehlt, art, MAXIMAL));
+      setBeleg(await verkleinere(gewaehlt, LESBAR));
       setFehler('');
     } catch {
       setFehler(FOTO_FEHLER);
+    } finally {
+      setKommt(false);
     }
   }
 
@@ -38,7 +48,11 @@ export function BelegWahl({
       <p className="mb-1.5 text-[15px] font-semibold">{art} (freiwillig)</p>
       {beleg ? (
         <div className="flex items-center gap-4">
-          <BelegBild beleg={beleg} />
+          {'datei' in beleg ? (
+            <BelegBild art={art} beleg={beleg} />
+          ) : (
+            <Vorschau art={art} bild={beleg} />
+          )}
           <button
             type="button"
             className="h-11 font-semibold text-soft"
@@ -79,22 +93,44 @@ export function BelegWahl({
   );
 }
 
-/** Kleine Vorschau, die sich beim Antippen groß öffnet. */
-export function BelegBild({ beleg }: { beleg: Foto }) {
+/** Lädt und entschlüsselt das Bild, sobald dieser Baustein steht. */
+export function BelegBild({ art, beleg }: { art: Art; beleg: Fotoinhalt }) {
+  const { data, isError, failureCount } = useDatei(beleg.datei);
+  const { breite, hoehe } = beleg;
+  if (data) return <Vorschau art={art} bild={{ blob: data, breite, hoehe }} />;
+  return (
+    <div className="flex items-center gap-4">
+      <span className="grid h-28 w-21 shrink-0 place-items-center rounded-xl border border-line bg-tint/5 text-soft">
+        <ImageIcon size={24} aria-hidden />
+      </span>
+      <p role="status" className="text-[15px] text-soft">
+        {isError
+          ? `Dieser ${art} lässt sich nicht anzeigen`
+          : failureCount > 0
+            ? `Der ${art} lädt, sobald das Netz besser ist`
+            : `${art} wird geladen …`}
+      </p>
+    </div>
+  );
+}
+
+/** Klein, und beim Antippen groß. */
+function Vorschau({ art, bild: { blob, breite, hoehe } }: { art: Art; bild: Bilddatei }) {
   const gross = useRef<HTMLDialogElement>(null);
+  const adresse = useAdresse(blob);
   return (
     <>
       <button
         type="button"
-        aria-label={`${beleg.alt} groß ansehen`}
+        aria-label={`${art} groß ansehen`}
         className="shrink-0 overflow-hidden rounded-xl border border-line"
         onClick={() => gross.current?.showModal()}
       >
-        <img src={beleg.src} alt="" className="h-28 w-21 object-cover object-top" />
+        <img src={adresse} alt="" className="h-28 w-21 object-cover object-top" />
       </button>
       <dialog
         ref={gross}
-        aria-label={beleg.alt}
+        aria-label={art}
         className="m-0 h-dvh max-h-none w-screen max-w-none overflow-y-auto bg-black/90 backdrop:bg-black/60"
         onClick={() => gross.current?.close()}
       >
@@ -107,10 +143,10 @@ export function BelegBild({ beleg }: { beleg: Foto }) {
         </button>
         <div className="grid min-h-full place-items-center">
           <img
-            src={beleg.src}
-            alt={beleg.alt}
-            width={beleg.breite}
-            height={beleg.hoehe}
+            src={adresse}
+            alt={art}
+            width={breite}
+            height={hoehe}
             className="h-auto w-full max-w-2xl"
           />
         </div>

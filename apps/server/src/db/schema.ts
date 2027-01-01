@@ -17,9 +17,10 @@ import {
 export const mitglieder = pgTable('mitglieder', {
   id: uuid().primaryKey().defaultRandom(),
   name: text().notNull(),
-  /** Immer klein geschrieben. */
-  email: text().notNull().unique(),
+  /** Immer klein geschrieben. Leer, sobald das Mitglied die Gruppe verlassen hat. */
+  email: text().unique(),
   dabeiSeit: timestamp('dabei_seit', { withTimezone: true }).notNull(),
+  ausgeschiedenAm: timestamp('ausgeschieden_am', { withTimezone: true }),
   /** Die `nummer` der letzten gelesenen Nachricht. Andere Mitglieder erfahren sie nicht. */
   gelesenBis: bigint('gelesen_bis', { mode: 'number' }).notNull().default(0),
 });
@@ -50,6 +51,16 @@ export const codes = pgTable('codes', {
   versuche: integer().notNull().default(0),
 });
 
+/** Was ein Gerät oder ein Wiederherstellungscode braucht, um auch künftige Schlüssel zu bekommen. */
+const empfaenger = {
+  /** Verschlüsselt, siehe `neuerAusweis`. Fehlt er, geht ein Wechsel an ihm vorbei. */
+  ausweis: text(),
+  ausweisVersion: integer('ausweis_version'),
+  /** Der Schlüssel mit dieser Version, nur für diesen Empfänger lesbar. */
+  umschlag: text(),
+  umschlagVersion: integer('umschlag_version'),
+};
+
 /** Ein angemeldetes Gerät. Die Sitzung gilt, bis sie beendet wird. */
 export const sitzungen = pgTable('sitzungen', {
   id: uuid().primaryKey().defaultRandom(),
@@ -58,6 +69,10 @@ export const sitzungen = pgTable('sitzungen', {
     .notNull()
     .references(() => mitglieder.id),
   seit: timestamp({ withTimezone: true }).notNull(),
+  /** Browser und System. Leer, bis sich das Gerät das nächste Mal meldet. */
+  name: text(),
+  zuletzt: timestamp({ withTimezone: true }),
+  ...empfaenger,
 });
 
 /** Wo ein Gerät Push-Nachrichten bekommt. Endet seine Sitzung, verschwindet auch das. */
@@ -89,6 +104,12 @@ export const schluessel = pgTable('schluessel', {
     .notNull()
     .references(() => mitglieder.id),
   seit: timestamp({ withTimezone: true }).notNull(),
+  /** Der vorherige Schlüssel, mit diesem verschlüsselt. */
+  vorheriger: text(),
+  /** Ab da nimmt der Server nichts Neues mehr mit diesem Schlüssel an. */
+  gesperrtAm: timestamp('gesperrt_am', { withTimezone: true }),
+  /** Da wurde zum ersten Mal ein Gerät entfernt, das diesen Schlüssel haben kann, siehe `darfAusweisen`. */
+  entferntAm: timestamp('entfernt_am', { withTimezone: true }),
 });
 
 /** Verschlüsselte Dateien. Der Inhalt liegt im Ordner `DATEIEN`, benannt nach der Kennung. */
@@ -116,7 +137,7 @@ export const nachrichten = pgTable('nachrichten', {
     .references(() => mitglieder.id),
   zeit: timestamp({ withTimezone: true }).notNull(),
   antwortAuf: uuid('antwort_auf').references((): AnyPgColumn => nachrichten.id),
-  /** Beides fehlt bei Terminkarte und Ausgabe und sobald die Nachricht für alle gelöscht ist. */
+  /** Beides fehlt bei Terminkarte, Ausgabe und Zahlung und sobald die Nachricht für alle gelöscht ist. */
   version: integer().references(() => schluessel.version),
   /** Verschlüsselt, siehe `Verschluesselt`. */
   daten: text(),
@@ -128,6 +149,10 @@ export const nachrichten = pgTable('nachrichten', {
   termin: uuid().references(() => termine.id),
   /** Gesetzt, wenn die Nachricht eine neue Ausgabe meldet. */
   ausgabe: uuid().references(() => ausgaben.id),
+  /** Gesetzt, wenn die Nachricht die Gruppe bei einer Ungeklärten Zahlung um Hilfe bittet. */
+  zahlung: uuid()
+    .unique()
+    .references(() => zahlungen.id),
 });
 
 /** Eine Zeile je Mitglied, mit allen seinen Emojis zu dieser Nachricht. */
@@ -268,10 +293,14 @@ export const ausgaben = pgTable('ausgaben', {
     .notNull()
     .references(() => mitglieder.id),
   zeit: timestamp({ withTimezone: true }).notNull(),
-  /** Der Titel. Beides fehlt, sobald die Ausgabe gelöscht ist. */
+  /** Der Titel, mit dem Verweis auf den Beleg. Beides fehlt, sobald die Ausgabe gelöscht ist. */
   version: integer().references(() => schluessel.version),
   /** Verschlüsselt, siehe `Verschluesselt`. */
   daten: text(),
+  /** Der Beleg. Fehlt, sobald die Ausgabe gelöscht ist. */
+  datei: uuid()
+    .unique()
+    .references(() => dateien.id),
 });
 
 /** Unter wem eine Ausgabe geteilt wird. Wie viel jeder trägt, sagen die gemeinsamen Regeln. */
@@ -317,6 +346,15 @@ export const zahlungen = pgTable(
     eingetragen: integer(),
     /** Wie oft der Empfänger widersprochen hat. */
     ablehnungen: integer().notNull().default(0),
+    /** Der Nachweis des Zahlers. Wer ihn bekommt, entscheidet `sichtbarFuer` in `dateien.ts`. */
+    nachweis: uuid()
+      .unique()
+      .references(() => dateien.id),
+    nachweisVersion: integer('nachweis_version').references(() => schluessel.version),
+    /** Verschlüsselt, siehe `Verschluesselt`. */
+    nachweisDaten: text('nachweis_daten'),
+    /** Steht im Chat, damit die Gruppe hilft. Ab dann sehen alle den Nachweis. */
+    imChat: boolean('im_chat').notNull().default(false),
     eingetragenVon: uuid('eingetragen_von')
       .notNull()
       .references(() => mitglieder.id),
@@ -365,4 +403,5 @@ export const wiederherstellungen = pgTable('wiederherstellungen', {
   /** Der Schlüssel, verschlüsselt mit dem Code. Der Code selbst kommt hier nie an. */
   daten: text().notNull(),
   seit: timestamp({ withTimezone: true }).notNull(),
+  ...empfaenger,
 });

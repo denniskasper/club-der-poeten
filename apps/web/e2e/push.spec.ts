@@ -373,6 +373,7 @@ test('nach dem Abmelden kommt nichts mehr', async ({ page, browser, server }) =>
   const endpunkt = await schalteEin(page);
   await tarek.goto(new URL(page.url()).origin);
   await page.getByRole('button', { name: 'Abmelden' }).click();
+  await page.getByRole('button', { name: 'Ja, abmelden' }).click();
   await expect(page.getByRole('textbox', { name: 'E-Mail-Adresse' })).toBeVisible();
   await legeAn(tarek, 'Pizza essen');
   expect(await server.pushAn(endpunkt)).toEqual([]);

@@ -2,7 +2,7 @@ import { Link, Outlet, useRouterState } from '@tanstack/react-router';
 import { CalendarDays, MessageCircle, Plus, Wallet } from 'lucide-react';
 import { zuKlaeren } from '@cdp/regeln/geld';
 import { useUngelesen } from '@/chat/gelesen';
-import { mitglied } from '@/domain/mitglieder';
+import { MITGLIEDER, mitglied, useMitglieder } from '@/domain/mitglieder';
 import { useZahlungen } from '@/domain/zahlungen';
 import { useZugriff } from '@/server/schluessel';
 import { Bild } from './bausteine';
@@ -51,7 +51,9 @@ function useZahlen() {
   const ich = useIch();
   const neu = useUngelesen();
   const { data: zahlungen } = useZahlungen();
-  const klaeren = zuKlaeren(zahlungen ?? [], ich, useJetzt()).length;
+  // Geht jemand, entscheidet man über eine offene Zahlung allein.
+  useMitglieder();
+  const klaeren = zuKlaeren(zahlungen ?? [], ich, useJetzt(), MITGLIEDER).length;
   return {
     neu,
     klaeren,

@@ -47,7 +47,7 @@ export const antwortFehlt = (
   gruppe: `termin/${id}`,
 });
 
-/** Nur für den Organisator. */
+/** Für den Organisator. Hat er die Gruppe verlassen, für alle. */
 export const festzulegen = ({
   id,
   art,

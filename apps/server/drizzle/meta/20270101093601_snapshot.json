@@ -1,5 +1,5 @@
 {
-  "id": "0725969a-176f-4d22-9aeb-1f74f4e86c78",
+  "id": "2ace2767-7d0d-412d-b203-0155541f762e",
   "prevId": "8617aa03-0c19-4417-995c-94fc9c375253",
   "version": "7",
   "dialect": "postgresql",
@@ -458,73 +458,6 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.erinnerungen": {
-      "name": "erinnerungen",
-      "schema": "",
-      "columns": {
-        "anlass": {
-          "name": "anlass",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "bezug": {
-          "name": "bezug",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "mitglied": {
-          "name": "mitglied",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "seit": {
-          "name": "seit",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "verschickt_am": {
-          "name": "verschickt_am",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "erinnerungen_mitglied_mitglieder_id_fk": {
-          "name": "erinnerungen_mitglied_mitglieder_id_fk",
-          "tableFrom": "erinnerungen",
-          "tableTo": "mitglieder",
-          "columnsFrom": [
-            "mitglied"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "erinnerungen_anlass_bezug_mitglied_seit_pk": {
-          "name": "erinnerungen_anlass_bezug_mitglied_seit_pk",
-          "columns": [
-            "anlass",
-            "bezug",
-            "mitglied",
-            "seit"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
     "public.kommentare": {
       "name": "kommentare",
       "schema": "",
@@ -660,13 +593,19 @@
           "name": "email",
           "type": "text",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
         },
         "dabei_seit": {
           "name": "dabei_seit",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": true
+        },
+        "ausgeschieden_am": {
+          "name": "ausgeschieden_am",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
         },
         "gelesen_bis": {
           "name": "gelesen_bis",
@@ -1073,6 +1012,24 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": true
+        },
+        "vorheriger": {
+          "name": "vorheriger",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "gesperrt_am": {
+          "name": "gesperrt_am",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "entfernt_am": {
+          "name": "entfernt_am",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {},
@@ -1133,6 +1090,42 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": true
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "zuletzt": {
+          "name": "zuletzt",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "ausweis": {
+          "name": "ausweis",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "ausweis_version": {
+          "name": "ausweis_version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "umschlag": {
+          "name": "umschlag",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "umschlag_version": {
+          "name": "umschlag_version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {},
@@ -1289,12 +1282,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "feststeht_seit": {
-          "name": "feststeht_seit",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
         "abgesagt_am": {
           "name": "abgesagt_am",
           "type": "timestamp with time zone",
@@ -1417,6 +1404,30 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": true
+        },
+        "ausweis": {
+          "name": "ausweis",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "ausweis_version": {
+          "name": "ausweis_version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "umschlag": {
+          "name": "umschlag",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "umschlag_version": {
+          "name": "umschlag_version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {},
@@ -1676,12 +1687,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": false
-        },
-        "vorgeschlagen_am": {
-          "name": "vorgeschlagen_am",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
         }
       },
       "indexes": {

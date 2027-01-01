@@ -3,21 +3,24 @@ import { Check } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { anteile, euroText, liesBetrag } from '@cdp/regeln/geld';
 import { AUSGABE_HOECHSTENS } from '@cdp/regeln/schnittstelle';
+import type { Bilddatei } from '@/foto';
 import { trageEin } from '@/domain/ausgaben';
 import { MITGLIEDER, useMitglieder } from '@/domain/mitglieder';
 import { useTermine } from '@/domain/termine';
 import { useZugriff } from '@/server/schluessel';
 import { SERVER_FEHLT } from '@/server/zugang';
 import { rueckmeldungen } from '@cdp/regeln/termine';
-import type { Foto, Termin } from '@cdp/regeln/typen';
+import type { Termin } from '@cdp/regeln/typen';
 import { beschriftung, Bild, Fehler, feldStil, Kopf } from './bausteine';
 import { BelegWahl } from './Beleg';
-import { IM_GELD } from './bereiche';
 import { useIch } from './ich';
+
+/** Wer die Gruppe verlassen hat, zahlt bei Neuem nicht mehr mit. */
+const aktive = () => MITGLIEDER.filter((m) => !m.ausgeschieden);
 
 /** Steht das Datum fest, ist nur vorausgewählt, wer dabei ist. Sonst sind es alle. */
 function vorauswahl(termin?: Termin) {
-  const leute = termin?.festgelegt ? rueckmeldungen(termin, MITGLIEDER).dabei : MITGLIEDER;
+  const leute = termin?.festgelegt ? rueckmeldungen(termin, aktive()).dabei : aktive();
   return leute.map((m) => m.id);
 }
 
@@ -57,19 +60,25 @@ const OhneZugang = () => (
 function Formular({ termine, terminId: anfang }: { termine: Termin[]; terminId?: string }) {
   const ich = useIch();
   const router = useRouter();
-  // Wer gerade beigetreten ist, steht sofort zur Wahl.
+  // Wer gerade beigetreten ist, steht sofort zur Wahl, und wer gerade geht, nicht mehr.
   useMitglieder();
   const finde = (id: string) => termine.find((t) => t.id === id);
   const [terminId, setTerminId] = useState(finde(anfang ?? '')?.id ?? '');
   const [titel, setTitel] = useState('');
   const [eingabe, setEingabe] = useState('');
-  const [bezahltVon, setBezahltVon] = useState(ich);
-  const [fuer, setFuer] = useState(() => vorauswahl(finde(terminId)));
-  const [beleg, setBeleg] = useState<Foto>();
+  const [zahler, setBezahltVon] = useState(ich);
+  const [gewaehlt, setFuer] = useState(() => vorauswahl(finde(terminId)));
+  const leute = aktive();
+  const bezahltVon = leute.some((m) => m.id === zahler) ? zahler : ich;
+  const fuer = gewaehlt.filter((id) => leute.some((m) => m.id === id));
+  const [beleg, setBeleg] = useState<Bilddatei>();
+  /** Der Beleg wird noch verkleinert. Vorher abgeschickt, fehlte er. */
+  const [belegKommt, setBelegKommt] = useState(false);
   const [fehler, setFehler] = useState('');
   const [laeuft, setLaeuft] = useState(false);
+  const formular = useRef<HTMLFormElement>(null);
   /** Was zuletzt nicht ankam. Vielleicht fehlte nur die Antwort, dann hat der Server es schon. */
-  const gescheitert = useRef<{ id: string; inhalt: string }>(undefined);
+  const gescheitert = useRef<{ id: string; inhalt: string; beleg?: Bilddatei }>(undefined);
 
   const betrag = liesBetrag(eingabe);
   const geteilt = betrag && fuer.length ? anteile({ betrag, fuer, bezahltVon }) : [];
@@ -77,7 +86,7 @@ function Formular({ termine, terminId: anfang }: { termine: Termin[]; terminId?:
   const ungleich = geteilt.some((t) => t.betrag !== kleinster);
 
   async function speichern() {
-    if (laeuft) return;
+    if (laeuft || belegKommt) return;
     if (!betrag) return setFehler('Gib einen Betrag ein, zum Beispiel 48,50.');
     if (betrag > AUSGABE_HOECHSTENS.betrag)
       return setFehler(`Mehr als ${euroText(AUSGABE_HOECHSTENS.betrag)} gehen nicht auf einmal.`);
@@ -94,23 +103,27 @@ function Formular({ termine, terminId: anfang }: { termine: Termin[]; terminId?:
       terminId: terminId || undefined,
     };
     const inhalt = JSON.stringify(ausgabe);
-    const id =
-      gescheitert.current?.inhalt === inhalt ? gescheitert.current.id : crypto.randomUUID();
+    const vorher = gescheitert.current;
+    const dieselbe = vorher?.inhalt === inhalt && vorher.beleg === beleg;
+    const id = dieselbe ? vorher.id : crypto.randomUUID();
     setLaeuft(true);
     setFehler('');
     try {
-      await trageEin(ich, { id, ...ausgabe });
+      await trageEin(ich, { id, beleg, ...ausgabe });
     } catch {
-      gescheitert.current = { id, inhalt };
+      gescheitert.current = { id, inhalt, beleg };
       setLaeuft(false);
       return setFehler(`Die Ausgabe ist nicht eingetragen. ${SERVER_FEHLT}`);
     }
+    // Ein Beleg braucht bei schlechtem Netz lange. Wer inzwischen woanders ist, bleibt dort.
+    if (!formular.current) return;
     if (router.history.canGoBack()) router.history.back();
     else void router.navigate({ to: '/geld' });
   }
 
   return (
     <form
+      ref={formular}
       noValidate
       className="verlauf grid grid-cols-1 content-start gap-y-6 px-5 pt-3 pb-10 lg:grid-cols-2 lg:grid-rows-[auto_1fr] lg:gap-x-10 lg:px-10 xl:gap-x-16 xl:px-14"
       onSubmit={(e) => {
@@ -167,7 +180,7 @@ function Formular({ termine, terminId: anfang }: { termine: Termin[]; terminId?:
             value={bezahltVon}
             onChange={(e) => setBezahltVon(e.target.value)}
           >
-            {MITGLIEDER.map((m) => (
+            {leute.map((m) => (
               <option key={m.id} value={m.id}>
                 {m.id === ich ? `${m.name} (du)` : m.name}
               </option>
@@ -179,7 +192,7 @@ function Formular({ termine, terminId: anfang }: { termine: Termin[]; terminId?:
         <fieldset>
           <legend className={beschriftung}>Teilen unter</legend>
           <div className="grid grid-cols-2 gap-2">
-            {MITGLIEDER.map((m) => {
+            {leute.map((m) => {
               const an = fuer.includes(m.id);
               return (
                 <button
@@ -203,12 +216,12 @@ function Formular({ termine, terminId: anfang }: { termine: Termin[]; terminId?:
               `${ungleich ? 'Rund ' : ''}${euroText(kleinster)} pro Person bei ${fuer.length} ${fuer.length === 1 ? 'Person' : 'Leuten'}`}
           </p>
         </fieldset>
-        {IM_GELD.belege && <BelegWahl beleg={beleg} setBeleg={setBeleg} />}
+        <BelegWahl beleg={beleg} setBeleg={setBeleg} setKommt={setBelegKommt} />
       </div>
       <div className="space-y-6">
         {fehler && <Fehler>{fehler}</Fehler>}
         <button
-          disabled={laeuft}
+          disabled={laeuft || belegKommt}
           className="h-13 w-full rounded-full bg-accent text-lg font-semibold text-on-accent active:scale-[.98] disabled:opacity-60 lg:w-fit lg:px-10"
         >
           Eintragen

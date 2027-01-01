@@ -48,10 +48,11 @@ async function faellige(db: Dienste['db'], jetzt: Date): Promise<Erinnerung[]> {
   // Alle Abfragen sehen denselben Stand.
   const [gruppe, alleTermine, daten, abgestimmt, gegeben, wartende] = await db.transaction(
     async (tx) => [
-      // Wer hier fehlt, wird weder erinnert noch beim Abstimmen mitgezählt.
+      // Wer die Gruppe verlassen hat, wird weder erinnert noch beim Abstimmen mitgezählt.
       await tx
         .select({ id: mitglieder.id, name: mitglieder.name, dabeiSeit: mitglieder.dabeiSeit })
-        .from(mitglieder),
+        .from(mitglieder)
+        .where(isNull(mitglieder.ausgeschiedenAm)),
       await tx.select().from(termine).where(isNull(termine.abgesagtAm)),
       await tx.select().from(zeitraeume),
       await tx.select().from(stimmen),
@@ -119,16 +120,16 @@ async function faellige(db: Dienste['db'], jetzt: Date): Promise<Erinnerung[]> {
     }
 
     const an = { bezug: t.id, seit: begann };
+    const organisator = gruppe.find((m) => m.id === t.organisator);
     // Ist der Organisator allein, hat er nur sich selbst zugestimmt.
-    if (!offen.length && gruppe.length > 1)
-      return gruppe
-        .filter((m) => m.id === t.organisator)
-        .map((m) => ({
-          anlass: 'festlegen',
-          ...an,
-          mitglied: m.id,
-          nachricht: festzulegen(t),
-        }));
+    if (!offen.length && (!organisator || gruppe.length > 1))
+      // Ist er gegangen, dürfen alle sofort festlegen, siehe `darfOrganisieren`.
+      return (organisator ? [organisator] : gruppe).map((m) => ({
+        anlass: 'festlegen',
+        ...an,
+        mitglied: m.id,
+        nachricht: festzulegen(t),
+      }));
     return offen
       .filter(({ id, dabeiSeit }) => {
         // Kam ein Zeitraum später dazu, fehlt die Stimme dafür erst seitdem.

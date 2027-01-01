@@ -8,13 +8,15 @@ import type {
   Zeitraum,
 } from './typen.ts';
 
+/** Wer die Gruppe verlassen hat, stimmt nicht mehr mit ab. */
 export function zaehle(zeitraum: Zeitraum, mitglieder: Mitglied[]) {
-  const mit = (stimme: Stimme) => mitglieder.filter((m) => zeitraum.stimmen[m.id] === stimme);
+  const dabei = mitglieder.filter((m) => !m.ausgeschieden);
+  const mit = (stimme: Stimme) => dabei.filter((m) => zeitraum.stimmen[m.id] === stimme);
   return {
     ja: mit('ja'),
     zurNot: mit('zurNot'),
     nein: mit('nein'),
-    offen: mitglieder.filter((m) => !zeitraum.stimmen[m.id]),
+    offen: dabei.filter((m) => !zeitraum.stimmen[m.id]),
   };
 }
 
@@ -22,7 +24,7 @@ export function zaehle(zeitraum: Zeitraum, mitglieder: Mitglied[]) {
 export function besterZeitraum(termin: Termin, mitglieder: Mitglied[]): Zeitraum | undefined {
   return termin.zeitraeume
     .map((zeitraum) => ({ zeitraum, stand: zaehle(zeitraum, mitglieder) }))
-    .filter(({ stand }) => stand.offen.length < mitglieder.length)
+    .filter(({ stand }) => stand.ja.length + stand.zurNot.length + stand.nein.length > 0)
     .sort(
       (a, b) => a.stand.nein.length - b.stand.nein.length || b.stand.ja.length - a.stand.ja.length,
     )[0]?.zeitraum;
@@ -37,19 +39,25 @@ export function festgelegterZeitraum(
 const TAG_MS = 24 * 60 * 60 * 1000;
 
 /**
- * Der Organisator jederzeit. Alle anderen drei Tage nachdem er erinnert wurde, dass alle abgestimmt
- * haben, spätestens eine Woche nach Beginn der Abstimmung.
+ * Ob jemand den Termin ändern, absagen und seine Abstimmung öffnen darf: der Organisator, und wenn er
+ * die Gruppe verlassen hat, alle.
+ */
+export const darfOrganisieren = (
+  organisator: Pick<Mitglied, 'id' | 'ausgeschieden'>,
+  id: MitgliedId,
+): boolean => organisator.id === id || !!organisator.ausgeschieden;
+
+/**
+ * Wer organisieren darf, jederzeit. Alle anderen drei Tage nachdem der Organisator erinnert wurde,
+ * dass alle abgestimmt haben, spätestens eine Woche nach Beginn der Abstimmung.
  */
 export function darfFestlegen(
-  {
-    organisator,
-    abstimmungSeit,
-    erinnertAm,
-  }: Pick<Termin, 'organisator' | 'abstimmungSeit' | 'erinnertAm'>,
+  { abstimmungSeit, erinnertAm }: Pick<Termin, 'abstimmungSeit' | 'erinnertAm'>,
+  organisator: Pick<Mitglied, 'id' | 'ausgeschieden'>,
   id: MitgliedId,
   jetzt: Date,
 ): boolean {
-  if (organisator === id) return true;
+  if (darfOrganisieren(organisator, id)) return true;
   const her = (tage: number, seit?: string) =>
     !!seit && jetzt.getTime() - Date.parse(seit) >= tage * TAG_MS;
   return her(7, abstimmungSeit) || her(3, erinnertAm);
@@ -79,10 +87,14 @@ export function hatOffeneAntwort(termin: Antworten, id: MitgliedId): boolean {
 }
 
 export function rueckmeldungen(termin: Termin, mitglieder: Mitglied[]) {
+  // Wer die Gruppe verlassen hat, antwortet nicht mehr. Was vorher als Antwort galt, steht in
+  // `antworten`. Eine bloße Stimme zählt nicht, denn festgelegt wurde dann erst danach.
+  const antwort = (m: Mitglied) =>
+    m.ausgeschieden ? termin.antworten[m.id] : antwortVon(termin, m.id);
   return {
-    dabei: mitglieder.filter((m) => antwortVon(termin, m.id) === 'dabei'),
-    nichtDabei: mitglieder.filter((m) => antwortVon(termin, m.id) === 'nichtDabei'),
-    offen: mitglieder.filter((m) => !antwortVon(termin, m.id)),
+    dabei: mitglieder.filter((m) => antwort(m) === 'dabei'),
+    nichtDabei: mitglieder.filter((m) => antwort(m) === 'nichtDabei'),
+    offen: mitglieder.filter((m) => !m.ausgeschieden && !antwort(m)),
   };
 }
 

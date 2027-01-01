@@ -7,15 +7,12 @@ import {
 import type { Kommentar, MitgliedId } from '@cdp/regeln/typen';
 import { entschluessle, verschluessle } from '@cdp/regeln/verschluesselung';
 import { useQuery } from '@tanstack/react-query';
-import { schluesselspeicher } from '@/geraet/schluesselspeicher';
 import { abfragen, frage, sende } from '@/server/anfrage';
-import { aktuellerSchluessel } from '@/server/schluessel';
+import { mitSchluessel, schluesselFuer } from '@/server/schluessel';
 
 async function lade(termin: string): Promise<Kommentar[]> {
-  const [alle, schluessel] = await Promise.all([
-    frage<GesendeterKommentar[]>(`/termine/${termin}/kommentare`),
-    schluesselspeicher.alle(),
-  ]);
+  const alle = await frage<GesendeterKommentar[]>(`/termine/${termin}/kommentare`);
+  const schluessel = await schluesselFuer(alle.map((k) => k.inhalt));
   const lies = async ({ id, von, zeit, inhalt }: GesendeterKommentar): Promise<Kommentar> => {
     const k = { id, von, zeit: zeitIso(new Date(zeit)) };
     const passender = schluessel.find((s) => s.version === inhalt.version);
@@ -37,10 +34,11 @@ export const useKommentare = (termin: string) =>
 
 /** Mit derselben `id` noch einmal gesendet, erscheint der Kommentar trotzdem nur einmal. */
 export async function kommentiere(termin: string, ich: MitgliedId, id: string, text: string) {
-  const inhalt = await verschluessle(aktuellerSchluessel(), stelleAmTermin(termin, id, ich), {
-    text,
-  } satisfies Kommentarinhalt);
-  await sende('POST', `/termine/${termin}/kommentare`, { id, inhalt });
+  const stelle = stelleAmTermin(termin, id, ich);
+  await mitSchluessel(async (schluessel) => {
+    const inhalt = await verschluessle(schluessel, stelle, { text } satisfies Kommentarinhalt);
+    await sende('POST', `/termine/${termin}/kommentare`, { id, inhalt });
+  });
   // Auch ohne offene Verbindung steht er danach da.
   void abfragen.invalidateQueries({ queryKey: ['termine'] });
 }

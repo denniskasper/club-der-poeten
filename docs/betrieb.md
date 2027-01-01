@@ -129,8 +129,9 @@ Sicherung stattdessen nach `sicherungen/<SICHERUNG>` und stelle sie wieder her. 
 denn auch kopierte Sicherungen werden nach 14 Tagen gelöscht.
 
 Danach gilt der Stand von damals. Was später kam, fehlt, und was später beendet wurde, gilt wieder:
-Geräte, die sich seitdem abgemeldet haben, sind wieder angemeldet, und zurückgezogene Einladungslinks
-sind wieder offen. Melde solche Geräte noch einmal ab und zieh die Links noch einmal zurück.
+Seitdem abgemeldete Geräte sind wieder angemeldet, wer die Gruppe verlassen hat, ist wieder Mitglied,
+und zurückgezogene Einladungslinks sind wieder offen. Melde solche Geräte noch einmal ab, zieh die Links
+noch einmal zurück und bitte Ausgeschiedene, die Gruppe noch einmal zu verlassen.
 
 ## Proben
 

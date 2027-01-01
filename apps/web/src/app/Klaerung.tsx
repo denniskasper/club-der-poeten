@@ -3,13 +3,14 @@ import { useState, type ReactNode } from 'react';
 import { uhrzeit, verlaufTagText } from '@cdp/regeln/datum';
 import { euroText, liesBetrag, wegText } from '@cdp/regeln/geld';
 import { mitglied } from '@/domain/mitglieder';
-import { stelleInChat } from '@/domain/store';
-import { handle, useZahlungen } from '@/domain/zahlungen';
+import { frageNochEinmal, handle, stelleInDenChat, useZahlungen } from '@/domain/zahlungen';
+import type { Bilddatei } from '@/foto';
+import { useZugriff } from '@/server/schluessel';
 import type { NeueAktion } from '@cdp/regeln/schnittstelle';
-import type { Foto, Zahlung } from '@cdp/regeln/typen';
+import { gehtJetzt } from '@cdp/regeln/zahlungen';
+import type { Zahlung } from '@cdp/regeln/typen';
 import { Bild, Fehler, feldStil, useSenden } from './bausteine';
 import { BelegBild, BelegWahl } from './Beleg';
-import { IM_GELD } from './bereiche';
 import { useJetzt } from './heute';
 import { useIch } from './ich';
 
@@ -26,6 +27,7 @@ export function Klaerung({ zahlung: z }: { zahlung: Zahlung }) {
   /** Der Empfänger will doch schon vor der nächsten Nachfrage antworten. */
   const [dochJetzt, setDochJetzt] = useState(false);
   const empfaenger = z.an === ich;
+  if (mitglied(empfaenger ? z.von : z.an).ausgeschieden) return <Allein z={z} />;
   // Wartet nur die Bestätigung, reicht dem Zahler der Hinweis bei der Schuld.
   if (z.status === 'offen' && !empfaenger) return null;
   if (z.status === 'offen')
@@ -73,6 +75,77 @@ function Kasten({
   );
 }
 
+/** Das Bild, oder wenigstens, dass es eins gibt. */
+function Nachweis({ z, className }: { z: Zahlung; className?: string }) {
+  if (z.nachweis)
+    return (
+      <div className={className}>
+        <BelegBild art="Nachweis" beleg={z.nachweis} />
+      </div>
+    );
+  if (!z.nachweisUnlesbar) return null;
+  return (
+    <p className={`text-[15px] text-soft ${className ?? ''}`}>
+      Dieses Gerät kann den Nachweis nicht lesen
+    </p>
+  );
+}
+
+/** Die andere Person hat die Gruppe verlassen und kann nicht mehr antworten. */
+function Allein({ z }: { z: Zahlung }) {
+  const { laeuft, fehler, tu } = useHandeln(z);
+  const empfaenger = z.an === useIch();
+  const andere = mitglied(empfaenger ? z.von : z.an).name;
+  return (
+    <Kasten
+      z={z}
+      fehler={fehler}
+      text={
+        <>
+          {empfaenger ? `${andere} hat dir` : `Du hast ${andere}`} laut Eintrag{' '}
+          <strong className="font-semibold">{euroText(z.betrag)}</strong> {wegText(z)} gegeben.
+          {z.status === 'teilbetrag' &&
+            ` Angekommen sind laut ${empfaenger ? 'dir' : andere} nur ${euroText(z.angekommen!)}.`}
+          {z.status === 'ungeklaert' &&
+            ` Laut ${empfaenger ? 'dir' : andere} ist nichts angekommen.`}
+          <span className="block text-[15px]">
+            {andere} ist nicht mehr dabei. Du kannst die Zahlung selbst bestätigen oder
+            zurückziehen.
+          </span>
+        </>
+      }
+    >
+      <Nachweis z={z} className="mb-4" />
+      <div className="flex flex-wrap gap-2">
+        {z.status === 'teilbetrag' && !empfaenger && (
+          <button
+            disabled={laeuft}
+            className={haupt}
+            onClick={() => void tu({ aktion: 'zustimmen', betrag: z.angekommen! })}
+          >
+            {euroText(z.angekommen!)} bestätigen
+          </button>
+        )}
+        <button
+          disabled={laeuft}
+          className={z.status === 'teilbetrag' && !empfaenger ? neben : haupt}
+          onClick={() => void tu({ aktion: 'bestaetigen' })}
+        >
+          {z.status === 'teilbetrag' ? `${euroText(z.betrag)} bestätigen` : 'Ja, bestätigen'}
+        </button>
+        <button
+          disabled={laeuft}
+          className={neben}
+          onClick={() => void tu({ aktion: 'zurueckziehen' })}
+        >
+          Zurückziehen
+        </button>
+      </div>
+      {z.imChat && <StehtImChat />}
+    </Kasten>
+  );
+}
+
 /** Der Empfänger sagt, ob und wie viel angekommen ist. */
 function Frage({ z, spaeter }: { z: Zahlung; spaeter: () => void }) {
   const { laeuft, fehler: misslungen, tu } = useHandeln(z);
@@ -102,11 +175,7 @@ function Frage({ z, spaeter }: { z: Zahlung; spaeter: () => void }) {
         </>
       }
     >
-      {z.nachweis && (
-        <div className="mb-4">
-          <BelegBild beleg={z.nachweis} />
-        </div>
-      )}
+      <Nachweis z={z} className="mb-4" />
       {schritt === 'ja' && (
         <div className="flex flex-wrap gap-2">
           <button
@@ -250,11 +319,17 @@ function Widerspruch({ z }: { z: Zahlung }) {
   const an = mitglied(z.an).name;
   const teil = z.status === 'teilbetrag';
   const [fragt, setFragt] = useState(false);
-  const [nachweis, setNachweis] = useState<Foto | undefined>(z.nachweis);
+  /** `undefined` heißt: wie bisher. `null`: ohne Bild. */
+  const [nachweis, setNachweis] = useState<Bilddatei | null>();
+  const [nachweisKommt, setNachweisKommt] = useState(false);
+  // Ohne Schlüssel lässt sich kein Bild verschlüsseln, fragen aber schon. Ist noch nicht klar, ob er
+  // fehlt, geht die Frage nicht ungefragt ohne Nachweis hinaus.
+  const zugriff = useZugriff().data;
+  const ohneSchluessel = zugriff && !zugriff.schluessel;
   const [sicher, setSicher] = useState(false);
-  const { laeuft, fehler, tu } = useHandeln(z);
-  // Der Nachweis geht noch nicht mit, siehe `IM_GELD`.
-  const frageErneut = () => void tu({ aktion: 'nochEinmalFragen' });
+  const { laeuft, fehler, sende } = useSenden();
+  const tu = (aktion: NeueAktion) => sende(() => handle(z.id, aktion));
+  const frageErneut = () => void sende(() => frageNochEinmal(z, nachweis));
   return (
     <Kasten
       z={z}
@@ -278,9 +353,19 @@ function Widerspruch({ z }: { z: Zahlung }) {
     >
       {fragt ? (
         <div data-entwurf className="space-y-4">
-          <BelegWahl art="Nachweis" beleg={nachweis} setBeleg={setNachweis} />
+          <BelegWahl
+            art="Nachweis"
+            beleg={nachweis === undefined ? z.nachweis : (nachweis ?? undefined)}
+            setBeleg={(neu) => setNachweis(neu ?? null)}
+            setKommt={setNachweisKommt}
+          />
+          {z.imChat && (
+            <p className="text-[15px]">
+              Die Zahlung steht im Chat. Einen Nachweis sehen dort alle.
+            </p>
+          )}
           <div className="flex flex-wrap gap-2">
-            <button disabled={laeuft} className={haupt} onClick={frageErneut}>
+            <button disabled={laeuft || nachweisKommt} className={haupt} onClick={frageErneut}>
               {an} fragen
             </button>
             <button className={neben} onClick={() => setFragt(false)}>
@@ -302,7 +387,7 @@ function Widerspruch({ z }: { z: Zahlung }) {
           <button
             disabled={laeuft}
             className={teil ? neben : haupt}
-            onClick={() => (IM_GELD.nachweise ? setFragt(true) : frageErneut())}
+            onClick={() => (ohneSchluessel ? frageErneut() : setFragt(true))}
           >
             {teil ? 'Nein, widersprechen' : 'Noch einmal fragen'}
           </button>
@@ -322,17 +407,18 @@ function Widerspruch({ z }: { z: Zahlung }) {
   );
 }
 
+const StehtImChat = () => (
+  <Link to="/chat" className="mt-1 flex h-11 w-fit items-center font-semibold text-accent">
+    Steht im Chat
+  </Link>
+);
+
 /** Erst nach dem zweiten Nein, und nur wenn es jemand von beiden will. */
 function InDenChat({ z }: { z: Zahlung }) {
-  const ich = useIch();
   const [sicher, setSicher] = useState(false);
-  if (z.imChat)
-    return (
-      <Link to="/chat" className="mt-1 flex h-11 w-fit items-center font-semibold text-accent">
-        Steht im Chat
-      </Link>
-    );
-  if (!IM_GELD.imChat || (z.ablehnungen ?? 0) < 2) return null;
+  const { laeuft, fehler, sende } = useSenden();
+  if (z.imChat) return <StehtImChat />;
+  if (!gehtJetzt(z, 'inDenChat')) return null;
   if (!sicher)
     return (
       <button className="mt-1 block h-11 font-semibold text-accent" onClick={() => setSicher(true)}>
@@ -342,16 +428,22 @@ function InDenChat({ z }: { z: Zahlung }) {
   return (
     <div className="mt-4 border-t border-ink/10 pt-4">
       <p className="mb-3">
-        Alle sehen dann Betrag und Datum{z.nachweis && ' und das Bild vom Nachweis'}.
+        Alle sehen dann Betrag und Datum
+        {(z.nachweis || z.nachweisUnlesbar) && ' und das Bild vom Nachweis'}.
       </p>
       <div className="flex flex-wrap gap-2">
-        <button className={haupt} onClick={() => stelleInChat(ich, z.id)}>
+        <button
+          disabled={laeuft}
+          className={haupt}
+          onClick={() => void sende(() => stelleInDenChat(z.id))}
+        >
           Für alle sichtbar machen
         </button>
         <button className={neben} onClick={() => setSicher(false)}>
           Abbrechen
         </button>
       </div>
+      {fehler && <Fehler className="mt-3">Die Zahlung steht nicht im Chat. {fehler}</Fehler>}
     </div>
   );
 }
@@ -362,14 +454,19 @@ export function KlaerungKarte({ zahlungId, von }: { zahlungId: string; von: stri
   const z = useZahlungen().data?.find((x) => x.id === zahlungId);
   if (!z) return <p className="text-center text-[15px] text-soft">Zahlung zurückgezogen</p>;
   const zahler = mitglied(z.von).name;
-  const an = mitglied(z.an).name;
+  const { name: an, ausgeschieden: anWeg } = mitglied(z.an);
+  // Ist der Empfänger nicht mehr dabei, hat vielleicht der Zahler selbst bestätigt.
   const stand = !z.status
-    ? `Geklärt: ${euroText(z.betrag)} sind angekommen.`
+    ? `Geklärt: ${euroText(z.betrag)} sind ${anWeg ? 'beglichen' : 'angekommen'}.`
     : z.status === 'teilbetrag'
       ? `Laut ${an} sind nur ${euroText(z.angekommen!)} angekommen.`
       : z.status === 'ungeklaert'
         ? `Laut ${an} ist nichts angekommen.`
-        : `${an} schaut noch einmal nach.`;
+        : anWeg
+          ? `${an} ist nicht mehr dabei, noch nicht bestätigt.`
+          : z.wiederAb
+            ? `Bei ${an} ist das Geld noch nicht da.`
+            : `${an} schaut noch einmal nach.`;
   return (
     <section className="space-y-4 rounded-3xl border border-line p-5">
       <div>
@@ -383,7 +480,7 @@ export function KlaerungKarte({ zahlungId, von }: { zahlungId: string; von: stri
           Eingetragen {wegText(z)}, {verlaufTagText(z.zeit)}
         </p>
       </div>
-      {z.nachweis && <BelegBild beleg={z.nachweis} />}
+      <Nachweis z={z} />
       <p className="font-semibold">{stand}</p>
       {z.status && (z.von === ich || z.an === ich) && (
         <Link to="/geld" className="flex h-11 w-fit items-center font-semibold text-accent">

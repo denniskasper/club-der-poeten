@@ -13,7 +13,7 @@ import { richteEin } from '../src/zugang/einrichten.ts';
 import { starteServer } from '../src/server.ts';
 
 /** Spricht den Server an, wahlweise mit der Sitzung eines Mitglieds. */
-function neuerClient(adresse: string, cookie = '') {
+export function neuerClient(adresse: string, cookie = '') {
   return {
     cookie,
     hole: (pfad: string) => fetch(adresse + pfad, { headers: { cookie } }),

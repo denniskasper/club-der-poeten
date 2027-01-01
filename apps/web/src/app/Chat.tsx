@@ -12,10 +12,11 @@ import { anteile, euroText } from '@cdp/regeln/geld';
 import { mitglied, useMitglieder } from '@/domain/mitglieder';
 import { useAusgaben } from '@/domain/ausgaben';
 import { useTermine } from '@/domain/termine';
+import { useZahlungen } from '@/domain/zahlungen';
 import { useZugriff } from '@/server/schluessel';
 import { SERVER_FEHLT } from '@/server/zugang';
 import { antwortVon, festgelegterZeitraum, hatOffeneAntwort } from '@cdp/regeln/termine';
-import type { Ausgabe, Nachricht, Termin } from '@cdp/regeln/typen';
+import type { Ausgabe, Nachricht, Termin, Zahlung } from '@cdp/regeln/typen';
 import {
   Abstimmung,
   Antwortknoepfe,
@@ -54,14 +55,19 @@ function Inhalt() {
 }
 
 /**
- * Karte und Termin laden getrennt, ebenso Zeile und Ausgabe. Beide zusammen zu zeigen, hält den
- * Verlauf unten. Auf die Ausgaben wartet der Chat nicht, solange fehlen nur ihre Zeilen. Fehlt noch
- * etwas, gilt nichts als gelesen, sonst wäre es auch das, was noch niemand sieht.
+ * Karte und Termin laden getrennt, ebenso Zeile und Ausgabe oder Zahlung. Beide zusammen zu zeigen,
+ * hält den Verlauf unten. Auf Ausgaben und Zahlungen wartet der Chat nicht, solange fehlen nur ihre
+ * Zeilen. Fehlt noch etwas, gilt nichts als gelesen, sonst wäre es auch das, was noch niemand sieht.
  */
-function mitKarten(verlauf: Verlauf, termine: Termin[], ausgaben: Ausgabe[] = []) {
-  const ids = new Set([...termine, ...ausgaben].map((x) => x.id));
+function mitKarten(
+  verlauf: Verlauf,
+  termine: Termin[],
+  ausgaben: Ausgabe[] = [],
+  zahlungen: Zahlung[] = [],
+) {
+  const ids = new Set([...termine, ...ausgaben, ...zahlungen].map((x) => x.id));
   const da = verlauf.nachrichten.filter((n) => {
-    const id = n.terminId ?? n.ausgabeId;
+    const id = n.terminId ?? n.ausgabeId ?? n.zahlungId;
     return !id || n.geloescht || ids.has(id);
   });
   if (da.length === verlauf.nachrichten.length) return { verlauf, vollstaendig: true };
@@ -73,10 +79,13 @@ function Geladen() {
   const nachrichten = useNachrichten();
   const termine = useTermine();
   const ausgaben = useAusgaben();
+  const zahlungen = useZahlungen();
   const daten = useMemo(
     () =>
-      nachrichten.data && termine.data && mitKarten(nachrichten.data, termine.data, ausgaben.data),
-    [nachrichten.data, termine.data, ausgaben.data],
+      nachrichten.data &&
+      termine.data &&
+      mitKarten(nachrichten.data, termine.data, ausgaben.data, zahlungen.data),
+    [nachrichten.data, termine.data, ausgaben.data, zahlungen.data],
   );
   if (daten && termine.data) {
     const { isError, isFetching, isPaused } = nachrichten;

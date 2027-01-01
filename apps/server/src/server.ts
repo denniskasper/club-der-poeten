@@ -8,6 +8,7 @@ import { anmeldung } from './bereiche/anmeldung.ts';
 import { chat } from './bereiche/chat.ts';
 import { dateien } from './bereiche/dateien.ts';
 import { einladungen } from './bereiche/einladungen.ts';
+import { geraete } from './bereiche/geraete.ts';
 import { geld } from './bereiche/geld.ts';
 import { kommentare } from './bereiche/kommentare.ts';
 import { mitglieder } from './bereiche/mitglieder.ts';
@@ -70,10 +71,12 @@ export async function starteServer(einstellungen: Einstellungen) {
   api.use(zustand(dienste, einstellungen.FASSUNG));
   if (einstellungen.TESTUHR === 'an') api.use(testuhr(dienste, erinnerungen));
   if (einstellungen.TESTPOST === 'an') api.use(testpost(dienste));
-  api.use(anmeldung(dienste, einstellungen.NODE_ENV === 'production'));
+  const sicher = einstellungen.NODE_ENV === 'production';
+  api.use(anmeldung(dienste, sicher));
   // Alles ab hier sehen nur angemeldete Mitglieder. Neue Bereiche gehören darunter.
   api.use(nurMitglieder(dienste));
   api.use(mitglieder(dienste));
+  api.use(geraete(dienste, sicher));
   api.use(einladungen(dienste));
   api.use(schluessel(dienste));
   api.use(wiederherstellung(dienste));

@@ -227,3 +227,24 @@ test('kommt eine Stimme nicht an, gilt weiter die alte', async ({ page, browser,
   await expect(page.getByText('Merle kann nicht')).toBeVisible();
   await expect(page.getByRole('alert')).toHaveCount(0);
 });
+
+test('wer die Gruppe verlassen hat, zählt in keiner Abstimmung mehr', async ({
+  page,
+  browser,
+  server,
+}) => {
+  const [tarek, ida] = await gruppe(page, browser, server, 'Tarek', 'Ida');
+  await legeAusflugAn(page, 2);
+  await tarek!.goto(page.url());
+  await stimme(tarek!, ERSTES, 'Nein').click();
+  await expect(page.getByText('Tarek kann nicht, offen: Ida')).toBeVisible();
+  for (const p of [tarek!, ida!]) {
+    await p.goto('/profil');
+    await knopf(p, 'Gruppe verlassen').click();
+    await knopf(p, 'Ja, Gruppe verlassen').click();
+    await expect(p.getByRole('heading', { name: 'Club der Poeten' })).toBeVisible();
+  }
+  await expect(page.getByText('Alle können.')).toHaveCount(2);
+  await expect(page.getByText('Passt am besten').locator('..')).toContainText(ERSTES);
+  for (const p of [tarek!, ida!]) await p.context().close();
+});

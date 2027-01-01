@@ -1,7 +1,14 @@
 import { randomUUID } from 'node:crypto';
-import { stelleDerAusgabe, type Ich, type Pushnachricht } from '@cdp/regeln/schnittstelle';
+import {
+  stelleDerAusgabe,
+  type Ich,
+  type Pushnachricht,
+  type Schluesselring,
+} from '@cdp/regeln/schnittstelle';
+import { neuerAusweis, neuesPaar, oeffentlicherTeil } from '@cdp/regeln/schluesselwechsel';
 import type { Stimme, Termin } from '@cdp/regeln/typen';
 import { neuerSchluessel, verschluessle } from '@cdp/regeln/verschluesselung';
+import { Client as Pg } from 'pg';
 import { expect, it } from 'vitest';
 import { geraet, testserver, type Client } from './hilfe.ts';
 
@@ -403,8 +410,9 @@ it('übersteht einen Neustart, und auch zwei Server erinnern nur einmal', async 
   expect((hier.merle?.length ?? 0) + dort).toBe(5);
 });
 
-it('fragt den Empfänger zwei Tage nach „Noch nicht da“ einmal wieder', async () => {
-  const { merle, tarek, um, neu, stelleUhr } = await gruppe();
+/** Tarek schuldet Merle 10 €. `zahle` trägt ein, dass er sie ihr gegeben hat. */
+async function mitSchuld(server: Awaited<ReturnType<typeof gruppe>>) {
+  const { merle, tarek } = server;
   const schluessel = neuerSchluessel(1);
   const { version, kennung } = schluessel;
   await klappt(merle.sende('POST', '/api/schluessel', { version, kennung }));
@@ -425,9 +433,9 @@ it('fragt den Empfänger zwei Tage nach „Noch nicht da“ einmal wieder', asyn
       fuer,
     }),
   );
-  let id = randomUUID();
-  const zahle = () =>
-    klappt(
+  const zahle = async () => {
+    const id = randomUUID();
+    await klappt(
       tarek.sende('POST', '/api/zahlungen', {
         id,
         von: vonTarek,
@@ -436,30 +444,41 @@ it('fragt den Empfänger zwei Tage nach „Noch nicht da“ einmal wieder', asyn
         art: 'bar',
       }),
     );
-  await zahle();
-  const tu = (client: Client, aktion: string) =>
+    return id;
+  };
+  const tu = (client: Client, id: string, aktion: string) =>
     klappt(client.sende('POST', `/api/zahlungen/${id}/aktion`, { aktion }));
-  const frage = [
-    {
-      titel: 'Zahlung von Tarek',
-      text: 'Ist das Geld inzwischen da?',
-      pfad: `/geld#${id}`,
-      gruppe: `zahlung/${id}`,
-    },
-  ];
+  return { zahle, tu, schluessel };
+}
+
+const FRAGE = (id: string) => [
+  {
+    titel: 'Zahlung von Tarek',
+    text: 'Ist das Geld inzwischen da?',
+    pfad: `/geld#${id}`,
+    gruppe: `zahlung/${id}`,
+  },
+];
+
+it('fragt den Empfänger zwei Tage nach „Noch nicht da“ einmal wieder', async () => {
+  const server = await gruppe();
+  const { merle, tarek, um, neu, stelleUhr } = server;
+  const { zahle, tu: handle } = await mitSchuld(server);
+  let id = await zahle();
+  const tu = (client: Client, aktion: string) => handle(client, id, aktion);
 
   // Ohne „Noch nicht da“ bleibt es bei der ersten Nachricht.
   expect(await um('2031-05-05T12:00:00+02:00')).toEqual({});
   await tu(merle, 'nochNichtDa');
   expect(await um('2031-05-07T11:59:00+02:00')).toEqual({});
-  expect(await um('2031-05-07T12:01:00+02:00')).toEqual({ merle: frage });
+  expect(await um('2031-05-07T12:01:00+02:00')).toEqual({ merle: FRAGE(id) });
   expect(await um('2031-05-08T12:00:00+02:00')).toEqual({});
 
   // Jedes „Noch nicht da“ zählt neu. Abends gesagt, kommt die Frage erst am Morgen.
   await stelleUhr('2031-05-08T21:30:00+02:00');
   await tu(merle, 'nochNichtDa');
   expect(await um('2031-05-10T21:31:00+02:00')).toEqual({});
-  expect(await um('2031-05-11T09:00:00+02:00')).toEqual({ merle: frage });
+  expect(await um('2031-05-11T09:00:00+02:00')).toEqual({ merle: FRAGE(id) });
 
   // Ist sie vorher geklärt, kommt nichts mehr.
   await tu(merle, 'nochNichtDa');
@@ -470,9 +489,100 @@ it('fragt den Empfänger zwei Tage nach „Noch nicht da“ einmal wieder', asyn
   await tu(merle, 'nochNichtDa');
   await tu(tarek, 'zurueckziehen');
   expect(await um('2031-05-17T12:00:00+02:00')).toEqual({});
-  id = randomUUID();
-  await zahle();
+  id = await zahle();
   await tu(merle, 'nochNichtDa');
   await tu(merle, 'bestaetigen');
   expect(await um('2031-05-20T12:00:00+02:00')).toEqual({});
+});
+
+const verlasse = (client: Client) => klappt(client.sende('DELETE', '/api/ich'));
+
+/**
+ * Für wen der Server eine Erinnerung vermerkt hat. Ohne Sitzung käme bei Ausgeschiedenen ohnehin
+ * keine an, und der Test sähe nicht, dass der Server sie noch erinnern wollte.
+ */
+async function vermerkte(url: string) {
+  const pg = new Pg({ connectionString: url });
+  await pg.connect();
+  const { rows } = await pg.query<{ name: string }>(
+    'SELECT name FROM erinnerungen JOIN mitglieder ON id = mitglied ORDER BY name',
+  );
+  await pg.end();
+  return rows.map((r) => r.name);
+}
+
+it('erinnert Ausgeschiedene weder an ihre Stimme noch an ihre Antwort', async () => {
+  const { ausflug, treffen, antworte, um, tarek, datenbank } = await gruppe();
+  const see = await ausflug(JUNI);
+  const pizza = await treffen('2031-05-20');
+  await antworte('merle', pizza);
+  await verlasse(tarek);
+  const { ida, ...andere } = await um('2031-05-04T12:01:00+02:00');
+  expect(andere).toEqual({});
+  expect(ida).toHaveLength(2);
+  expect(ida).toEqual(
+    expect.arrayContaining([...STIMME_FEHLT(see), ...ANTWORT_FEHLT(pizza, 'Di 20. Mai um 18:00')]),
+  );
+  expect(await vermerkte(datenbank.url)).toEqual(['Ida', 'Ida']);
+});
+
+it('wartet beim Festlegen nicht auf die Stimme von Ausgeschiedenen', async () => {
+  const { ausflug, stimme, um, legeFest, stelleUhr, ida } = await gruppe();
+  const id = await ausflug(JUNI);
+  await stimme('tarek', id);
+  expect(await um('2031-05-01T13:00:00+02:00')).toEqual({});
+  await verlasse(ida);
+  expect(await um('2031-05-01T14:00:00+02:00')).toEqual({ merle: FESTLEGEN(id) });
+  // Der Organisator ist noch da. Für die anderen gilt weiter die Frist.
+  expect(await legeFest('tarek', id)).toBe(403);
+  await stelleUhr('2031-05-04T14:01:00+02:00');
+  expect(await legeFest('tarek', id)).toBe(204);
+});
+
+it('erinnert alle Verbliebenen ans Festlegen, wenn der Organisator gegangen ist', async () => {
+  const { ausflug, stimme, um, lies, legeFest, merle, datenbank } = await gruppe();
+  const id = await ausflug(JUNI);
+  const [juni] = (await lies(id)).zeitraeume;
+  await stimme('tarek', id);
+  await stimme('ida', id);
+  await verlasse(merle);
+  expect(await um('2031-05-01T14:00:00+02:00')).toEqual({
+    tarek: FESTLEGEN(id),
+    ida: FESTLEGEN(id),
+  });
+  expect(await um('2031-05-01T14:30:00+02:00')).toEqual({});
+  expect(await vermerkte(datenbank.url)).toEqual(['Ida', 'Tarek']);
+  expect(await legeFest('tarek', id, juni!.id)).toBe(204);
+});
+
+it('erinnert die Verbliebenen auch, wenn der Organisator seine Erinnerung noch bekam', async () => {
+  const { ausflug, stimme, um, merle, ida } = await gruppe();
+  const id = await ausflug(JUNI);
+  await stimme('tarek', id);
+  await stimme('ida', id);
+  expect(await um('2031-05-01T13:00:00+02:00')).toEqual({ merle: FESTLEGEN(id) });
+  await verlasse(merle);
+  await verlasse(ida);
+  // Auch wer als Einziger übrig ist, hat über den Vorschlag eines anderen abgestimmt.
+  expect(await um('2031-05-01T14:00:00+02:00')).toEqual({ tarek: FESTLEGEN(id) });
+});
+
+it('fragt Ausgeschiedene nicht nach einer Zahlung, Verbliebene schon', async () => {
+  for (const geht of ['merle', 'tarek'] as const) {
+    const server = await gruppe();
+    const { merle, tarek, ida, um, datenbank } = server;
+    const { zahle, tu, schluessel } = await mitSchuld(server);
+    const id = await zahle();
+    await tu(merle, id, 'nochNichtDa');
+    // Ohne ein Gerät mit Zugang, das bleibt, darf niemand gehen.
+    const { geraet: dieses } = await json<Schluesselring>(ida.hole('/api/schluessel'));
+    const teil = await oeffentlicherTeil(await neuesPaar());
+    const ausweis = await neuerAusweis(schluessel, dieses.id, teil);
+    await klappt(ida.sende('PUT', '/api/schluessel/ausweis', ausweis));
+    await verlasse({ merle, tarek }[geht]);
+    // Der Empfänger kann dann allein bestätigen oder zurückziehen.
+    const erwartet = geht === 'merle' ? {} : { merle: FRAGE(id) };
+    expect(await um('2031-05-03T12:01:00+02:00'), geht).toEqual(erwartet);
+    expect(await vermerkte(datenbank.url), geht).toEqual(geht === 'merle' ? [] : ['Merle']);
+  }
 });
