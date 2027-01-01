@@ -105,15 +105,17 @@ async function faellige(db: Dienste['db'], jetzt: Date): Promise<Erinnerung[]> {
     if (fest) {
       const seit = t.feststehtSeit ?? begann;
       const nachricht = antwortFehlt(t, alsDatum(fest));
-      return offen.flatMap(({ id: mitglied, dabeiSeit }) => {
-        const gefragt = spaeteste(seit, dabeiSeit);
-        const an = { bezug: t.id, mitglied, seit, nachricht };
-        const morgen = hier.slice(0, 10) === tagVor(fest.von);
-        return [
-          ...(her(DREI_TAGE_MS, gefragt) ? [{ anlass: 'antwort' as const, ...an }] : []),
-          ...(morgen && her(SCHONFRIST_MS, gefragt) ? [{ anlass: 'vortag' as const, ...an }] : []),
-        ];
-      });
+      // Vom Tag davor an zählt nur noch er. Sind erst dann drei Tage um, käme sonst zweimal dasselbe.
+      const anlass = hier < tagVor(fest.von) ? 'antwort' : 'vortag';
+      return offen
+        .filter(({ dabeiSeit }) => {
+          const gefragt = spaeteste(seit, dabeiSeit);
+          if (anlass === 'antwort') return her(DREI_TAGE_MS, gefragt);
+          // Fiel sie in die Nacht, kommt sie am Morgen des Tages selbst. Wer erst dann gefragt wurde,
+          // hatte keinen Tag davor.
+          return her(SCHONFRIST_MS, gefragt) && ortszeit(gefragt) < fest.von;
+        })
+        .map((m) => ({ anlass, bezug: t.id, mitglied: m.id, seit, nachricht }));
     }
 
     const an = { bezug: t.id, seit: begann };
@@ -169,17 +171,10 @@ export function neueErinnerungen({ db, uhr, aenderungen, push }: Dienste) {
       .onConflictDoNothing()
       .returning();
     if (neue.some((e) => e.anlass === 'festlegen')) aenderungen.melde('termine');
-    const gemeldet = new Set<string>();
-    for (const { anlass, bezug, mitglied, nachricht } of alle) {
-      const istNeu = neue.some(
-        (n) => n.anlass === anlass && n.bezug === bezug && n.mitglied === mitglied,
-      );
-      // Werden „nach drei Tagen“ und „am Tag davor“ zugleich fällig, reicht eine Nachricht.
-      const wohin = `${mitglied} ${bezug}`;
-      if (!istNeu || gemeldet.has(wohin)) continue;
-      gemeldet.add(wohin);
-      push.sendeAn(mitglied, nachricht);
-    }
+    // Je Termin oder Zahlung steht für ein Mitglied immer nur eine Erinnerung an.
+    for (const { bezug, mitglied, nachricht } of alle)
+      if (neue.some((n) => n.bezug === bezug && n.mitglied === mitglied))
+        push.sendeAn(mitglied, nachricht);
   }
 
   // Immer nur ein Durchgang auf einmal.

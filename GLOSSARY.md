@@ -123,7 +123,7 @@ Was ein Gerät auch bei geschlossener App anzeigt, wenn es etwas Neues gibt. Sie
 _Vermeiden_: Benachrichtigung, Notification
 
 **Erinnerung**:
-Eine **Push-Nachricht** zu etwas, das liegen geblieben ist: eine **Offene Antwort**, das Festlegen oder eine unbestätigte **Zahlung**. Sie kommt nie nachts und entfällt, wenn es sich vorher erledigt.
+Eine **Push-Nachricht** zu etwas, das liegen geblieben ist: eine **Offene Antwort**, das Festlegen oder eine **Zahlung**, die noch nicht da war. Bei **Terminen** nennt sie nur den Anlass, kein **Mitglied**. Sie kommt nie nachts und entfällt, wenn es sich vorher erledigt.
 _Vermeiden_: Mahnung, Reminder
 
 **Terminkarte**:

@@ -191,6 +191,33 @@ it('drängt am Tag davor nicht, wenn das Treffen gerade erst angelegt ist', asyn
   });
 });
 
+it('erinnert nur einmal, wenn die drei Tage erst am Tag davor um sind', async () => {
+  const { treffen, antworte, um } = await gruppe();
+  const id = await treffen('2031-05-05');
+  await antworte('merle', id);
+  await antworte('ida', id);
+  const fehlt = ANTWORT_FEHLT(id, 'Mo 5. Mai um 18:00');
+  expect(await um('2031-05-04T09:00:00+02:00')).toEqual({ tarek: fehlt });
+  expect(await um('2031-05-04T12:01:00+02:00')).toEqual({});
+  expect(await um('2031-05-05T09:00:00+02:00')).toEqual({});
+});
+
+it('holt am Morgen nach, was am Tag davor erst nachts fällig wurde', async () => {
+  const { treffen, antworte, um, stelleUhr } = await gruppe();
+  await stelleUhr('2031-05-01T18:30:00+02:00');
+  const id = await treffen('2031-05-02');
+  await antworte('merle', id);
+  await antworte('ida', id);
+  expect(await um('2031-05-01T20:59:00+02:00')).toEqual({});
+  expect(await um('2031-05-01T21:31:00+02:00')).toEqual({});
+  const fehlt = ANTWORT_FEHLT(id, 'Fr 2. Mai um 18:00');
+  expect(await um('2031-05-02T09:00:00+02:00')).toEqual({ tarek: fehlt });
+  expect(await um('2031-05-02T12:00:00+02:00')).toEqual({});
+  // Wer erst am selben Tag gefragt wird, hatte keinen Tag davor.
+  await treffen('2031-05-02', '20:00');
+  expect(await um('2031-05-02T16:00:00+02:00')).toEqual({});
+});
+
 it('erinnert nach einer Änderung des Datums neu und an Vergangenes gar nicht', async () => {
   const { treffen, antworte, merle, um, stelleUhr } = await gruppe();
   const id = await treffen('2031-05-10');
