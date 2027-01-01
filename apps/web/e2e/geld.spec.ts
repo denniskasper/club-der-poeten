@@ -114,6 +114,25 @@ test('eine Ausgabe zum Termin erscheint bei allen mit dem eigenen Anteil', async
   for (const p of [tarek!, ida!]) await p.context().close();
 });
 
+test('hat noch niemand zugesagt, ist beim Termin niemand vorausgewählt', async ({
+  page,
+  browser,
+  server,
+}) => {
+  const [tarek] = await gruppe(page, browser, server, 'Tarek');
+  const id = await legeTreffenAn(page, 'Pizza essen');
+  const pfad = new URL(`/api/termine/${id}/antwort`, page.url()).href;
+  const antwort = await tarek!.request.put(pfad, { data: { antwort: 'nichtDabei' } });
+  expect(antwort.ok()).toBe(true);
+  await expect(page.getByRole('heading', { name: 'Nicht dabei 1' })).toBeVisible();
+
+  await page.getByRole('link', { name: 'Ausgabe eintragen' }).click();
+  await expect(page.getByRole('combobox', { name: 'Termin' })).toHaveValue(id);
+  for (const name of ['Merle', 'Tarek'])
+    await expect(wer(page, name)).toHaveAttribute('aria-pressed', 'false');
+  await tarek!.context().close();
+});
+
 test('Geld verrechnet nur zwischen je zwei Mitgliedern', async ({ page, browser, server }) => {
   const [tarek, ida] = await gruppe(page, browser, server, 'Tarek', 'Ida');
   const adresse = new URL(page.url()).origin;

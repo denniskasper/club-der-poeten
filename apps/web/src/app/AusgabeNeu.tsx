@@ -15,10 +15,10 @@ import { BelegWahl } from './Beleg';
 import { IM_GELD } from './bereiche';
 import { useIch } from './ich';
 
-/** Vorausgewählt ist, wer dabei ist. Steht das noch nicht fest, sind es alle. */
+/** Steht das Datum fest, ist nur vorausgewählt, wer dabei ist. Sonst sind es alle. */
 function vorauswahl(termin?: Termin) {
-  const dabei = termin?.festgelegt ? rueckmeldungen(termin, MITGLIEDER).dabei : [];
-  return (dabei.length ? dabei : MITGLIEDER).map((m) => m.id);
+  const leute = termin?.festgelegt ? rueckmeldungen(termin, MITGLIEDER).dabei : MITGLIEDER;
+  return leute.map((m) => m.id);
 }
 
 export function AusgabeNeu({ terminId }: { terminId?: string }) {
