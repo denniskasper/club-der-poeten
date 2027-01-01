@@ -234,7 +234,7 @@ function Gespraech({ nachrichten, termine }: { nachrichten: Nachricht[]; termine
       </div>
       <Eingabe
         chat={chat}
-        className="border-t border-line px-3 py-2 lg:py-3"
+        className="px-3 py-2 lg:py-3"
         feld="rounded-[22px] bg-surface px-4 py-2.5"
         knopf="rounded-full text-accent"
         senden="rounded-full bg-accent text-on-accent"

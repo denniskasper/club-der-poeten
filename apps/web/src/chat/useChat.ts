@@ -45,6 +45,20 @@ export function useChat(ich: MitgliedId, nachrichten: Nachricht[]) {
     // Nur wenn etwas dazukommt, nicht bei jedem Neuzeichnen.
   }, [nachrichten.length]);
 
+  // Mit Tastatur oder Navigation wird der Verlauf niedriger. Wer unten war, bleibt unten.
+  const hoehe = useRef(0);
+  const springt = useRef(0);
+  useEffect(() => {
+    const el = verlauf.current!;
+    const beobachter = new ResizeObserver(() => {
+      hoehe.current = el.clientHeight;
+      // Beim Sprung zu einem Zitat schließt sich die Tastatur. Das darf ihn nicht abbrechen.
+      if (amEnde.current && performance.now() > springt.current) el.scrollTop = el.scrollHeight;
+    });
+    beobachter.observe(el);
+    return () => beobachter.disconnect();
+  }, []);
+
   // Eine Reaktion unter der letzten Nachricht soll nicht unter dem Rand verschwinden.
   const vorige = useRef(nachrichten);
   useLayoutEffect(() => {
@@ -59,6 +73,7 @@ export function useChat(ich: MitgliedId, nachrichten: Nachricht[]) {
     const el = ziel && verlauf.current?.querySelector(`[data-nachricht="${ziel}"]`);
     if (!el) return;
     setZiel(undefined);
+    springt.current = performance.now() + 1000;
     const ruhig = matchMedia('(prefers-reduced-motion: reduce)').matches;
     // Mit Tastatur und Screenreader geht es dort weiter.
     el.querySelector<HTMLElement>('[aria-haspopup]')?.focus({ preventScroll: true });
@@ -99,7 +114,9 @@ export function useChat(ich: MitgliedId, nachrichten: Nachricht[]) {
     verlauf,
     beimScrollen: () => {
       const el = verlauf.current;
-      if (el) amEnde.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+      // Hat sich die Höhe gerade geändert, ist niemand weggescrollt.
+      if (el?.clientHeight === hoehe.current)
+        amEnde.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
     },
     eintraege,
     heute: tagIso(new Date()),

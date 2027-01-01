@@ -103,6 +103,9 @@ test('das Menü schwebt über dem Verlauf und schließt mit Escape oder einem Ti
 }) => {
   await oeffneChat(page);
   for (const text of ['Eins', 'Zwei', 'Drei']) await schreibe(page, text);
+  // Nach dem Schreiben kommt am Handy erst die Navigation zurück.
+  await textfeld(page).blur();
+  await expect(page.getByRole('navigation')).toBeVisible();
   const texte = ['Eins', 'Zwei', 'Drei'].map((t) => nachricht(page, t));
   const masse = async () => ({
     stellen: await Promise.all(texte.map(stelleVon)),
