@@ -10,6 +10,7 @@ import {
   type Schluesselring,
   type Wiederherstellung,
 } from '@cdp/regeln/schnittstelle';
+import type { Termin } from '@cdp/regeln/typen';
 import {
   baueWechsel,
   neuerAusweis,
@@ -367,6 +368,114 @@ it('lässt den Wiederherstellungscode nach einem Wechsel weiter gelten', async (
   // Ein Code mit dem alten Schlüssel wäre von Anfang an veraltet.
   const alt = await verschliesseMitCode(code, id, schluessel);
   expect(await status(neues.sende('PUT', PFAD, { ...alt, ersetzt: paket.kennung }))).toBe(409);
+});
+
+it('ersetzt beim Abmelden den Wiederherstellungscode, und der alte öffnet nichts mehr', async () => {
+  const { handy, laptop, tarek, schluessel, melde } = await gruppe();
+  const PFAD = '/api/wiederherstellung';
+  const { id } = await json<Ich>(handy.hole('/api/ich'));
+  const alterCode = neuerWiederherstellungscode();
+  const altes = await verschliesseMitCode(alterCode, id, schluessel);
+  expect(await status(laptop.sende('PUT', PFAD, { ...altes, ersetzt: null }))).toBe(204);
+
+  const neuerCode = neuerWiederherstellungscode();
+  const paket = await verschliesseMitCode(neuerCode, id, schluessel);
+  const alle = (await empfaenger(handy)).filter((e) => ![laptop.id, altes.kennung].includes(e.id));
+  const bekommen = [...alle, { id: paket.kennung, ausweis: paket.ausweis }];
+  const wechsel = await baueWechsel(schluessel, [schluessel], bekommen);
+  const meldeAb = (inhalt: object) =>
+    status(handy.sende('DELETE', `/api/geraete/${laptop.id}`, inhalt));
+  // Scheitert etwas, bleibt alles beim Alten.
+  const fremd = { ...paket, inhalt: { ...paket.inhalt, version: 2 } };
+  expect(await meldeAb({ wiederherstellung: fremd })).toBe(409);
+  expect(await meldeAb({ wiederherstellung: paket, wechsel: await handy.wechsle() })).toBe(409);
+  expect(await meldeAb({ wiederherstellung: { ...paket, code: neuerCode } })).toBe(400);
+  expect(await json(laptop.hole(PFAD))).toMatchObject({ kennung: altes.kennung });
+
+  const beiTarek = await tarek.hoereZu();
+  expect(await meldeAb({ wiederherstellung: paket, wechsel })).toBe(204);
+  for (const bereich of ['geraete', 'schluessel', 'einladungen', 'wiederherstellung'])
+    expect(await beiTarek()).toEqual({ art: 'aenderung', bereich });
+  await handy.holeNach();
+
+  // Auch nach einer neuen Anmeldung per E-Mail auf dem abgemeldeten Gerät.
+  const finder = await melde('merle@example.org');
+  const stand = await json<Wiederherstellung>(finder.hole(PFAD));
+  await expect(oeffneMitCode(alterCode, id, stand)).rejects.toThrow();
+  expect(await oeffneMitCode(neuerCode, id, stand)).toEqual(handy.bekannte[0]);
+  expect((await empfaenger(handy)).map((e) => e.id)).not.toContain(altes.kennung);
+});
+
+it('lässt den Wiederherstellungscode gelten, wenn das abmeldende Gerät keinen Zugang hat', async () => {
+  const { handy, laptop, tarek, schluessel, melde } = await gruppe();
+  const PFAD = '/api/wiederherstellung';
+  const { id } = await json<Ich>(handy.hole('/api/ich'));
+  const code = neuerWiederherstellungscode();
+  const paket = await verschliesseMitCode(code, id, schluessel);
+  await laptop.sende('PUT', PFAD, { ...paket, ersetzt: null });
+  const neues = await melde('merle@example.org');
+  for (const weg of [handy, laptop])
+    expect(await status(neues.sende('DELETE', `/api/geraete/${weg.id}`, {}))).toBe(204);
+  expect(await status(tarek.sende('POST', '/api/schluessel', await tarek.wechsle()))).toBe(204);
+  await tarek.holeNach();
+  const stand = await json<Wiederherstellung>(neues.hole(PFAD));
+  expect(await oeffneMitCode(code, id, stand)).toEqual(tarek.bekannte[0]);
+
+  // Wer erst nach dem Abmelden dazukam, ersetzt den Code auch auf diesem Weg nicht.
+  const finder = await melde('merle@example.org');
+  const ziel = (await ring(neues)).geraet.id;
+  const eigener = await verschliesseMitCode(neuerWiederherstellungscode(), id, schluessel);
+  const inhalt = { wiederherstellung: eigener };
+  expect(await status(finder.sende('DELETE', `/api/geraete/${ziel}`, inhalt))).toBe(409);
+  expect(await status(neues.hole('/api/ich'))).toBe(200);
+});
+
+it('macht beim Abmelden eines Geräts die offenen Einladungslinks des Mitglieds ungültig', async () => {
+  const { handy, laptop, tarek, sende } = await gruppe();
+  const ladeEin = (client: Client) =>
+    json<{ token: string }>(client.sende('POST', '/api/einladungen'));
+  const stand = async ({ token }: { token: string }) =>
+    (await json<{ stand: string }>(sende('POST', '/api/einladung', { token }))).stand;
+  const vomLaptop = await ladeEin(laptop);
+  const vonTarek = await ladeEin(tarek);
+  // Auch ein Link, der im selben Moment entsteht, bleibt nicht übrig.
+  const gleichzeitig = Array.from({ length: 8 }, () =>
+    status(laptop.sende('POST', '/api/einladungen')),
+  );
+  expect(await status(handy.sende('DELETE', `/api/geraete/${laptop.id}`, {}))).toBe(204);
+  for (const s of await Promise.all(gleichzeitig)) expect([201, 401]).toContain(s);
+  expect(await stand(vomLaptop)).toBe('zurueckgezogen');
+  expect(await stand(vonTarek)).toBe('gueltig');
+  expect(await json<unknown[]>(handy.hole('/api/einladungen'))).toHaveLength(1);
+});
+
+it('bewahrt beim Verlassen, was schon als Antwort galt', async () => {
+  const { handy, tarek } = await gruppe();
+  const { id: ich } = await json<Ich>(tarek.hole('/api/ich'));
+  const TAGE = { von: '2031-06-06', bis: '2031-06-08' };
+  const [fest, offen] = [randomUUID(), randomUUID()];
+  for (const id of [fest, offen]) {
+    const ausflug = { id, art: 'ausflug', titel: 'Am See', zeitraeume: [TAGE] };
+    expect(await status(handy.sende('POST', '/api/termine', ausflug))).toBe(201);
+  }
+  const lies = async (id: string) =>
+    (await json<Termin[]>(handy.hole('/api/termine'))).find((t) => t.id === id)!;
+  const stimme = async (id: string) => {
+    const pfad = `/api/termine/${id}/zeitraeume/${(await lies(id)).zeitraeume[0]!.id}/stimme`;
+    return status(tarek.sende('PUT', pfad, { stimme: 'ja' }));
+  };
+  const legeFest = async (id: string) => {
+    const zeitraum = (await lies(id)).zeitraeume[0]!.id;
+    return status(handy.sende('POST', `/api/termine/${id}/festlegung`, { zeitraum }));
+  };
+  for (const id of [fest, offen]) expect(await stimme(id)).toBe(204);
+  expect(await legeFest(fest)).toBe(204);
+  expect(await status(tarek.sende('DELETE', '/api/ich'))).toBe(204);
+  expect(await legeFest(offen)).toBe(204);
+  expect((await lies(fest)).antworten).toEqual({ [ich]: 'dabei' });
+  // Festgelegt wurde erst danach. Die Stimme steht noch da, ist aber keine Zusage.
+  expect((await lies(offen)).antworten).toEqual({});
+  expect((await lies(offen)).zeitraeume[0]!.stimmen).toMatchObject({ [ich]: 'ja' });
 });
 
 it('meldet einen Wiederherstellungscode, der keine neuen Schlüssel bekommt', async () => {

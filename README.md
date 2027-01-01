@@ -51,7 +51,7 @@ sagt, wer fragt. In Servertests legt `mitglied('Merle')` ein angemeldetes Mitgli
 ist `page` als Merle angemeldet.
 
 Wer die Gruppe verlassen hat, steht weiter in der Liste der Mitglieder, mit `ausgeschieden`. Name und
-Farbe bleiben so erhalten. Wo es um Neues geht, etwa um offene Antworten, zählt dieses Mitglied nicht.
+Farbe bleiben so erhalten. Wo es um Neues geht, etwa um offene Antworten und Abstimmungen, zählt dieses Mitglied nicht.
 
 Ein Termin steht mit einer eigenen Zeile in `nachrichten` im Chat. Sie trägt statt eines
 verschlüsselten Inhalts nur die Kennung des Termins, und die Terminkarte zeigt immer dessen aktuellen
@@ -85,6 +85,11 @@ neuen verschlüsselt daneben, deshalb bleibt Älteres lesbar. Das alles steht in
 Für jedes Mitglied bewahrt der Server außerdem den Schlüssel auf, verschlüsselt mit dessen
 Wiederherstellungscode. Den Code erzeugt und prüft `@cdp/regeln/wiederherstellung` auf dem Gerät, der
 Server bekommt ihn nie. Nach einem Wechsel gilt derselbe Code weiter.
+
+Wer ein anderes eigenes Gerät abmeldet, hat es vielleicht verloren. Deshalb werden dabei die offenen
+Einladungslinks des Mitglieds ungültig, und ein neuer Wiederherstellungscode ersetzt den bisherigen.
+Hat das abmeldende Gerät selbst keinen Zugang, kann es keinen neuen erstellen, und der bisherige gilt
+weiter.
 
 Für einen weiteren verschlüsselten Inhalt verschlüsselt die App mit `verschluessle` aus
 `@cdp/regeln/verschluesselung` und sendet ihn in `mitSchluessel(…)`, das nach einem Wechsel den neuen

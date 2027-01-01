@@ -1,4 +1,6 @@
 import type {
+  Abmeldung,
+  Codepaket,
   Empfaenger,
   Schluesselring,
   Schluesselstand,
@@ -88,20 +90,21 @@ async function stelleAusweisAus(alle: Gruppenschluessel[], { geraet }: Schluesse
   }
 }
 
-/** Ein neuer Schlüssel für alle, die bleiben. */
+/** Ein neuer Schlüssel für alle, die bleiben. `weg` nennt, was im selben Zug wegfällt. */
 async function bereiteWechselVor(
   alle: Gruppenschluessel[],
   stand: Schluesselring,
-  ohne?: string,
+  weg?: { ohne: string; code: Codewechsel },
 ): Promise<Schluesselwechsel | undefined> {
   // Ohne eigenen Ausweis sperrte es sich selbst aus.
   if (!alle.length || !(await stelleAusweisAus(alle, stand))) return;
-  const empfaenger = await frage<Empfaenger[]>('/schluessel/empfaenger');
-  const wechsel = await baueWechsel(
-    alle[0]!,
-    alle,
-    empfaenger.filter((e) => e.id !== ohne),
-  );
+  let empfaenger = await frage<Empfaenger[]>('/schluessel/empfaenger');
+  if (weg) {
+    const { paket, bisheriger } = weg.code;
+    empfaenger = empfaenger.filter((e) => e.id !== weg.ohne && e.id !== bisheriger);
+    empfaenger.push({ id: paket.kennung, ausweis: paket.ausweis });
+  }
+  const wechsel = await baueWechsel(alle[0]!, alle, empfaenger);
   return wechsel.umschlaege[stand.geraet.id] ? wechsel : undefined;
 }
 
@@ -171,32 +174,49 @@ export async function mitSchluessel<T>(
   }
 }
 
-/** Meldet ein anderes eigenes Gerät ab und wechselt im selben Zug den Schlüssel. */
-export async function meldeGeraetAb(id: string) {
-  const bereiteVor = async () => {
-    const stand = await holeStand();
-    return stand && (await bereiteWechselVor(await alleSchluessel(stand), stand, id));
-  };
-  const loesche = (wechsel?: Schluesselwechsel | null) =>
-    sende('DELETE', `/geraete/${id}`, wechsel ? { wechsel } : {}).catch((fehler) => {
-      // Es ist schon abgemeldet, etwa von einem anderen Gerät aus.
-      if (!(fehler instanceof Ablehnung && fehler.status === 404)) throw fehler;
-    });
-  try {
-    await nacheinander(async () => {
-      try {
-        await loesche(await bereiteVor().catch(() => undefined));
-      } catch (fehler) {
-        if (!istKonflikt(fehler)) throw fehler;
-        // Eben kam jemand dazu. Wichtiger als der neue Schlüssel ist, dass das Gerät draußen ist.
-        await loesche();
-      }
-    });
-  } finally {
-    await abfragen.invalidateQueries({ queryKey: ['geraete'] });
-    void abfragen.invalidateQueries({ queryKey: ['schluessel'] });
-  }
+/** Was das Abmelden mit dem Wiederherstellungscode gemacht hat. `schonWeg`: Jemand war schneller. */
+export type Abgemeldet = 'neuerCode' | 'alterCode' | 'schonWeg';
+
+/** Ein neuer Wiederherstellungscode und die Kennung des bisherigen, den er ersetzt. */
+interface Codewechsel {
+  paket: Codepaket;
+  bisheriger?: string;
 }
+
+/**
+ * Meldet ein anderes eigenes Gerät ab. Hat dieses hier Zugang, wechselt es im selben Zug den Schlüssel
+ * und den Wiederherstellungscode, den `packeCode` erstellt. Ohne Zugang bleibt der bisherige Code
+ * gültig, denn sonst käme womöglich niemand mehr hinein.
+ */
+export const entferneGeraet = (
+  id: string,
+  packeCode: (schluessel: Gruppenschluessel) => Promise<Codewechsel>,
+  gilt: (kennung: string) => Promise<boolean>,
+): Promise<Abgemeldet> =>
+  nacheinander(async () => {
+    for (let versuche = 4; ; versuche--) {
+      const stand = await holeStand();
+      const alle = stand ? await alleSchluessel(stand).catch(() => []) : [];
+      const hatZugang = alle.length > 0 && (await stelleAusweisAus(alle, stand!));
+      const code = hatZugang ? await packeCode(alle[0]!) : undefined;
+      // Kommt ständig jemand dazu, geht es ohne den neuen Schlüssel. Wichtiger ist, dass das Gerät
+      // draußen ist. Den Schlüssel wechselt danach `lade`.
+      const wechsel =
+        code && versuche > 2
+          ? await bereiteWechselVor(alle, stand!, { ohne: id, code }).catch(() => undefined)
+          : undefined;
+      const abmeldung: Abmeldung = { wechsel, wiederherstellung: code?.paket };
+      try {
+        await sende('DELETE', `/geraete/${id}`, abmeldung);
+      } catch (fehler) {
+        if (fehler instanceof Ablehnung && fehler.status === 404) return 'schonWeg';
+        if (istKonflikt(fehler) && versuche > 1) continue;
+        // Vielleicht ging nur die Antwort verloren.
+        if (!code || !(await gilt(code.paket.kennung))) throw fehler;
+      }
+      return code ? 'neuerCode' : 'alterCode';
+    }
+  });
 
 /** Übernimmt den Inhalt eines QR-Codes. `false`, wenn er nicht zu dieser Gruppe gehört. */
 export async function uebernimmCode(code: string): Promise<boolean> {

@@ -177,6 +177,21 @@ export const zeitraeume = pgTable(
   ],
 );
 
+/** Fehlt eine Zeile, ist die Antwort offen. */
+export const stimmen = pgTable(
+  'stimmen',
+  {
+    zeitraum: uuid()
+      .notNull()
+      .references(() => zeitraeume.id),
+    mitglied: uuid()
+      .notNull()
+      .references(() => mitglieder.id),
+    stimme: text({ enum: ['ja', 'zurNot', 'nein'] }).notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.zeitraum, t.mitglied] })],
+);
+
 /** Ausdrücklich gegebene Zu- und Absagen. */
 export const antworten = pgTable(
   'antworten',

@@ -1,5 +1,5 @@
 // Was App und Server einander schicken.
-import type { Mitglied, MitgliedId, Termin } from './typen.ts';
+import type { Mitglied, MitgliedId, NeuesDatum, Termin } from './typen.ts';
 
 /** Jeder Bereich der App lädt seine Daten für sich. */
 export type Bereich =
@@ -117,6 +117,22 @@ export interface Wiederherstellung {
   veraltet?: true;
 }
 
+/** Ein neuer Wiederherstellungscode, so wie ihn `verschliesseMitCode` für den Server verpackt. */
+export interface Codepaket extends Pick<Wiederherstellung, 'kennung' | 'inhalt'> {
+  ausweis: Verschluesselt;
+}
+
+/** Womit ein Gerät ein anderes desselben Mitglieds abmeldet: `DELETE /api/geraete/:id`. */
+export interface Abmeldung {
+  /** Kommt der neue Schlüssel gleich mit, gibt es keinen Moment dazwischen. */
+  wechsel?: Schluesselwechsel;
+  /**
+   * Ersetzt den bisherigen Wiederherstellungscode, denn den kennt vielleicht auch das abgemeldete
+   * Gerät. Fehlt, wenn das abmeldende selbst keinen Zugang hat. Dann gilt der bisherige weiter.
+   */
+  wiederherstellung?: Codepaket;
+}
+
 /** Eine Nachricht, wie der Server sie kennt. Verschlüsselt ist ein `Nachrichteninhalt`. */
 export interface GesendeteNachricht {
   id: string;
@@ -180,6 +196,16 @@ export interface NeuesTreffen extends Pick<Termin, 'titel' | 'ort' | 'kartenlink
   tag: string;
   /** Eine aus `UHRZEITEN`. */
   uhrzeit: string;
+}
+
+/** Ein Termin, dessen Datum die Gruppe durch Stimmen findet, auch für `POST /api/termine`. */
+export interface NeueAbstimmung extends Pick<
+  Termin,
+  'art' | 'titel' | 'ort' | 'kartenlink' | 'notiz'
+> {
+  id: string;
+  /** Beim Treffen mindestens zwei einzelne Tage, beim Ausflug ohne Uhrzeit. */
+  zeitraeume: NeuesDatum[];
 }
 
 /** So lang dürfen die Angaben zu einem Termin höchstens sein, in UTF-16-Einheiten. */

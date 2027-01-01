@@ -4,15 +4,11 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { wiederherstellungen as tabelle } from '../db/schema.ts';
 import type { Dienste } from '../dienste.ts';
-import { aktuellerSchluessel, darfAusweisen, nacheinander } from '../zugang/schluessel.ts';
+import { aktuellerSchluessel, nacheinander } from '../zugang/schluessel.ts';
 import { sitzung } from '../zugang/sitzung.ts';
-import { Verschluesselt } from '../zugang/verschluesselt.ts';
+import { alsZeile, darfAblegen, Paket } from '../zugang/wiederherstellung.ts';
 
-// `strictObject`, damit nie der Code neben dem Verschlüsselten ankommt.
-const Neu = z.strictObject({
-  kennung: z.uuid(),
-  inhalt: Verschluesselt(1000),
-  ausweis: Verschluesselt(500),
+const Neu = Paket.extend({
   /** Was das Gerät für den bisherigen Stand hält. So verdrängt kein Gerät unbemerkt ein anderes. */
   ersetzt: z.uuid().nullable(),
 });
@@ -41,23 +37,13 @@ export function wiederherstellung({ db, uhr, aenderungen }: Dienste) {
   });
 
   router.put('/wiederherstellung', async (req, res) => {
-    const { kennung, inhalt, ausweis, ersetzt } = Neu.parse(req.body);
+    const { ersetzt, ...paket } = Neu.parse(req.body);
     const { id, ich } = sitzung(res);
     const mitglied = ich.id;
-    const werte = {
-      kennung,
-      ...inhalt,
-      seit: uhr.jetzt(),
-      ausweis: ausweis.daten,
-      ausweisVersion: ausweis.version,
-      umschlag: null,
-      umschlagVersion: null,
-    };
+    const werte = alsZeile(paket, uhr.jetzt());
     const gespeichert = await db.transaction(async (tx) => {
       await nacheinander(tx);
-      // Sonst enthielte der neue Code von Anfang an nur einen alten Schlüssel.
-      if (inhalt.version !== ausweis.version) return 'veraltet';
-      if (!(await darfAusweisen(tx, id, ausweis.version))) return 'veraltet';
+      if (!(await darfAblegen(tx, id, paket))) return 'veraltet';
       return ersetzt
         ? tx
             .update(tabelle)

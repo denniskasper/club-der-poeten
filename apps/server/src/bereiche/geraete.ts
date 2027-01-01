@@ -1,9 +1,17 @@
-import type { Geraet } from '@cdp/regeln/schnittstelle';
+import type { Abmeldung, Geraet } from '@cdp/regeln/schnittstelle';
 import { and, count, eq, isNull, ne } from 'drizzle-orm';
 import { Router } from 'express';
 import { z } from 'zod';
-import { einladungen, mitglieder, sitzungen, wiederherstellungen } from '../db/schema.ts';
+import {
+  antworten,
+  mitglieder,
+  sitzungen,
+  stimmen,
+  wiederherstellungen,
+  zeitraeume,
+} from '../db/schema.ts';
 import type { Dienste } from '../dienste.ts';
+import { zieheAlleZurueck } from '../zugang/einladung.ts';
 import { UNBEKANNT } from '../zugang/geraetename.ts';
 import {
   aktuellerSchluessel,
@@ -14,8 +22,12 @@ import {
 } from '../zugang/schluessel.ts';
 import { loescheCookie, sitzung } from '../zugang/sitzung.ts';
 import { Wechsel } from '../zugang/verschluesselt.ts';
+import { alsZeile, darfAblegen, Paket } from '../zugang/wiederherstellung.ts';
 
-const Abmelden = z.strictObject({ wechsel: Wechsel.optional() });
+const Abmelden = z.strictObject({
+  wechsel: Wechsel.optional(),
+  wiederherstellung: Paket.optional(),
+}) satisfies z.ZodType<Abmeldung>;
 
 /** Bricht den Vorgang ab, ohne dass etwas gespeichert wird. */
 class Veraltet extends Error {}
@@ -44,10 +56,13 @@ export function geraete({ db, uhr, aenderungen }: Dienste, sicher: boolean) {
     res.json(liste);
   });
 
-  /** Kommt der neue Schlüssel gleich mit, gibt es keinen Moment dazwischen. */
+  /**
+   * Wer das Gerät findet, soll auch über Umwege nicht zurückkommen: weder mit einem Einladungslink
+   * noch mit dem bisherigen Wiederherstellungscode.
+   */
   router.delete('/geraete/:id', async (req, res) => {
     const id = z.uuid().parse(req.params.id);
-    const { wechsel } = Abmelden.parse(req.body ?? {});
+    const { wechsel, wiederherstellung } = Abmelden.parse(req.body ?? {});
     const von = sitzung(res);
     const jetzt = uhr.jetzt();
     try {
@@ -58,6 +73,16 @@ export function geraete({ db, uhr, aenderungen }: Dienste, sicher: boolean) {
           .where(and(eq(sitzungen.id, id), eq(sitzungen.mitglied, von.ich.id)))
           .returning();
         if (!weg.length) return false;
+        await zieheAlleZurueck(tx, von.ich.id, jetzt);
+        if (wiederherstellung) {
+          // Auch einen Code, der eben erst entstand: Vielleicht kam er von diesem Gerät.
+          if (!(await darfAblegen(tx, von.id, wiederherstellung))) throw new Veraltet();
+          const werte = alsZeile(wiederherstellung, jetzt);
+          await tx
+            .insert(wiederherstellungen)
+            .values({ mitglied: von.ich.id, ...werte })
+            .onConflictDoUpdate({ target: wiederherstellungen.mitglied, set: werte });
+        }
         await sperreSchluessel(tx, jetzt, true);
         if (wechsel && !(await wechsle(tx, wechsel, von, jetzt))) throw new Veraltet();
         return true;
@@ -68,6 +93,8 @@ export function geraete({ db, uhr, aenderungen }: Dienste, sicher: boolean) {
       return void res.status(409).json({ fehler: 'Inzwischen hat sich etwas geändert' });
     }
     beendet(id);
+    aenderungen.melde('einladungen');
+    if (wiederherstellung) aenderungen.melde('wiederherstellung');
     res.status(204).end();
   });
 
@@ -96,16 +123,8 @@ export function geraete({ db, uhr, aenderungen }: Dienste, sicher: boolean) {
         .where(eq(mitglieder.id, ich.id));
       await tx.delete(wiederherstellungen).where(eq(wiederherstellungen.mitglied, ich.id));
       // Mit einem eigenen Link käme die Person sonst gleich wieder herein.
-      await tx
-        .update(einladungen)
-        .set({ zurueckgezogenAm: jetzt })
-        .where(
-          and(
-            eq(einladungen.von, ich.id),
-            isNull(einladungen.benutztAm),
-            isNull(einladungen.zurueckgezogenAm),
-          ),
-        );
+      await zieheAlleZurueck(tx, ich.id, jetzt);
+      await bewahreAntworten(tx, ich.id);
       await sperreSchluessel(tx, jetzt);
       return tx.delete(sitzungen).where(eq(sitzungen.mitglied, ich.id)).returning();
     });
@@ -114,11 +133,35 @@ export function geraete({ db, uhr, aenderungen }: Dienste, sicher: boolean) {
     beendet(...weg.map(({ id }) => id));
     aenderungen.melde('mitglieder');
     aenderungen.melde('einladungen');
+    aenderungen.melde('termine');
     loescheCookie(res, sicher);
     res.status(204).end();
   });
 
   return router;
+}
+
+/**
+ * Wo schon etwas festgelegt ist, gilt die Stimme als Antwort und bleibt so stehen. Wird erst später
+ * festgelegt, zählt die Stimme nicht mehr, siehe `rueckmeldungen`.
+ */
+async function bewahreAntworten(tx: Vorgang, mitglied: string) {
+  const abgegeben = await tx
+    .select({ termin: zeitraeume.termin, stimme: stimmen.stimme })
+    .from(stimmen)
+    .innerJoin(zeitraeume, eq(zeitraeume.id, stimmen.zeitraum))
+    .where(and(eq(stimmen.mitglied, mitglied), eq(zeitraeume.festgelegt, true)));
+  if (!abgegeben.length) return;
+  await tx
+    .insert(antworten)
+    .values(
+      abgegeben.map(({ termin, stimme }) => ({
+        termin,
+        mitglied,
+        antwort: stimme === 'nein' ? ('nichtDabei' as const) : ('dabei' as const),
+      })),
+    )
+    .onConflictDoNothing();
 }
 
 /** Ob nach dem Austritt noch jemand den Schlüssel hat. Ohne ihn wäre alles für immer unlesbar. */

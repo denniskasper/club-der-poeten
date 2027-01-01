@@ -1,13 +1,15 @@
 import { uhrzeit, verlaufTagText, zeitIso } from '@cdp/regeln/datum';
 import type { Geraet } from '@cdp/regeln/schnittstelle';
 import { useQuery } from '@tanstack/react-query';
-import { Laptop, Smartphone } from 'lucide-react';
+import { Laptop, LogOut, Smartphone } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { Ablehnung, frage } from '@/server/anfrage';
-import { meldeGeraetAb } from '@/server/schluessel';
-import { SERVER_FEHLT, verlasseGruppe } from '@/server/zugang';
+import { useZugriff, type Abgemeldet } from '@/server/schluessel';
+import { meldeGeraetAb, useWiederherstellung } from '@/server/wiederherstellung';
+import { meldeAb, SERVER_FEHLT, verlasseGruppe } from '@/server/zugang';
 import { Fehler } from './bausteine';
 import { useIch } from './ich';
+import { Codekarte } from './Wiederherstellung';
 
 /** „Zuletzt benutzt: Gestern, 18:30“ */
 function zuletztText({ dieses, zuletzt }: Geraet) {
@@ -20,7 +22,10 @@ export function Geraete() {
     queryKey: ['geraete'],
     queryFn: () => frage<Geraet[]>('/geraete'),
   });
+  const { data: wiederherstellung } = useWiederherstellung();
+  const [abgemeldet, setAbgemeldet] = useState<Abgemeldet>();
   if (!geraete) return null;
+  const code = wiederherstellung?.code;
   return (
     <section className="mt-12">
       <h2 id="geraete" className="mb-2 text-2xl font-bold tracking-tight">
@@ -28,14 +33,28 @@ export function Geraete() {
       </h2>
       <ul aria-labelledby="geraete" className="divide-y divide-line">
         {geraete.map((g) => (
-          <Zeile key={g.id} geraet={g} />
+          <Zeile key={g.id} geraet={g} fertig={setAbgemeldet} />
         ))}
       </ul>
+      <p role="status" className={abgemeldet ? 'mt-3 text-[17px]' : ''}>
+        {abgemeldet && 'Das Gerät ist abgemeldet.'}
+        {abgemeldet === 'neuerCode' && ' Dein alter Wiederherstellungscode gilt nicht mehr.'}
+        {abgemeldet === 'alterCode' &&
+          wiederherstellung?.vorhanden &&
+          ' Dein Wiederherstellungscode gilt weiter. Schalte dieses Gerät frei und erstelle dann einen neuen.'}
+      </p>
+      {code?.ersetzt && (
+        <div className="mt-4">
+          <Codekarte key={code.kennung} {...code} />
+        </div>
+      )}
     </section>
   );
 }
 
-function Zeile({ geraet: g }: { geraet: Geraet }) {
+function Zeile({ geraet: g, fertig }: { geraet: Geraet; fertig: (wie: Abgemeldet) => void }) {
+  const ich = useIch();
+  const { data: zugriff } = useZugriff();
   const [fragt, setFragt] = useState(false);
   const Zeichen = /iPhone|iPad|Android/.test(g.name) ? Smartphone : Laptop;
   return (
@@ -66,14 +85,42 @@ function Zeile({ geraet: g }: { geraet: Geraet }) {
         <Rueckfrage
           name={`${g.name} abmelden`}
           knopf="Gerät abmelden"
-          tu={() => meldeGeraetAb(g.id)}
+          tu={async () => fertig(await meldeGeraetAb(ich, g.id))}
           abbrechen={() => setFragt(false)}
         >
-          Dort ist dann nichts Neues mehr zu lesen. Um es wieder zu benutzen, meldest du es neu an
-          und scannst einen Code.
+          Dort ist dann nichts Neues mehr zu lesen. Deine offenen Einladungslinks werden ungültig.{' '}
+          {zugriff?.schluessel
+            ? 'Auch dein Wiederherstellungscode gilt dann nicht mehr, du bekommst gleich einen neuen.'
+            : 'Dein Wiederherstellungscode gilt weiter, weil dieses Gerät den Chat noch nicht lesen kann. Erstelle nach dem Freischalten einen neuen.'}
         </Rueckfrage>
       )}
     </li>
+  );
+}
+
+/** Die Zeile im Profil, mit der man dieses Gerät abmeldet. */
+export function Abmelden({ className }: { className: string }) {
+  const [fragt, setFragt] = useState(false);
+  if (!fragt)
+    return (
+      <button className={className} onClick={() => setFragt(true)}>
+        <LogOut size={22} className="text-accent" />
+        <span className="font-semibold">Abmelden</span>
+      </button>
+    );
+  return (
+    <div className="pt-4">
+      <h2 className="text-lg font-bold">Dieses Gerät abmelden?</h2>
+      <Rueckfrage
+        name="Dieses Gerät abmelden"
+        knopf="Ja, abmelden"
+        tu={meldeAb}
+        abbrechen={() => setFragt(false)}
+      >
+        Hier ist dann nichts mehr zu lesen. Um zurückzukommen, meldest du dich neu an und brauchst
+        einen QR-Code von einem anderen Gerät oder deinen Wiederherstellungscode.
+      </Rueckfrage>
+    </div>
   );
 }
 
@@ -96,6 +143,7 @@ export function Verlassen() {
         name="Gruppe verlassen"
         knopf="Ja, Gruppe verlassen"
         tu={() => verlasseGruppe(ich)}
+        beiKonflikt={NIEMAND_SONST}
         abbrechen={() => setFragt(false)}
       >
         Du wirst auf allen Geräten abgemeldet und liest nichts Neues mehr. Dein Name und deine
@@ -110,12 +158,15 @@ function Rueckfrage({
   name,
   knopf,
   tu,
+  beiKonflikt = SERVER_FEHLT,
   abbrechen,
   children,
 }: {
   name: string;
   knopf: string;
   tu: () => Promise<void>;
+  /** Was die App sagt, wenn der Server es nicht erlaubt. */
+  beiKonflikt?: string;
   abbrechen: () => void;
   children: ReactNode;
 }) {
@@ -128,7 +179,7 @@ function Rueckfrage({
     try {
       await tu();
     } catch (f) {
-      setFehler(f instanceof Ablehnung && f.status === 409 ? NIEMAND_SONST : SERVER_FEHLT);
+      setFehler(f instanceof Ablehnung && f.status === 409 ? beiKonflikt : SERVER_FEHLT);
       setLaeuft(false);
     }
   }

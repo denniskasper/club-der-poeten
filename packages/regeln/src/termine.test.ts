@@ -3,9 +3,12 @@ import { zeitraumText } from './datum.ts';
 import {
   antwortVon,
   besterZeitraum,
+  darfFestlegen,
   hatOffeneAntwort,
   rueckmeldungen,
+  stehtZurWahl,
   uebersicht,
+  zaehle,
 } from './termine.ts';
 import type { Stimme, Termin, Zeitraum } from './typen.ts';
 
@@ -46,8 +49,28 @@ describe('bester Zeitraum', () => {
     expect(besterZeitraum(ausflug([a, b]), leute)?.id).toBe('B');
   });
 
+  it('zählt eine Offene Antwort nie als Nein', () => {
+    const a = zeitraum('A', ['ja', 'ja', 'ja', 'ja', 'ja', 'nein']);
+    const b = zeitraum('B', ['zurNot']);
+    expect(besterZeitraum(ausflug([a, b]), leute)?.id).toBe('B');
+  });
+
   it('nennt keinen, solange niemand abgestimmt hat', () => {
     expect(besterZeitraum(ausflug([zeitraum('A', [])]), leute)).toBeUndefined();
+  });
+
+  it('zählt Ausgeschiedene nicht mehr, weder ihre Stimme noch als offen', () => {
+    const geblieben = leute.map((m) => (m.id > 'b' ? { ...m, ausgeschieden: true as const } : m));
+    // Mit allen Stimmen läge A vorn.
+    const a = zeitraum('A', ['ja', 'nein', 'ja', 'ja']);
+    const b = zeitraum('B', ['ja', undefined, 'nein', 'nein']);
+    expect(besterZeitraum(ausflug([a, b]), leute)?.id).toBe('A');
+    expect(besterZeitraum(ausflug([a, b]), geblieben)?.id).toBe('B');
+    const stand = zaehle(b, geblieben);
+    expect(stand).toEqual({ ja: [leute[0]], zurNot: [], nein: [], offen: [leute[1]] });
+    // Hat nur jemand abgestimmt, der nicht mehr dabei ist, hat niemand abgestimmt.
+    const nurGegangen = zeitraum('C', [undefined, undefined, 'ja']);
+    expect(besterZeitraum(ausflug([nurGegangen]), geblieben)).toBeUndefined();
   });
 });
 
@@ -70,7 +93,8 @@ describe('Antwort nach dem Festlegen', () => {
 });
 
 it('erwartet von Ausgeschiedenen keine Antwort mehr, zeigt aber ihre frühere', () => {
-  const termin = ausflug([{ id: 'x', von: '2027-06-12', bis: '2027-06-12', stimmen: {} }], 'x');
+  // Wofür c vor dem Gehen gestimmt hat, ist keine Zusage.
+  const termin = ausflug([zeitraum('x', [undefined, undefined, 'ja'])], 'x');
   const [a, b, c] = leute;
   const gegangen = [
     a!,
@@ -80,6 +104,36 @@ it('erwartet von Ausgeschiedenen keine Antwort mehr, zeigt aber ihre frühere', 
   const stand = rueckmeldungen({ ...termin, antworten: { b: 'dabei' } }, gegangen);
   expect(stand.dabei.map((m) => m.id)).toEqual(['b']);
   expect(stand.offen.map((m) => m.id)).toEqual(['a']);
+});
+
+describe('Festlegen', () => {
+  const termin = { ...ausflug([zeitraum('A', [])]), abstimmungSeit: '2027-05-01T10:00:00.000Z' };
+
+  it('darf der Organisator sofort, alle anderen genau eine Woche nach Beginn', () => {
+    const beginn = new Date('2027-05-01T10:00:00Z');
+    const kurzVorher = new Date('2027-05-08T09:59:59Z');
+    const nachEinerWoche = new Date('2027-05-08T10:00:00Z');
+    expect(darfFestlegen(termin, 'a', beginn)).toBe(true);
+    expect(darfFestlegen(termin, 'b', beginn)).toBe(false);
+    expect(darfFestlegen(termin, 'b', kurzVorher)).toBe(false);
+    expect(darfFestlegen(termin, 'b', nachEinerWoche)).toBe(true);
+  });
+});
+
+describe('Steht schon zur Wahl', () => {
+  const tag = { von: '2027-06-12', bis: '2027-06-12' };
+  const zurWahl = [{ ...tag, uhrzeit: '18:00' }];
+
+  it('nur bei gleichen Tagen und gleicher Uhrzeit', () => {
+    expect(stehtZurWahl(zurWahl, { ...tag, uhrzeit: '18:00' })).toBe(true);
+    expect(stehtZurWahl(zurWahl, { ...tag, uhrzeit: '19:00' })).toBe(false);
+    expect(stehtZurWahl(zurWahl, tag)).toBe(false);
+    expect(stehtZurWahl(zurWahl, { ...tag, bis: '2027-06-13', uhrzeit: '18:00' })).toBe(false);
+    // Derselbe Tag ein Jahr später sieht als Text gleich aus.
+    expect(stehtZurWahl(zurWahl, { von: '2028-06-12', bis: '2028-06-12', uhrzeit: '18:00' })).toBe(
+      false,
+    );
+  });
 });
 
 describe('Übersicht', () => {

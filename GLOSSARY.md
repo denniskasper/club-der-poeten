@@ -25,7 +25,7 @@ Ein von einem **Mitglied** vorgeschlagenes Datum für einen **Termin**: mehrere 
 _Vermeiden_: Terminvorschlag, Option
 
 **Festgelegter Zeitraum**:
-Der eine **Zeitraum**, an dem der **Termin** stattfindet, ausgewählt vom **Organisator**.
+Der eine **Zeitraum**, an dem der **Termin** stattfindet, ausgewählt vom **Organisator**. Reagiert er nicht, darf es nach einer Woche jedes **Mitglied**.
 _Vermeiden_: Finaler Termin
 
 **Bester Zeitraum**:
@@ -91,7 +91,7 @@ Das **Mitglied**, das einen **Termin** angelegt hat.
 _Vermeiden_: Admin, Ersteller
 
 **Einladungslink**:
-Ein Link, mit dem genau eine Person innerhalb von sieben Tagen **Mitglied** werden kann. Jedes **Mitglied** kann ihn erstellen und zurückziehen, solange er nicht benutzt ist.
+Ein Link, mit dem genau eine Person innerhalb von sieben Tagen **Mitglied** werden kann. Jedes **Mitglied** kann ihn erstellen und zurückziehen, solange er nicht benutzt ist. Meldet es eines seiner anderen Geräte ab, werden seine offenen Links ungültig.
 _Vermeiden_: Registrierungslink
 
 **Code**:
@@ -107,7 +107,7 @@ Womit die Geräte der **Mitglieder** verschlüsselte Inhalte lesen. Der Server k
 _Vermeiden_: Passwort, **Code**
 
 **Wiederherstellungscode**:
-24 Zeichen, mit denen ein angemeldetes **Mitglied** ohne ein zweites Gerät wieder an alle Nachrichten kommt. Jedes Mitglied hat höchstens einen gültigen, ein neuer ersetzt den alten.
+24 Zeichen, mit denen ein angemeldetes **Mitglied** ohne ein zweites Gerät wieder an alle Nachrichten kommt. Jedes Mitglied hat höchstens einen gültigen, ein neuer ersetzt den alten. Meldet es ein anderes Gerät ab, entsteht von selbst ein neuer.
 _Vermeiden_: Passwort, **Code**, Backup-Code
 
 **Chat**:

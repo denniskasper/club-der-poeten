@@ -9,7 +9,13 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useIch } from '@/app/ich';
 import { codespeicher, type GemerkterCode } from '@/geraet/codespeicher';
 import { abfragen, Ablehnung, frage, sende } from './anfrage';
-import { mitSchluessel, uebernimm, useZugriff } from './schluessel';
+import {
+  entferneGeraet,
+  mitSchluessel,
+  uebernimm,
+  useZugriff,
+  type Abgemeldet,
+} from './schluessel';
 
 interface Codestand {
   /** Ob es für dieses Mitglied einen Code gibt. */
@@ -24,14 +30,21 @@ const hole = () => frage<Wiederherstellung | null>('/wiederherstellung');
 const nacheinander = <T>(tu: () => Promise<T>) =>
   navigator.locks.request(BEREICH, tu) as Promise<T>;
 
-async function lege(ich: string, schluessel: Gruppenschluessel, ersetzt: string | null) {
+const gilt = async (kennung: string) => (await hole())?.kennung === kennung;
+
+/** Merkt sich den neuen Code schon vor dem Schicken. So gilt nie einer, den niemand gesehen hat. */
+async function packe(ich: string, schluessel: Gruppenschluessel, ersetzt: string | null) {
   const code = neuerWiederherstellungscode();
   const paket = await verschliesseMitCode(code, ich, schluessel);
-  // Erst merken, dann schicken: So gilt nie ein Code, den niemand gesehen hat.
-  codespeicher.merke(ich, { kennung: paket.kennung, code });
+  codespeicher.merke(ich, { kennung: paket.kennung, code, ...(ersetzt && { ersetzt: true }) });
+  return paket;
+}
+
+async function lege(ich: string, schluessel: Gruppenschluessel, ersetzt: string | null) {
+  const paket = await packe(ich, schluessel, ersetzt);
   await sende('PUT', '/wiederherstellung', { ...paket, ersetzt }).catch(async (fehler) => {
     // Vielleicht ging nur die Antwort verloren. Dann gilt der neue Code trotzdem.
-    if ((await hole())?.kennung !== paket.kennung) throw fehler;
+    if (!(await gilt(paket.kennung))) throw fehler;
   });
 }
 
@@ -72,6 +85,23 @@ export async function erstelleNeuenCode(ich: string) {
   } finally {
     // Auch nach einem Fehler: Vielleicht ging nur die Antwort verloren.
     await abfragen.invalidateQueries({ queryKey: [BEREICH] });
+  }
+}
+
+/** Meldet ein anderes eigenes Gerät ab. Den neuen Code zeigt danach `useWiederherstellung`. */
+export async function meldeGeraetAb(ich: string, id: string): Promise<Abgemeldet> {
+  const packeCode = async (schluessel: Gruppenschluessel) => {
+    const bisheriger = (await hole())?.kennung;
+    return { paket: await packe(ich, schluessel, bisheriger ?? null), bisheriger };
+  };
+  try {
+    return await nacheinander(() => entferneGeraet(id, packeCode, gilt));
+  } finally {
+    for (const bereich of ['schluessel', 'einladungen'])
+      void abfragen.invalidateQueries({ queryKey: [bereich] });
+    await Promise.all(
+      ['geraete', BEREICH].map((bereich) => abfragen.invalidateQueries({ queryKey: [bereich] })),
+    );
   }
 }
 

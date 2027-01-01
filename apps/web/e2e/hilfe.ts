@@ -33,8 +33,6 @@ export const GAST = { storageState: { cookies: [], origins: [] } };
  * angemeldet. Mit `test.use(GAST)` oder `browser.newContext(GAST)` ist es niemand.
  */
 export const test = basis.extend<{ server: Server; stapel: { server: Server; adresse: string } }>({
-  // Mit eigener Frist: Auf einem ausgelasteten Rechner braucht schon der Aufbau viele Sekunden, und die
-  // fehlten sonst dem Test.
   stapel: [
     async ({}, benutze) => {
       const datenbank = await neueTestdatenbank(process.env.DATABASE_URL!);
@@ -124,6 +122,8 @@ export const test = basis.extend<{ server: Server; stapel: { server: Server; adr
         await datenbank.loesche();
       }
     },
+    // Der Aufbau startet zwei Prozesse und dauert auf einem vollen Rechner länger als mancher Test.
+    // Mit eigener Frist bleibt dem Test seine ganze Zeit.
     { timeout: 60_000 },
   ],
   storageState: async ({ stapel: { server, adresse } }, benutze) => {

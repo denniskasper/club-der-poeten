@@ -31,6 +31,12 @@ export async function giltFuerNeues(tx: Vorgang, version: number): Promise<boole
   return aktueller?.version === version && !aktueller.gesperrtAm;
 }
 
+/** Ob das Gerät noch angemeldet ist. Bis der Vorgang abgeschlossen ist, bleibt es dabei. */
+export async function nochAngemeldet(tx: Vorgang, id: string): Promise<boolean> {
+  await tx.execute(sql`SELECT pg_advisory_xact_lock_shared(${SPERRE}::bigint)`);
+  return (await tx.$count(sitzungen, eq(sitzungen.id, id))) > 0;
+}
+
 /**
  * Alles Weitere braucht einen neuen Schlüssel. `entfernt`, wenn ein Gerät nicht sich selbst abgemeldet
  * hat, sondern von einem anderen aus abgemeldet wurde. Vorher `nacheinander` aufrufen.

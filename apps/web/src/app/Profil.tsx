@@ -1,19 +1,17 @@
 import { Link } from '@tanstack/react-router';
-import { ChevronRight, LifeBuoy, LogOut, Smartphone, UserPlus } from 'lucide-react';
-import { useState } from 'react';
+import { ChevronRight, LifeBuoy, Smartphone, UserPlus } from 'lucide-react';
 import { mitglied } from '@/domain/mitglieder';
 import { useZugriff } from '@/server/schluessel';
-import { meldeAb, SERVER_FEHLT, useAngemeldet } from '@/server/zugang';
-import { Bild, Fehler, Kopf } from './bausteine';
+import { useAngemeldet } from '@/server/zugang';
+import { Bild, Kopf } from './bausteine';
 import { SICHTBAR } from './bereiche';
-import { Geraete, Verlassen } from './Geraete';
+import { Abmelden, Geraete, Verlassen } from './Geraete';
 import { useIch } from './ich';
 
 export function Profil() {
   const m = mitglied(useIch());
   const { data: ich } = useAngemeldet();
   const { data: zugriff } = useZugriff();
-  const [fehler, setFehler] = useState('');
   const zeile = 'flex min-h-14 w-full items-center gap-3 text-left';
   return (
     <>
@@ -48,15 +46,8 @@ export function Profil() {
               <ChevronRight size={20} className="text-soft" />
             </Link>
           )}
-          <button
-            className={zeile}
-            onClick={() => void meldeAb().catch(() => setFehler(SERVER_FEHLT))}
-          >
-            <LogOut size={22} className="text-accent" />
-            <span className="font-semibold">Abmelden</span>
-          </button>
+          <Abmelden className={zeile} />
         </div>
-        {fehler && <Fehler className="mt-4">{fehler}</Fehler>}
         <Geraete />
         <Verlassen />
       </div>

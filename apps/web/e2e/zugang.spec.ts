@@ -63,6 +63,13 @@ test('ein Mitglied lädt ein, die neue Person tritt bei und meldet sich später 
   await neu.getByRole('link', { name: 'Profil von Tarek' }).click();
   await expect(neu.getByText('tarek@example.org')).toBeVisible();
   await neu.getByRole('button', { name: 'Abmelden' }).click();
+  // Vorher steht da, was das bedeutet.
+  const frage = neu.getByRole('group', { name: 'Dieses Gerät abmelden' });
+  await expect(frage).toContainText('einen QR-Code von einem anderen Gerät oder deinen');
+  await frage.getByRole('button', { name: 'Abbrechen' }).click();
+  await expect(frage).toHaveCount(0);
+  await neu.getByRole('button', { name: 'Abmelden' }).click();
+  await neu.getByRole('button', { name: 'Ja, abmelden' }).click();
   await expect(anmelden(neu)).toBeVisible();
   await neu.goto('/profil');
   await expect(anmelden(neu)).toBeVisible();
@@ -153,6 +160,7 @@ test('meldet man sich in einem Tab ab, ist auch der andere abgemeldet', async ({
   await expect(drin(zweiter)).toBeVisible();
   await page.goto('/profil');
   await page.getByRole('button', { name: 'Abmelden' }).click();
+  await page.getByRole('button', { name: 'Ja, abmelden' }).click();
   await expect(anmelden(page)).toBeVisible();
   await expect(anmelden(zweiter)).toBeVisible();
 });

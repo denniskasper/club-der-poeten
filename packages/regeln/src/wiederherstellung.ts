@@ -8,7 +8,7 @@ import {
   oeffneUmschlag,
   privaterTeil,
 } from './schluesselwechsel.ts';
-import type { Verschluesselt, Wiederherstellung } from './schnittstelle.ts';
+import type { Codepaket, Wiederherstellung } from './schnittstelle.ts';
 import {
   alsText,
   entschluessle,
@@ -100,7 +100,7 @@ export async function verschliesseMitCode(
   code: string,
   mitglied: string,
   schluessel: Gruppenschluessel,
-): Promise<Wiederherstellung & { ausweis: Verschluesselt }> {
+): Promise<Codepaket> {
   const kennung = crypto.randomUUID();
   const ort = stelle(mitglied, kennung);
   const paar = await neuesPaar(true);

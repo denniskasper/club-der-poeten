@@ -1,12 +1,22 @@
-import type { Antwort, Mitglied, MitgliedId, Stimme, Termin, Zeitraum } from './typen.ts';
+import type {
+  Antwort,
+  Mitglied,
+  MitgliedId,
+  NeuesDatum,
+  Stimme,
+  Termin,
+  Zeitraum,
+} from './typen.ts';
 
+/** Wer die Gruppe verlassen hat, stimmt nicht mehr mit ab. */
 export function zaehle(zeitraum: Zeitraum, mitglieder: Mitglied[]) {
-  const mit = (stimme: Stimme) => mitglieder.filter((m) => zeitraum.stimmen[m.id] === stimme);
+  const dabei = mitglieder.filter((m) => !m.ausgeschieden);
+  const mit = (stimme: Stimme) => dabei.filter((m) => zeitraum.stimmen[m.id] === stimme);
   return {
     ja: mit('ja'),
     zurNot: mit('zurNot'),
     nein: mit('nein'),
-    offen: mitglieder.filter((m) => !zeitraum.stimmen[m.id]),
+    offen: dabei.filter((m) => !zeitraum.stimmen[m.id]),
   };
 }
 
@@ -14,7 +24,7 @@ export function zaehle(zeitraum: Zeitraum, mitglieder: Mitglied[]) {
 export function besterZeitraum(termin: Termin, mitglieder: Mitglied[]): Zeitraum | undefined {
   return termin.zeitraeume
     .map((zeitraum) => ({ zeitraum, stand: zaehle(zeitraum, mitglieder) }))
-    .filter(({ stand }) => stand.offen.length < mitglieder.length)
+    .filter(({ stand }) => stand.ja.length + stand.zurNot.length + stand.nein.length > 0)
     .sort(
       (a, b) => a.stand.nein.length - b.stand.nein.length || b.stand.ja.length - a.stand.ja.length,
     )[0]?.zeitraum;
@@ -22,6 +32,22 @@ export function besterZeitraum(termin: Termin, mitglieder: Mitglied[]): Zeitraum
 
 export function festgelegterZeitraum(termin: Termin): Zeitraum | undefined {
   return termin.zeitraeume.find((z) => z.id === termin.festgelegt);
+}
+
+const WOCHE_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** Der Organisator jederzeit, alle anderen ab einer Woche nach Beginn der Abstimmung. */
+export function darfFestlegen(
+  { organisator, abstimmungSeit }: Pick<Termin, 'organisator' | 'abstimmungSeit'>,
+  id: MitgliedId,
+  jetzt: Date,
+): boolean {
+  if (organisator === id) return true;
+  return !!abstimmungSeit && jetzt.getTime() - Date.parse(abstimmungSeit) >= WOCHE_MS;
+}
+
+export function stehtZurWahl(zeitraeume: NeuesDatum[], { von, bis, uhrzeit }: NeuesDatum): boolean {
+  return zeitraeume.some((z) => z.von === von && z.bis === bis && z.uhrzeit === uhrzeit);
 }
 
 const beginn = (z?: Zeitraum) => (z ? `${z.von}T${z.uhrzeit ?? '00:00'}` : '');
@@ -42,11 +68,14 @@ export function hatOffeneAntwort(termin: Termin, id: MitgliedId): boolean {
 }
 
 export function rueckmeldungen(termin: Termin, mitglieder: Mitglied[]) {
+  // Wer die Gruppe verlassen hat, antwortet nicht mehr. Was vorher als Antwort galt, steht in
+  // `antworten`. Eine bloße Stimme zählt nicht, denn festgelegt wurde dann erst danach.
+  const antwort = (m: Mitglied) =>
+    m.ausgeschieden ? termin.antworten[m.id] : antwortVon(termin, m.id);
   return {
-    dabei: mitglieder.filter((m) => antwortVon(termin, m.id) === 'dabei'),
-    nichtDabei: mitglieder.filter((m) => antwortVon(termin, m.id) === 'nichtDabei'),
-    // Wer die Gruppe verlassen hat, antwortet nicht mehr. Eine frühere Antwort bleibt stehen.
-    offen: mitglieder.filter((m) => !m.ausgeschieden && !antwortVon(termin, m.id)),
+    dabei: mitglieder.filter((m) => antwort(m) === 'dabei'),
+    nichtDabei: mitglieder.filter((m) => antwort(m) === 'nichtDabei'),
+    offen: mitglieder.filter((m) => !m.ausgeschieden && !antwort(m)),
   };
 }
 
