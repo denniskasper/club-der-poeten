@@ -1,9 +1,10 @@
+import { Link } from '@tanstack/react-router';
 import { ArrowUp } from 'lucide-react';
 import { useState } from 'react';
 import { nochTageText, uhrzeit, verlaufTagText, wannText, zeitraumText } from '@cdp/regeln/datum';
 import { MITGLIEDER, mitglied, useMitglieder } from '@/domain/mitglieder';
 import { kommentiere } from '@/domain/store';
-import { sageAb, schlageVor, useTermine } from '@/domain/termine';
+import { oeffne, sageAb, schlageVor, useTermine } from '@/domain/termine';
 import { SERVER_FEHLT } from '@/server/zugang';
 import { festgelegterZeitraum, rueckmeldungen, stehtZurWahl } from '@cdp/regeln/termine';
 import type { Mitglied, Termin } from '@cdp/regeln/typen';
@@ -59,9 +60,22 @@ export function TerminSeite({ id }: { id: string }) {
               )}
             </p>
           )}
-          <p className="mt-2 text-soft">
-            {organisiert ? 'Du organisierst.' : `${mitglied(termin.organisator).name} organisiert.`}
-          </p>
+          {organisiert ? (
+            <p className="flex min-h-11 items-center gap-4 text-soft">
+              Du organisierst.
+              {!termin.abgesagt && (
+                <Link
+                  to="/termin/$id/aendern"
+                  params={{ id: termin.id }}
+                  className="flex min-h-11 items-center font-semibold text-accent"
+                >
+                  Termin ändern
+                </Link>
+              )}
+            </p>
+          ) : (
+            <p className="mt-2 text-soft">{mitglied(termin.organisator).name} organisiert.</p>
+          )}
           <div className="mt-3">
             <Ort termin={termin} />
           </div>
@@ -88,7 +102,18 @@ export function TerminSeite({ id }: { id: string }) {
           {SICHTBAR.geld && <TerminGeld termin={termin} />}
         </div>
         {IM_TERMIN.kommentare && <Kommentare termin={termin} />}
-        {organisiert && !termin.abgesagt && <Absagen id={termin.id} />}
+        {organisiert && !termin.abgesagt && (
+          <div className="mt-14 border-t border-line pt-4 lg:col-start-1">
+            {zeitraum && <Oeffnen termin={termin} />}
+            <Nachfrage
+              tat="Termin absagen"
+              frage="Für alle absagen? Im Chat bleibt der Termin als abgesagt sichtbar."
+              zurueck="Behalten"
+              misslungen="Der Termin ist nicht abgesagt."
+              tue={() => sageAb(termin.id)}
+            />
+          </div>
+        )}
       </div>
     </>
   );
@@ -241,48 +266,79 @@ function Kommentare({ termin }: { termin: Termin }) {
   );
 }
 
-function Absagen({ id }: { id: string }) {
+function Oeffnen({ termin }: { termin: Termin }) {
+  const abgestimmt = termin.zeitraeume.some((z) => Object.keys(z.stimmen).length > 0);
+  return (
+    <Nachfrage
+      tat={abgestimmt ? 'Abstimmung wieder öffnen' : 'Abstimmung öffnen'}
+      frage={
+        abgestimmt
+          ? 'Das Datum steht dann nicht mehr fest. Die Stimmen bleiben, Zu- und Absagen verfallen.'
+          : 'Das Datum steht dann nicht mehr fest, und alle können andere vorschlagen. Zu- und Absagen verfallen.'
+      }
+      zurueck="Abbrechen"
+      misslungen="Die Abstimmung ist nicht offen."
+      tue={() => oeffne(termin.id)}
+    />
+  );
+}
+
+/** Ein Knopf für etwas, das alle betrifft. Vorher sagt er, was es bedeutet. */
+function Nachfrage({
+  tat,
+  frage,
+  zurueck,
+  misslungen,
+  tue,
+}: {
+  tat: string;
+  frage: string;
+  zurueck: string;
+  /** Was nicht geklappt hat, als Satz vor dem Grund. */
+  misslungen: string;
+  tue: () => Promise<void>;
+}) {
   const [sicher, setSicher] = useState(false);
   const [laeuft, setLaeuft] = useState(false);
-  const [fehler, setFehler] = useState(false);
+  const [fehler, setFehler] = useState('');
 
-  async function absagen() {
+  async function bestaetigt() {
     setLaeuft(true);
-    setFehler(false);
+    setFehler('');
     try {
-      await sageAb(id);
-    } catch {
-      setFehler(true);
+      await tue();
+    } catch (grund) {
+      setFehler(warumNicht(grund));
     } finally {
       setLaeuft(false);
     }
   }
 
+  if (!sicher)
+    return (
+      <button className="block h-11 font-semibold text-soft" onClick={() => setSicher(true)}>
+        {tat}
+      </button>
+    );
   return (
-    <div className="mt-14 border-t border-line pt-4 lg:col-start-1">
-      {sicher ? (
-        <>
-          <p className="mb-3">Für alle absagen? Im Chat bleibt der Termin als abgesagt sichtbar.</p>
-          <div className="flex gap-2">
-            <button
-              disabled={laeuft}
-              className="h-12 flex-1 rounded-full bg-ink font-semibold text-ground disabled:opacity-60"
-              onClick={() => void absagen()}
-            >
-              Termin absagen
-            </button>
-            <button className="h-12 px-4 font-semibold text-soft" onClick={() => setSicher(false)}>
-              Behalten
-            </button>
-          </div>
-          {fehler && (
-            <Fehler className="mt-3">Der Termin ist nicht abgesagt. {SERVER_FEHLT}</Fehler>
-          )}
-        </>
-      ) : (
-        <button className="h-11 font-semibold text-soft" onClick={() => setSicher(true)}>
-          Termin absagen
+    <div className="py-3">
+      <p className="mb-3 max-w-prose">{frage}</p>
+      <div className="flex gap-2">
+        <button
+          disabled={laeuft}
+          className="h-12 flex-1 rounded-full bg-ink font-semibold text-ground disabled:opacity-60"
+          onClick={() => void bestaetigt()}
+        >
+          {tat}
         </button>
+        <button className="h-12 px-4 font-semibold text-soft" onClick={() => setSicher(false)}>
+          {zurueck}
+        </button>
+      </div>
+      {fehler && (
+        <Fehler className="mt-3">
+          {misslungen} {fehler}
+        </Fehler>
       )}
     </div>
   );

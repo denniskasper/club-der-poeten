@@ -1,11 +1,10 @@
 import { useNavigate } from '@tanstack/react-router';
 import { useRef, useState } from 'react';
-import { istKartenlink, nameAusLink } from '@cdp/regeln/ort';
-import { TERMIN_HOECHSTENS } from '@cdp/regeln/schnittstelle';
 import { legeAn } from '@/domain/termine';
 import { SERVER_FEHLT } from '@/server/zugang';
 import type { Termin } from '@cdp/regeln/typen';
-import { Fehler, feldStil, Kopf, Wahl } from './bausteine';
+import { pruefeAngaben, titelFehlt, Titelfeld, useAngaben, WeitereFelder } from './Angaben';
+import { Fehler, Kopf, Wahl } from './bausteine';
 import { pruefeDaten, type Eingabe } from '@cdp/regeln/kalender';
 import { Datumswahl } from './Datumswahl';
 
@@ -13,10 +12,7 @@ export function Neu() {
   const navigate = useNavigate();
   const [art, setArt] = useState<Termin['art']>('treffen');
   const [modus, setModus] = useState<'fest' | 'abstimmen'>('fest');
-  const [titel, setTitel] = useState('');
-  const [ort, setOrt] = useState('');
-  const [kartenlink, setKartenlink] = useState('');
-  const [notiz, setNotiz] = useState('');
+  const angaben = useAngaben();
   const [tage, setTage] = useState<Eingabe[]>([]);
   const [zeitraeume, setZeitraeume] = useState<Eingabe[]>([]);
   const [fehler, setFehler] = useState('');
@@ -34,23 +30,18 @@ export function Neu() {
 
   async function anlegen() {
     if (laeuft) return;
-    if (!titel.trim()) return setFehler('Gib dem Termin einen Titel.');
+    const fehlt = titelFehlt(angaben.felder);
+    if (fehlt) return setFehler(fehlt);
     const geprueft = pruefeDaten(wahl.daten, wahl.modus);
     if (typeof geprueft === 'string') return setFehler(geprueft);
     if (art === 'treffen' && !fest && geprueft.length < 2)
       return setFehler('Wähle mindestens zwei Tage, damit es etwas abzustimmen gibt.');
-    const link = kartenlink.trim();
-    if (link && !istKartenlink(link))
-      return setFehler('Füge als Kartenlink nur einen Link ein, der mit https:// beginnt.');
-    if (link.length > TERMIN_HOECHSTENS.kartenlink)
-      return setFehler('Der Kartenlink ist zu lang. Kopiere ihn in Google Maps über „Teilen“.');
+    const eingetragen = pruefeAngaben(angaben.felder);
+    if (typeof eingetragen === 'string') return setFehler(eingetragen);
     const { von: tag, uhrzeit } = geprueft[0]!;
     const neu = {
-      titel: titel.trim(),
+      ...eingetragen,
       ...(fest ? { tag, uhrzeit: uhrzeit! } : { art, zeitraeume: geprueft }),
-      ort: ort.trim() || undefined,
-      kartenlink: link || undefined,
-      notiz: notiz.trim() || undefined,
     };
     const inhalt = JSON.stringify(neu);
     const id =
@@ -68,7 +59,6 @@ export function Neu() {
     }
   }
 
-  const beschriftung = 'mb-1.5 block text-[15px] font-semibold';
   return (
     <>
       <Kopf titel="Termin anlegen" />
@@ -90,16 +80,10 @@ export function Neu() {
               { wert: 'ausflug', text: 'Ausflug' },
             ]}
           />
-          <label className="block">
-            <span className={beschriftung}>Titel</span>
-            <input
-              className={feldStil}
-              value={titel}
-              maxLength={TERMIN_HOECHSTENS.titel}
-              placeholder={art === 'ausflug' ? 'Wochenende am See' : 'Pizza essen'}
-              onChange={(e) => setTitel(e.target.value)}
-            />
-          </label>
+          <Titelfeld
+            {...angaben}
+            placeholder={art === 'ausflug' ? 'Wochenende am See' : 'Pizza essen'}
+          />
         </div>
         <div className="space-y-6 lg:col-start-2 lg:row-span-2 lg:row-start-1">
           {art === 'treffen' && (
@@ -117,41 +101,7 @@ export function Neu() {
           <Datumswahl key={art} {...wahl} />
         </div>
         <div className="space-y-6">
-          <label className="block">
-            <span className={beschriftung}>Ort (freiwillig)</span>
-            <input
-              className={feldStil}
-              value={ort}
-              maxLength={TERMIN_HOECHSTENS.ort}
-              onChange={(e) => setOrt(e.target.value)}
-            />
-          </label>
-          <label className="block">
-            <span className={beschriftung}>Google-Maps-Link (freiwillig)</span>
-            <input
-              type="url"
-              autoComplete="off"
-              className={feldStil}
-              value={kartenlink}
-              placeholder="https://maps.app.goo.gl/…"
-              onChange={(e) => {
-                const link = e.target.value;
-                setKartenlink(link);
-                if (!ort.trim())
-                  setOrt(nameAusLink(link.trim())?.slice(0, TERMIN_HOECHSTENS.ort) ?? ort);
-              }}
-            />
-          </label>
-          <label className="block">
-            <span className={beschriftung}>Notiz (freiwillig)</span>
-            <textarea
-              rows={3}
-              className={`${feldStil} h-auto resize-none py-3`}
-              value={notiz}
-              maxLength={TERMIN_HOECHSTENS.notiz}
-              onChange={(e) => setNotiz(e.target.value)}
-            />
-          </label>
+          <WeitereFelder {...angaben} />
           {fehler && <Fehler>{fehler}</Fehler>}
           <button
             disabled={laeuft}

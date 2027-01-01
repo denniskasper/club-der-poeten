@@ -226,7 +226,7 @@ export function Antwortknoepfe({ termin }: { termin: Termin }) {
     <GesendeteWahl<Antwort>
       name={`Antwort zu ${termin.titel}`}
       wert={antwortVon(termin, ich)}
-      sende={(antwort) => antworte(termin.id, antwort)}
+      sende={(antwort) => antworte(termin.id, antwort, termin.festgelegt)}
       misslungen="Deine Antwort ist nicht angekommen."
       optionen={[
         { wert: 'dabei', text: 'Dabei' },
