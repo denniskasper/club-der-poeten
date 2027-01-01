@@ -53,13 +53,6 @@ export interface Termin {
   abgesagt?: boolean;
 }
 
-export interface Foto {
-  src: string;
-  alt: string;
-  breite: number;
-  hoehe: number;
-}
-
 export interface Sprache {
   src: string;
   /** In Sekunden. */
@@ -101,7 +94,7 @@ export interface Ausgabe {
   fuer: MitgliedId[];
   terminId?: string;
   /** Foto der Rechnung oder des Kassenzettels. */
-  beleg?: Foto;
+  beleg?: Fotoinhalt;
   eingetragenVon: MitgliedId;
   zeit: string;
   /** Dieses Gerät kann den Titel nicht entschlüsseln. Er ist dann leer. */
@@ -132,7 +125,9 @@ export interface Zahlung {
   eingetragen?: number;
   /** Wie oft der Empfänger widersprochen hat. */
   ablehnungen?: number;
-  nachweis?: Foto;
+  /** Fehlt für Unbeteiligte, solange die Zahlung nicht im Chat steht. */
+  nachweis?: Fotoinhalt;
+  /** Eins der beiden Mitglieder hat die Gruppe um Hilfe gebeten. */
   imChat?: boolean;
   von: MitgliedId;
   an: MitgliedId;

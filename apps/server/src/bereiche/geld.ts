@@ -32,6 +32,8 @@ const Neu = z
       .min(1)
       .refine((ids) => new Set(ids).size === ids.length),
     terminId: z.uuid().optional(),
+    /** Der Beleg, schon hochgeladen, siehe `dateien.ts`. */
+    datei: z.uuid().optional(),
   })
   // Wer nur für sich selbst bezahlt, hat nichts zu teilen.
   .refine((a) => a.fuer.some((id) => id !== a.bezahltVon), {
@@ -44,8 +46,8 @@ export const FUER = sql<string[]>`(
   FROM ${beteiligte} b JOIN ${mitglieder} m ON m.id = b.mitglied
   WHERE b.ausgabe = ${tabelle}.id)`;
 
-/** Kennt Beträge und Beteiligte, aber nie den Titel. */
-export function geld({ db, uhr, aenderungen }: Dienste) {
+/** Kennt Beträge und Beteiligte, aber nie Titel und Beleg. */
+export function geld({ db, uhr, aenderungen, dateien }: Dienste) {
   const router = Router();
 
   router.get('/ausgaben', async (_req, res) => {
@@ -76,7 +78,7 @@ export function geld({ db, uhr, aenderungen }: Dienste) {
 
   /** Trägt die Ausgabe ein und meldet sie im Chat. */
   router.post('/ausgaben', async (req, res) => {
-    const { id, inhalt, betrag, bezahltVon, fuer, terminId } = Neu.parse(req.body);
+    const { id, inhalt, betrag, bezahltVon, fuer, terminId, datei } = Neu.parse(req.body);
     const ich = sitzung(res).ich.id;
     const leute = [...new Set([bezahltVon, ...fuer])];
     if ((await db.$count(mitglieder, inArray(mitglieder.id, leute))) !== leute.length)
@@ -86,17 +88,26 @@ export function geld({ db, uhr, aenderungen }: Dienste) {
     if (!(await db.$count(schluessel, eq(schluessel.version, inhalt.version))))
       return void res.status(409).json({ fehler: 'Diesen Schlüssel gibt es nicht' });
     const zeit = uhr.jetzt();
-    const eingetragen = await db.transaction(async (tx) => {
+    const stand = await db.transaction(async (tx) => {
       const { rowCount } = await tx
         .insert(tabelle)
         .values({ id, betrag, bezahltVon, termin: terminId, eingetragenVon: ich, zeit, ...inhalt })
         .onConflictDoNothing();
-      if (!rowCount) return false;
+      if (!rowCount) return 'schon da';
+      if (datei) {
+        if (!(await dateien.benutze(tx, datei, ich))) {
+          await tx.delete(tabelle).where(eq(tabelle.id, id));
+          return 'ohne Datei';
+        }
+        await tx.update(tabelle).set({ datei }).where(eq(tabelle.id, id));
+      }
       await tx.insert(beteiligte).values(fuer.map((mitglied) => ({ ausgabe: id, mitglied })));
       await tx.insert(nachrichten).values({ id: randomUUID(), von: ich, zeit, ausgabe: id });
-      return true;
+      return 'neu';
     });
-    if (eingetragen) {
+    if (stand === 'ohne Datei')
+      return void res.status(409).json({ fehler: 'Diese Datei gibt es nicht' });
+    if (stand === 'neu') {
       aenderungen.melde('geld');
       aenderungen.melde('chat');
     } else if (
@@ -114,11 +125,15 @@ export function geld({ db, uhr, aenderungen }: Dienste) {
     if (!ausgabe) return void res.status(404).json({ fehler: 'Diese Ausgabe gibt es nicht' });
     if (ausgabe.eingetragenVon !== sitzung(res).ich.id)
       return void res.status(403).json({ fehler: 'Das darf nur, wer sie eingetragen hat' });
-    const { rowCount } = await db
-      .update(tabelle)
-      .set({ version: null, daten: null })
-      .where(and(eq(tabelle.id, id), isNotNull(tabelle.daten)));
-    if (rowCount) {
+    const geloescht = await db.transaction(async (tx) => {
+      const { rowCount } = await tx
+        .update(tabelle)
+        .set({ version: null, daten: null, datei: null })
+        .where(and(eq(tabelle.id, id), isNotNull(tabelle.daten)));
+      if (rowCount && ausgabe.datei) await dateien.loesche(tx, ausgabe.datei);
+      return !!rowCount;
+    });
+    if (geloescht) {
       // Der Chat zuerst: Dann weiß er schon, warum die Ausgabe fehlt.
       aenderungen.melde('chat');
       aenderungen.melde('geld');

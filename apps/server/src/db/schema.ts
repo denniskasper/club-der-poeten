@@ -96,7 +96,7 @@ export const nachrichten = pgTable('nachrichten', {
     .references(() => mitglieder.id),
   zeit: timestamp({ withTimezone: true }).notNull(),
   antwortAuf: uuid('antwort_auf').references((): AnyPgColumn => nachrichten.id),
-  /** Beides fehlt bei Terminkarte und Ausgabe und sobald die Nachricht für alle gelöscht ist. */
+  /** Beides fehlt bei Terminkarte, Ausgabe und Zahlung und sobald die Nachricht für alle gelöscht ist. */
   version: integer().references(() => schluessel.version),
   /** Verschlüsselt, siehe `Verschluesselt`. */
   daten: text(),
@@ -108,6 +108,10 @@ export const nachrichten = pgTable('nachrichten', {
   termin: uuid().references(() => termine.id),
   /** Gesetzt, wenn die Nachricht eine neue Ausgabe meldet. */
   ausgabe: uuid().references(() => ausgaben.id),
+  /** Gesetzt, wenn die Nachricht die Gruppe bei einer Ungeklärten Zahlung um Hilfe bittet. */
+  zahlung: uuid()
+    .unique()
+    .references(() => zahlungen.id),
 });
 
 /** Eine Zeile je Mitglied, mit allen seinen Emojis zu dieser Nachricht. */
@@ -222,10 +226,14 @@ export const ausgaben = pgTable('ausgaben', {
     .notNull()
     .references(() => mitglieder.id),
   zeit: timestamp({ withTimezone: true }).notNull(),
-  /** Der Titel. Beides fehlt, sobald die Ausgabe gelöscht ist. */
+  /** Der Titel, mit dem Verweis auf den Beleg. Beides fehlt, sobald die Ausgabe gelöscht ist. */
   version: integer().references(() => schluessel.version),
   /** Verschlüsselt, siehe `Verschluesselt`. */
   daten: text(),
+  /** Der Beleg. Fehlt, sobald die Ausgabe gelöscht ist. */
+  datei: uuid()
+    .unique()
+    .references(() => dateien.id),
 });
 
 /** Unter wem eine Ausgabe geteilt wird. Wie viel jeder trägt, sagen die gemeinsamen Regeln. */
@@ -271,6 +279,15 @@ export const zahlungen = pgTable(
     eingetragen: integer(),
     /** Wie oft der Empfänger widersprochen hat. */
     ablehnungen: integer().notNull().default(0),
+    /** Der Nachweis des Zahlers. Wer ihn bekommt, entscheidet `sichtbarFuer` in `dateien.ts`. */
+    nachweis: uuid()
+      .unique()
+      .references(() => dateien.id),
+    nachweisVersion: integer('nachweis_version').references(() => schluessel.version),
+    /** Verschlüsselt, siehe `Verschluesselt`. */
+    nachweisDaten: text('nachweis_daten'),
+    /** Steht im Chat, damit die Gruppe hilft. Ab dann sehen alle den Nachweis. */
+    imChat: boolean('im_chat').notNull().default(false),
     eingetragenVon: uuid('eingetragen_von')
       .notNull()
       .references(() => mitglieder.id),

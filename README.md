@@ -64,9 +64,9 @@ ist `page` als Merle angemeldet.
 
 Ein Termin steht mit einer eigenen Zeile in `nachrichten` im Chat. Sie trägt statt eines
 verschlüsselten Inhalts nur die Kennung des Termins, und die Terminkarte zeigt immer dessen
-aktuellen Stand. Genauso steht jede neue Ausgabe mit einer eigenen Zeile darin. In Playwright holt
-`neuesMitglied(…)` aus `e2e/gruppe.ts` weitere Mitglieder dazu, deren Gerät den Chat schon lesen
-kann.
+aktuellen Stand. Genauso stehen darin jede neue Ausgabe und jede Zahlung, zu der jemand die Gruppe
+um Hilfe bittet. In Playwright holt `neuesMitglied(…)` aus `e2e/gruppe.ts` weitere Mitglieder dazu,
+deren Gerät den Chat schon lesen kann.
 
 Was bei einer Zahlung in welchem Stand geht und für wen, steht in `@cdp/regeln/zahlungen`. Der Server
 führt es aus, sperrt dabei die Zahlung und lehnt alles andere ab. Gelöschte Zahlungen bleiben als
@@ -83,10 +83,10 @@ Inhalte und E-Mail-Adressen enthalten.
 
 ## Verschlüsseln
 
-Texte, Fotos und Reaktionen im Chat, Kommentare, die Titel von Ausgaben und der Freitext zur
-Zahlungsart kann der Server nicht lesen. Der Schlüssel entsteht in der App des ersten Mitglieds,
-liegt in `src/geraet/schluesselspeicher.ts` und wandert als QR-Code auf andere Geräte. Der Server
-kennt davon Version und Kennung.
+Texte, Fotos und Reaktionen im Chat, Kommentare, Titel und Belege von Ausgaben, Nachweise und den
+Freitext zur Zahlungsart kann der Server nicht lesen. Der Schlüssel entsteht in der App des ersten
+Mitglieds, liegt in `src/geraet/schluesselspeicher.ts` und wandert als QR-Code auf andere Geräte.
+Der Server kennt davon Version und Kennung.
 
 Für jedes Mitglied bewahrt der Server außerdem den Schlüssel auf, verschlüsselt mit dessen
 Wiederherstellungscode. Den Code erzeugt und prüft `@cdp/regeln/wiederherstellung` auf dem Gerät, der
@@ -98,9 +98,9 @@ Für einen weiteren verschlüsselten Inhalt verschlüsselt die App mit `verschlu
 `apps/server/test/chat.test.ts`. Gibt es nur wenige mögliche Inhalte, verrät sie schon ihre Länge.
 `alsReaktion` füllt sie deshalb auf.
 
-Fotos und andere Dateien gehen verschlüsselt und getrennt vom Inhalt zum Server, jede mit
-höchstens `DATEI_HOECHSTENS` Bytes. Sprachnachrichten, Belege und Nachweise können
-denselben Weg benutzen:
+Fotos und andere Dateien gehen verschlüsselt und getrennt vom Inhalt zum Server, jede mit höchstens
+`DATEI_HOECHSTENS` Bytes. Belege und Nachweise gehen denselben Weg, und Sprachnachrichten können ihn
+auch benutzen:
 
 1. Die App verschlüsselt mit `packe(id, blob)` aus `src/server/dateien.ts` und lädt das Paket mit
    `ladeHoch(…)` hoch. Den `Dateiverweis` daraus legt sie in den verschlüsselten Inhalt. Daneben
@@ -109,6 +109,9 @@ denselben Weg benutzen:
    `dateien.benutze(…)` auf und beim Löschen `dateien.loesche(…)`, beides in seiner Transaktion.
 3. Angezeigt wird sie mit `useDatei(…)` und `useAdresse(…)`. Ist der Inhalt gelöscht, entfernt
    `vergissDatei(id)` sie aus dem Speicher des Geräts.
+
+Wer eine Datei bekommt, entscheidet `sichtbarFuer` in `src/bereiche/dateien.ts`: alle Mitglieder,
+einen Nachweis aber nur die beiden Beteiligten, bis die Zahlung im Chat steht.
 
 Was nach einem Tag zu keinem Inhalt gehört, löscht der Server beim nächsten Hochladen. Die Dateien
 liegen im Ordner `DATEIEN`, bei `pnpm dev` in `apps/server/dateien`.

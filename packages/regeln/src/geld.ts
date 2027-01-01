@@ -51,7 +51,7 @@ export interface Schuld {
 /** Verrechnet nur zwischen je zwei Leuten, nie über Dritte. */
 export function schulden(
   ausgaben: Pick<Ausgabe, 'betrag' | 'fuer' | 'bezahltVon'>[],
-  zahlungen: Zahlung[],
+  zahlungen: Omit<Zahlung, 'nachweis'>[],
 ): Schuld[] {
   const stand = new Map<string, Schuld>();
   const buche = (von: MitgliedId, an: MitgliedId, betrag: number) => {
