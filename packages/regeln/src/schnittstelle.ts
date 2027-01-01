@@ -1,5 +1,5 @@
 // Was App und Server einander schicken.
-import type { Mitglied, MitgliedId, Termin } from './typen.ts';
+import type { Mitglied, MitgliedId, NeuesDatum, Termin } from './typen.ts';
 
 /** Jeder Bereich der App lädt seine Daten für sich. */
 export type Bereich =
@@ -102,6 +102,16 @@ export interface NeuesTreffen extends Pick<Termin, 'titel' | 'ort' | 'kartenlink
   tag: string;
   /** Eine aus `UHRZEITEN`. */
   uhrzeit: string;
+}
+
+/** Ein Termin, dessen Datum die Gruppe durch Stimmen findet, auch für `POST /api/termine`. */
+export interface NeueAbstimmung extends Pick<
+  Termin,
+  'art' | 'titel' | 'ort' | 'kartenlink' | 'notiz'
+> {
+  id: string;
+  /** Beim Treffen mindestens zwei einzelne Tage, beim Ausflug ohne Uhrzeit. */
+  zeitraeume: NeuesDatum[];
 }
 
 /** So lang dürfen die Angaben zu einem Termin höchstens sein, in UTF-16-Einheiten. */
