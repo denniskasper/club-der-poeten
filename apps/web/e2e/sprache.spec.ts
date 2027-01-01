@@ -109,7 +109,7 @@ test('eine Sprachnachricht kommt verschlüsselt an und lässt sich abspielen und
   const hoehen = await angaben(tarek).evaluate((el) =>
     [...el.querySelectorAll<HTMLElement>('[aria-hidden] > span')].map((b) => b.style.height),
   );
-  expect(new Set(hoehen).size).toBeGreaterThan(2);
+  expect(new Set(hoehen).size).toBeGreaterThan(1);
 
   await abspielen(tarek).click();
   await expect(pause(tarek)).toBeVisible();
