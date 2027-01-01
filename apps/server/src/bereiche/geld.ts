@@ -44,7 +44,7 @@ export const FUER = sql<string[]>`(
   FROM ${beteiligte} b JOIN ${mitglieder} m ON m.id = b.mitglied
   WHERE b.ausgabe = ${tabelle}.id)`;
 
-/** Kennt Beträge und Beteiligte, aber nie den Titel. Wer wem etwas schuldet, rechnet die App aus. */
+/** Kennt Beträge und Beteiligte, aber nie den Titel. */
 export function geld({ db, uhr, aenderungen }: Dienste) {
   const router = Router();
 

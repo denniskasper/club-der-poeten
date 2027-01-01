@@ -307,16 +307,18 @@ it('lässt von gleichzeitigen Aktionen nur eine gelten', async () => {
       trageEin(merle, neu()),
     ]);
     expect(eingetragen.map((a) => a.status).sort()).toEqual([201, 409, 409]);
-    const [z] = await zahlungen(merle);
-    if (!z!.status) {
-      await tu(merle, z!.id, 'rueckgaengig');
-      continue;
-    }
-    await tu(merle, z!.id, 'teilbetrag', 300);
+    const [erste] = await zahlungen(merle);
+    if (erste!.status) await tu(tarek, erste!.id, 'zurueckziehen');
+    else await tu(merle, erste!.id, 'rueckgaengig');
+
+    const zahlung = neu();
+    const { id } = zahlung;
+    expect((await trageEin(tarek, zahlung)).status).toBe(201);
+    await tu(merle, id, 'teilbetrag', 300);
     const ergebnis = await Promise.all([
-      tu(tarek, z!.id, 'zustimmen', 300),
-      tu(merle, z!.id, 'bestaetigen'),
-      tu(tarek, z!.id, 'zurueckziehen'),
+      tu(tarek, id, 'zustimmen', 300),
+      tu(merle, id, 'bestaetigen'),
+      tu(tarek, id, 'zurueckziehen'),
     ]);
     const stati = ergebnis.map((a) => a.status);
     expect(stati.filter((s) => s === 204)).toHaveLength(1);
@@ -326,7 +328,7 @@ it('lässt von gleichzeitigen Aktionen nur eine gelten', async () => {
     else {
       expect(danach).toMatchObject({ betrag: gewinner === 0 ? 300 : 1000 });
       expect(danach).not.toHaveProperty('status');
-      await tu(merle, z!.id, 'rueckgaengig');
+      await tu(merle, id, 'rueckgaengig');
     }
   }
 });
