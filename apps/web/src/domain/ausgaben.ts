@@ -9,9 +9,8 @@ import type { Ausgabe, MitgliedId } from '@cdp/regeln/typen';
 import { verschluessle, type Gruppenschluessel } from '@cdp/regeln/verschluesselung';
 import { useQuery } from '@tanstack/react-query';
 import { lies } from '@/chat/nachrichten';
-import { schluesselspeicher } from '@/geraet/schluesselspeicher';
 import { abfragen, frage, sende } from '@/server/anfrage';
-import { aktuellerSchluessel } from '@/server/schluessel';
+import { mitSchluessel, schluesselFuer } from '@/server/schluessel';
 
 async function alsAusgabe(
   schluessel: Gruppenschluessel[],
@@ -27,10 +26,8 @@ async function alsAusgabe(
 }
 
 async function lade(): Promise<Ausgabe[]> {
-  const [alle, schluessel] = await Promise.all([
-    frage<GesendeteAusgabe[]>('/ausgaben'),
-    schluesselspeicher.alle(),
-  ]);
+  const alle = await frage<GesendeteAusgabe[]>('/ausgaben');
+  const schluessel = await schluesselFuer(alle.map((a) => a.inhalt));
   return Promise.all(alle.map((a) => alsAusgabe(schluessel, a)));
 }
 
@@ -50,8 +47,10 @@ export async function trageEin(
 ) {
   const stelle = stelleDerAusgabe(angaben.id, ich);
   const klar = { titel } satisfies Ausgabeninhalt;
-  const inhalt = await verschluessle(aktuellerSchluessel(), stelle, klar);
-  await sende('POST', '/ausgaben', { ...angaben, inhalt });
+  await mitSchluessel(async (schluessel) => {
+    const inhalt = await verschluessle(schluessel, stelle, klar);
+    await sende('POST', '/ausgaben', { ...angaben, inhalt });
+  });
   void ladeNeu();
 }
 

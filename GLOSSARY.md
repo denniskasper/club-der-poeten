@@ -25,7 +25,7 @@ Ein von einem **Mitglied** vorgeschlagenes Datum für einen **Termin**: mehrere 
 _Vermeiden_: Terminvorschlag, Option
 
 **Festgelegter Zeitraum**:
-Der eine **Zeitraum**, an dem der **Termin** stattfindet, ausgewählt vom **Organisator**. Reagiert er nicht, darf es nach einer Woche jedes **Mitglied**. Der Organisator kann ihn ändern oder die Abstimmung wieder öffnen. Mit dem Öffnen beginnt die Woche neu.
+Der eine **Zeitraum**, an dem der **Termin** stattfindet, ausgewählt vom **Organisator**. Reagiert er nicht, darf es nach einer Woche jedes **Mitglied**. Hat er die Gruppe verlassen, darf es jedes sofort. Der Organisator kann ihn ändern oder die Abstimmung wieder öffnen. Mit dem Öffnen beginnt die Woche neu.
 _Vermeiden_: Finaler Termin
 
 **Bester Zeitraum**:
@@ -65,7 +65,7 @@ Was ein **Mitglied** einem anderen nach Verrechnung aller **Anteile** und **Zahl
 _Vermeiden_: Saldo, offener Betrag
 
 **Zahlung**:
-Der Vermerk, dass eine **Schuld** außerhalb der App beglichen wurde, mit der Art: bar, PayPal oder anders. Sie mindert die Schuld erst, wenn das **Mitglied**, das das Geld bekommen hat, den Erhalt bestätigt.
+Der Vermerk, dass eine **Schuld** außerhalb der App beglichen wurde, mit der Art: bar, PayPal oder anders. Sie mindert die Schuld erst, wenn das **Mitglied**, das das Geld bekommen hat, den Erhalt bestätigt. Hat eins der beiden die Gruppe verlassen, entscheidet das andere allein.
 _Vermeiden_: Überweisung, Transaktion
 
 **Ungeklärte Zahlung**:
@@ -87,11 +87,11 @@ Eine Person, die zur Gruppe gehört.
 _Vermeiden_: Nutzer, User, Teilnehmer
 
 **Organisator**:
-Das **Mitglied**, das einen **Termin** angelegt hat.
+Das **Mitglied**, das einen **Termin** angelegt hat. Hat es die Gruppe verlassen, dürfen alle den Termin ändern und absagen.
 _Vermeiden_: Admin, Ersteller
 
 **Einladungslink**:
-Ein Link, mit dem genau eine Person innerhalb von sieben Tagen **Mitglied** werden kann. Jedes **Mitglied** kann ihn erstellen und zurückziehen, solange er nicht benutzt ist.
+Ein Link, mit dem genau eine Person innerhalb von sieben Tagen **Mitglied** werden kann. Jedes **Mitglied** kann ihn erstellen und zurückziehen, solange er nicht benutzt ist. Meldet es eines seiner anderen Geräte ab, werden seine offenen Links ungültig.
 _Vermeiden_: Registrierungslink
 
 **Code**:
@@ -107,7 +107,7 @@ Womit die Geräte der **Mitglieder** verschlüsselte Inhalte lesen. Der Server k
 _Vermeiden_: Passwort, **Code**
 
 **Wiederherstellungscode**:
-24 Zeichen, mit denen ein angemeldetes **Mitglied** ohne ein zweites Gerät wieder an alle Nachrichten kommt. Jedes Mitglied hat höchstens einen gültigen, ein neuer ersetzt den alten.
+24 Zeichen, mit denen ein angemeldetes **Mitglied** ohne ein zweites Gerät wieder an alle Nachrichten kommt. Jedes Mitglied hat höchstens einen gültigen, ein neuer ersetzt den alten. Meldet es ein anderes Gerät ab, entsteht von selbst ein neuer.
 _Vermeiden_: Passwort, **Code**, Backup-Code
 
 **Chat**:

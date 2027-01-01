@@ -16,12 +16,30 @@ const AKTIONEN = {
 
 export type Zahlungsaktion = keyof typeof AKTIONEN;
 
-/** Ob die Aktion diesem Mitglied überhaupt zusteht, egal in welchem Stand. */
-export const stehtZu = (
+/** Was das verbliebene Mitglied allein entscheidet, wenn die andere Person die Gruppe verlassen hat. */
+const ALLEIN: Zahlungsaktion[] = ['bestaetigen', 'zurueckziehen', 'rueckgaengig'];
+/** Darauf müsste die andere Person antworten. */
+const WARTET: Zahlungsaktion[] = [
+  'nochNichtDa',
+  'nichtsBekommen',
+  'teilbetrag',
+  'nochEinmalFragen',
+];
+
+/**
+ * Ob die Aktion diesem Mitglied überhaupt zusteht, egal in welchem Stand. `allein`, wenn die andere
+ * Person die Gruppe verlassen hat.
+ */
+export function stehtZu(
   z: Pick<Zahlung, 'von' | 'an'>,
   ich: string,
   aktion: Zahlungsaktion,
-): boolean => z[AKTIONEN[aktion].wer] === ich;
+  allein = false,
+): boolean {
+  if (allein && WARTET.includes(aktion)) return false;
+  if (allein && ALLEIN.includes(aktion)) return z.von === ich || z.an === ich;
+  return z[AKTIONEN[aktion].wer] === ich;
+}
 
 /** Ob die Aktion im jetzigen Stand der Zahlung vorgesehen ist. */
 export const gehtJetzt = ({ status }: Pick<Zahlung, 'status'>, aktion: Zahlungsaktion): boolean =>

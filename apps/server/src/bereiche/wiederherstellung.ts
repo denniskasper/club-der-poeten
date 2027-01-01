@@ -2,15 +2,13 @@ import type { Wiederherstellung } from '@cdp/regeln/schnittstelle';
 import { and, eq } from 'drizzle-orm';
 import { Router } from 'express';
 import { z } from 'zod';
-import { schluessel, wiederherstellungen as tabelle } from '../db/schema.ts';
+import { wiederherstellungen as tabelle } from '../db/schema.ts';
 import type { Dienste } from '../dienste.ts';
+import { aktuellerSchluessel, nacheinander } from '../zugang/schluessel.ts';
 import { sitzung } from '../zugang/sitzung.ts';
-import { Verschluesselt } from '../zugang/verschluesselt.ts';
+import { alsZeile, darfAblegen, Paket } from '../zugang/wiederherstellung.ts';
 
-// `strictObject`, damit nie der Code neben dem Verschlüsselten ankommt.
-const Neu = z.strictObject({
-  kennung: z.uuid(),
-  inhalt: Verschluesselt(1000),
+const Neu = Paket.extend({
   /** Was das Gerät für den bisherigen Stand hält. So verdrängt kein Gerät unbemerkt ein anderes. */
   ersetzt: z.uuid().nullable(),
 });
@@ -24,29 +22,42 @@ export function wiederherstellung({ db, uhr, aenderungen }: Dienste) {
       .select()
       .from(tabelle)
       .where(eq(tabelle.mitglied, sitzung(res).ich.id));
-    const antwort: Wiederherstellung | null = zeile
-      ? { kennung: zeile.kennung, inhalt: { version: zeile.version, daten: zeile.daten } }
-      : null;
-    res.json(antwort);
+    if (!zeile) return void res.json(null);
+    const { kennung, version, daten, ausweis, umschlag, umschlagVersion } = zeile;
+    const aktueller = await aktuellerSchluessel(db);
+    res.json({
+      kennung,
+      inhalt: { version, daten },
+      ...(umschlag &&
+        umschlagVersion === aktueller?.version && {
+          umschlag: { version: aktueller.version, kennung: aktueller.kennung, daten: umschlag },
+        }),
+      ...(!ausweis && { veraltet: true }),
+    } satisfies Wiederherstellung);
   });
 
   router.put('/wiederherstellung', async (req, res) => {
-    const { kennung, inhalt, ersetzt } = Neu.parse(req.body);
-    const mitglied = sitzung(res).ich.id;
-    if (!(await db.$count(schluessel, eq(schluessel.version, inhalt.version))))
-      return void res.status(409).json({ fehler: 'Diesen Schlüssel gibt es nicht' });
-    const werte = { kennung, ...inhalt, seit: uhr.jetzt() };
-    const gespeichert = ersetzt
-      ? await db
-          .update(tabelle)
-          .set(werte)
-          .where(and(eq(tabelle.mitglied, mitglied), eq(tabelle.kennung, ersetzt)))
-          .returning()
-      : await db
-          .insert(tabelle)
-          .values({ mitglied, ...werte })
-          .onConflictDoNothing()
-          .returning();
+    const { ersetzt, ...paket } = Neu.parse(req.body);
+    const { id, ich } = sitzung(res);
+    const mitglied = ich.id;
+    const werte = alsZeile(paket, uhr.jetzt());
+    const gespeichert = await db.transaction(async (tx) => {
+      await nacheinander(tx);
+      if (!(await darfAblegen(tx, id, paket))) return 'veraltet';
+      return ersetzt
+        ? tx
+            .update(tabelle)
+            .set(werte)
+            .where(and(eq(tabelle.mitglied, mitglied), eq(tabelle.kennung, ersetzt)))
+            .returning()
+        : tx
+            .insert(tabelle)
+            .values({ mitglied, ...werte })
+            .onConflictDoNothing()
+            .returning();
+    });
+    if (gespeichert === 'veraltet')
+      return void res.status(409).json({ fehler: 'Dieser Schlüssel gilt nicht' });
     if (!gespeichert.length)
       return void res.status(409).json({ fehler: 'Ein anderes Gerät war schneller' });
     aenderungen.melde('wiederherstellung');

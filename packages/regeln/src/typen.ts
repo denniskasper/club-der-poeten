@@ -7,6 +7,8 @@ export interface Mitglied {
   id: MitgliedId;
   name: string;
   kuerzel: string;
+  /** Hat die Gruppe verlassen. Name und Einträge bleiben, neue kommen nicht dazu. */
+  ausgeschieden?: true;
 }
 
 export type Stimme = 'ja' | 'zurNot' | 'nein';

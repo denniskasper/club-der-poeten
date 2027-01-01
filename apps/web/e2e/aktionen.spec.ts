@@ -387,6 +387,8 @@ test('alles geht mit der Tastatur, und der Fokus geht nie verloren', async ({ pa
   await schreibe(page, 'Hallo');
   await schreibe(page, 'Tippfehler');
 
+  // Solange sie noch gesendet wird, nimmt sie keinen Fokus an.
+  await expect(nachricht(page, 'Hallo')).toBeEnabled();
   await nachricht(page, 'Hallo').focus();
   await keyboard.press('Enter');
   await expect(menue(page)).toBeFocused();

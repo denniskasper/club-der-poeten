@@ -1,13 +1,13 @@
 import { Link } from '@tanstack/react-router';
-import { ChevronRight, LifeBuoy, LogOut, Smartphone, UserPlus } from 'lucide-react';
-import { useState } from 'react';
+import { ChevronRight, LifeBuoy, Smartphone, UserPlus } from 'lucide-react';
 import { mitglied } from '@/domain/mitglieder';
 import { useZugriff } from '@/server/schluessel';
-import { meldeAb, SERVER_FEHLT, useAngemeldet } from '@/server/zugang';
-import { Bild, Fehler, Kopf } from './bausteine';
+import { useAngemeldet } from '@/server/zugang';
+import { Bild, Kopf } from './bausteine';
 import { SICHTBAR } from './bereiche';
 import { useBreit } from './breit';
 import { Fusszeile } from './Fusszeile';
+import { Abmelden, Geraete, Verlassen } from './Geraete';
 import { useIch } from './ich';
 import { PushZeile } from './Push';
 
@@ -16,7 +16,6 @@ export function Profil() {
   const breit = useBreit();
   const { data: ich } = useAngemeldet();
   const { data: zugriff } = useZugriff();
-  const [fehler, setFehler] = useState('');
   const zeile = 'flex min-h-14 w-full items-center gap-3 text-left';
   return (
     <>
@@ -52,15 +51,10 @@ export function Profil() {
             </Link>
           )}
           <PushZeile />
-          <button
-            className={zeile}
-            onClick={() => void meldeAb().catch(() => setFehler(SERVER_FEHLT))}
-          >
-            <LogOut size={22} className="text-accent" />
-            <span className="font-semibold">Abmelden</span>
-          </button>
+          <Abmelden className={zeile} />
         </div>
-        {fehler && <Fehler className="mt-4">{fehler}</Fehler>}
+        <Geraete />
+        <Verlassen />
         {!breit && <Fusszeile className="mt-auto pt-10" />}
       </div>
     </>

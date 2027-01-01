@@ -112,6 +112,24 @@ test('ein neuer Code aus dem Profil macht den alten ungültig', async ({
   await neu.context().close();
 });
 
+test('einen veralteten Code ersetzt die App von selbst und zeigt den neuen', async ({ page }) => {
+  await page.goto('/');
+  const alt = await liesCode(page);
+  await karte(page).getByRole('button', { name: 'Ich habe ihn aufbewahrt' }).click();
+  await expect(karte(page)).toHaveCount(0);
+  // So antwortet der Server bei einem Code aus der Zeit, als es nur einen Schlüssel gab.
+  await page.route(
+    '**/api/wiederherstellung',
+    async (r) => {
+      const antwort = await r.fetch();
+      await r.fulfill({ json: { ...(await antwort.json()), veraltet: true } });
+    },
+    { times: 1 },
+  );
+  await page.reload();
+  expect(await liesCode(page)).not.toBe(alt);
+});
+
 test('Tippfehler werden erkannt, bevor der Code geprüft wird', async ({
   page,
   browser,

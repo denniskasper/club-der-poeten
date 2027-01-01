@@ -13,11 +13,11 @@ import {
   mitglieder,
   nachrichten as tabelle,
   reaktionen,
-  schluessel,
   versteckte,
 } from '../db/schema.ts';
 import type { Dienste } from '../dienste.ts';
 import { neueNachricht } from '../push/anlaesse.ts';
+import { giltFuerNeues } from '../zugang/schluessel.ts';
 import { sitzung } from '../zugang/sitzung.ts';
 import { Verschluesselt } from '../zugang/verschluesselt.ts';
 
@@ -38,9 +38,6 @@ const Reaktion = z.strictObject({ inhalt: Verschluesselt(1000) });
 /** Speichert und verteilt Nachrichten, ohne sie lesen zu können. */
 export function chat({ db, uhr, aenderungen, push, dateien }: Dienste) {
   const router = Router();
-
-  const kennt = async (version: number) =>
-    !!(await db.$count(schluessel, eq(schluessel.version, version)));
 
   const istVersteckt = (ich: string) => sql<boolean>`EXISTS (
     SELECT FROM ${versteckte} v WHERE v.nachricht = ${tabelle}.id AND v.mitglied = ${ich})`;
@@ -86,6 +83,8 @@ export function chat({ db, uhr, aenderungen, push, dateien }: Dienste) {
 
   const unbekannt = (res: Response) =>
     void res.status(404).json({ fehler: 'Diese Nachricht gibt es nicht' });
+  const schluesselGiltNicht = (res: Response) =>
+    void res.status(409).json({ fehler: 'Dieser Schlüssel gilt nicht' });
   const idAus = (req: Request) => z.uuid().parse(req.params.id);
 
   const nummerVon = async (id: string) =>
@@ -187,18 +186,16 @@ export function chat({ db, uhr, aenderungen, push, dateien }: Dienste) {
     const { id, inhalt, antwortAuf, datei } = Neu.parse(req.body);
     const { ich } = sitzung(res);
     const von = ich.id;
-    if (!(await kennt(inhalt.version)))
-      return void res.status(409).json({ fehler: 'Diesen Schlüssel gibt es nicht' });
-    if (antwortAuf && !(await db.$count(tabelle, eq(tabelle.id, antwortAuf))))
-      return void res.status(409).json({ fehler: 'Die Nachricht dazu gibt es nicht' });
     const stand = await db.transaction(async (tx) => {
+      if (!(await giltFuerNeues(tx, inhalt.version))) return 'schluessel';
+      if (antwortAuf && !(await tx.$count(tabelle, eq(tabelle.id, antwortAuf)))) return 'antwort';
       const { rowCount } = await tx
         .insert(tabelle)
         .values({ id, von, zeit: uhr.jetzt(), antwortAuf, ...inhalt })
         .onConflictDoNothing();
       if (!rowCount) return 'schon da';
       if (datei) {
-        if (!(await dateien.benutze(tx, datei, von))) {
+        if (!(await dateien.benutze(tx, datei, von, inhalt.version))) {
           await tx.delete(tabelle).where(eq(tabelle.id, id));
           return 'ohne Datei';
         }
@@ -206,6 +203,9 @@ export function chat({ db, uhr, aenderungen, push, dateien }: Dienste) {
       }
       return 'neu';
     });
+    if (stand === 'schluessel') return schluesselGiltNicht(res);
+    if (stand === 'antwort')
+      return void res.status(409).json({ fehler: 'Die Nachricht dazu gibt es nicht' });
     if (stand === 'ohne Datei')
       return void res.status(409).json({ fehler: 'Diese Datei gibt es nicht' });
     if (stand === 'neu') {
@@ -225,9 +225,8 @@ export function chat({ db, uhr, aenderungen, push, dateien }: Dienste) {
     const nachricht = idAus(req);
     const { inhalt } = Reaktion.parse(req.body);
     const von = sitzung(res).ich.id;
-    if (!(await kennt(inhalt.version)))
-      return void res.status(409).json({ fehler: 'Diesen Schlüssel gibt es nicht' });
     const stand = await db.transaction(async (tx) => {
+      if (!(await giltFuerNeues(tx, inhalt.version))) return 'schluessel';
       // Gesperrt, damit nicht gleichzeitig jemand die Nachricht löscht.
       const [n] = await tx.select().from(tabelle).where(eq(tabelle.id, nachricht)).for('share');
       if (!n) return 'unbekannt';
@@ -240,6 +239,7 @@ export function chat({ db, uhr, aenderungen, push, dateien }: Dienste) {
         .onConflictDoUpdate({ target: [reaktionen.nachricht, reaktionen.von], set: inhalt });
       return 'gespeichert';
     });
+    if (stand === 'schluessel') return schluesselGiltNicht(res);
     if (stand === 'unbekannt') return unbekannt(res);
     if (stand === 'termin')
       return void res.status(409).json({ fehler: 'Auf eine Terminkarte reagiert niemand' });

@@ -287,14 +287,15 @@ it('schickt abgemeldeten Geräten nichts mehr', async () => {
   await schreibe(tarek, ids.tarek);
   expect(await neuBei(handy.endpunkt)).toHaveLength(1);
   expect((await altes.sende('DELETE', '/api/sitzung')).status).toBe(204);
-  await schreibe(tarek, ids.tarek);
+  // Bis zum Wechsel des Schlüssels nimmt der Server keine Nachrichten an, Termine aber schon.
+  await tarek.sende('POST', '/api/termine', { id: randomUUID(), ...TREFFEN });
   expect(await neuBei(handy.endpunkt)).toEqual([]);
   expect(await neuBei('merle')).toHaveLength(2);
 
   // Meldet sich auf demselben Gerät jemand anders an, gehört es ab dem Einschalten ihm allein.
   await schalteEin(merle, handy);
   await schalteEin(await melde('ida@example.org'), handy);
-  await schreibe(tarek, ids.tarek);
+  await tarek.sende('POST', '/api/termine', { id: randomUUID(), ...TREFFEN });
   expect(await neuBei(handy.endpunkt)).toHaveLength(1);
   expect((await json<Pushstand>(merle.hole('/api/push'))).endpunkt).toBeNull();
 });

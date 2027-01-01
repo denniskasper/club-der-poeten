@@ -6,6 +6,7 @@ import { einladungen as tabelle } from '../db/schema.ts';
 import type { Dienste } from '../dienste.ts';
 import { GILT_MS, istOffen } from '../zugang/einladung.ts';
 import { hash, neuesGeheimnis } from '../zugang/geheimnis.ts';
+import { nochAngemeldet } from '../zugang/schluessel.ts';
 import { sitzung } from '../zugang/sitzung.ts';
 
 const alsEinladung = ({ id, von, laeuftAb }: typeof tabelle.$inferSelect): Einladung => ({
@@ -29,16 +30,17 @@ export function einladungen({ db, uhr, aenderungen }: Dienste) {
 
   router.post('/einladungen', async (_req, res) => {
     const token = neuesGeheimnis();
-    const [neu] = await db
-      .insert(tabelle)
-      .values({
-        hash: hash(token),
-        von: sitzung(res).ich.id,
-        laeuftAb: new Date(uhr.jetzt().getTime() + GILT_MS),
-      })
-      .returning();
+    const { id, ich } = sitzung(res);
+    const laeuftAb = new Date(uhr.jetzt().getTime() + GILT_MS);
+    // Wird das Gerät in diesem Moment abgemeldet, bliebe sein Einladungslink sonst gültig.
+    const neu = await db.transaction(async (tx) => {
+      if (!(await nochAngemeldet(tx, id))) return;
+      const werte = { hash: hash(token), von: ich.id, laeuftAb };
+      return (await tx.insert(tabelle).values(werte).returning())[0];
+    });
+    if (!neu) return void res.status(401).json({ fehler: 'Nicht angemeldet' });
     aenderungen.melde('einladungen');
-    res.status(201).json({ ...alsEinladung(neu!), token } satisfies NeueEinladung);
+    res.status(201).json({ ...alsEinladung(neu), token } satisfies NeueEinladung);
   });
 
   router.delete('/einladungen/:id', async (req, res) => {

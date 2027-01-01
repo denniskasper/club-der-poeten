@@ -166,6 +166,8 @@ it('bleibt angemeldet, bis man sich abmeldet, und zwar nur auf diesem Gerät', a
 
   expect((await laptop.hole('/api/ich')).status).toBe(200);
   await sende('PUT', '/api/test/uhr', { zeit: null });
+  for (const bereich of ['geraete', 'schluessel'])
+    expect(await amLaptop()).toEqual({ art: 'aenderung', bereich });
   expect(await amLaptop()).toEqual({ art: 'aenderung' });
 });
 

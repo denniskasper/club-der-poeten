@@ -4,7 +4,12 @@ import { nochTageText, wannText, zeitraumText } from '@cdp/regeln/datum';
 import { MITGLIEDER, mitglied, useMitglieder } from '@/domain/mitglieder';
 import { oeffne, sageAb, schlageVor, useTermine } from '@/domain/termine';
 import { SERVER_FEHLT } from '@/server/zugang';
-import { festgelegterZeitraum, rueckmeldungen, stehtZurWahl } from '@cdp/regeln/termine';
+import {
+  darfOrganisieren,
+  festgelegterZeitraum,
+  rueckmeldungen,
+  stehtZurWahl,
+} from '@cdp/regeln/termine';
 import type { Mitglied, Termin } from '@cdp/regeln/typen';
 import {
   Abstimmung,
@@ -28,7 +33,7 @@ export function TerminSeite({ id }: { id: string }) {
   const ich = useIch();
   const { data: termine, isError, isFetching } = useTermine();
   useHeute();
-  // Kommt jemand dazu, fehlt eine Antwort mehr.
+  // Kommt jemand dazu, fehlt eine Antwort mehr. Geht der Organisator, dürfen alle ändern.
   useMitglieder();
   const termin = termine?.find((t) => t.id === id);
   if (!termin)
@@ -42,7 +47,8 @@ export function TerminSeite({ id }: { id: string }) {
       </>
     );
   const zeitraum = festgelegterZeitraum(termin);
-  const organisiert = termin.organisator === ich;
+  const organisator = mitglied(termin.organisator);
+  const organisiert = darfOrganisieren(organisator, ich);
   return (
     <>
       <Kopf titel={termin.art === 'ausflug' ? 'Ausflug' : 'Treffen'} />
@@ -60,8 +66,10 @@ export function TerminSeite({ id }: { id: string }) {
             </p>
           )}
           {organisiert ? (
-            <p className="flex min-h-11 items-center gap-4 text-soft">
-              Du organisierst.
+            <p className="mt-1 flex min-h-11 flex-wrap items-center gap-x-4 text-soft">
+              {organisator.ausgeschieden
+                ? `${organisator.name} hat die Gruppe verlassen.${termin.abgesagt ? '' : ' Ihr könnt den Termin alle ändern.'}`
+                : 'Du organisierst.'}
               {!termin.abgesagt && (
                 <Link
                   to="/termin/$id/aendern"
@@ -73,7 +81,7 @@ export function TerminSeite({ id }: { id: string }) {
               )}
             </p>
           ) : (
-            <p className="mt-2 text-soft">{mitglied(termin.organisator).name} organisiert.</p>
+            <p className="mt-2 text-soft">{organisator.name} organisiert.</p>
           )}
           <div className="mt-3">
             <Ort termin={termin} />

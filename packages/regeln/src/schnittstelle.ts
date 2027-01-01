@@ -7,6 +7,7 @@ export type Bereich =
   | 'zustand'
   | 'mitglieder'
   | 'einladungen'
+  | 'geraete'
   | 'schluessel'
   | 'wiederherstellung'
   | 'chat'
@@ -31,6 +32,17 @@ export interface Ich extends Mitglied {
 /** Antwort auf die Bitte um einen Code. Der Code gilt nur zusammen mit dieser Kennung. */
 export interface Codeanfrage {
   versuch: string;
+}
+
+/** Ein angemeldetes Gerät. `GET /api/geraete` nennt nur die eigenen. */
+export interface Geraet {
+  id: string;
+  /** Browser und System, etwa „Safari auf iPhone“. */
+  name: string;
+  /** ISO 8601 in UTC, auf einige Minuten genau. */
+  zuletzt: string;
+  /** Das Gerät, das gerade fragt. */
+  dieses: boolean;
 }
 
 export type Einladungsstand = 'gueltig' | 'benutzt' | 'zurueckgezogen' | 'abgelaufen' | 'unbekannt';
@@ -65,6 +77,35 @@ export interface Schluesselstand {
   kennung: string;
 }
 
+/** Antwort auf `GET /api/schluessel`, solange es einen Schlüssel gibt. */
+export interface Schluesselring extends Schluesselstand {
+  /** Jemand ist gegangen oder ein Gerät wurde abgemeldet. Neues braucht erst einen neuen Schlüssel. */
+  gesperrt: boolean;
+  /** Je Schlüssel ab Version 2 der vorherige, mit ihm verschlüsselt. So bleibt Altes lesbar. */
+  vorherige: Verschluesselt[];
+  /** Was der Server über das Gerät weiß, das gerade fragt. */
+  geraet: {
+    id: string;
+    ausweis: Verschluesselt | null;
+    /** Der aktuelle Schlüssel, nur für dieses Gerät lesbar. */
+    umschlag: string | null;
+  };
+}
+
+/** Ein Gerät oder ein Wiederherstellungscode, der auch künftige Schlüssel bekommt. */
+export interface Empfaenger {
+  id: string;
+  ausweis: Verschluesselt;
+}
+
+/** Ein neuer Schlüssel. `schluesselwechsel.ts` erzeugt ihn. */
+export interface Schluesselwechsel extends Schluesselstand {
+  /** Der bisherige Schlüssel, mit dem neuen verschlüsselt. */
+  vorheriger: string;
+  /** Für alle Empfänger. `null`, wenn der Ausweis nicht stimmt. */
+  umschlaege: Record<string, string | null>;
+}
+
 /**
  * Der Schlüssel, verschlüsselt mit dem Wiederherstellungscode eines Mitglieds. Der Code selbst
  * erreicht den Server nie. `GET /api/wiederherstellung` antwortet damit oder mit `null`.
@@ -73,6 +114,26 @@ export interface Wiederherstellung {
   /** Zufällig und nicht geheim. Jeder neue Code bekommt eine neue. */
   kennung: string;
   inhalt: Verschluesselt;
+  /** Der aktuelle Schlüssel, falls er neuer ist als der in `inhalt`. Öffnen lässt er sich nur mit dem Code. */
+  umschlag?: Schluesselstand & { daten: string };
+  /** Der Code bekommt keine künftigen Schlüssel, etwa weil er älter ist als der Schlüsselwechsel. */
+  veraltet?: true;
+}
+
+/** Ein neuer Wiederherstellungscode, so wie ihn `verschliesseMitCode` für den Server verpackt. */
+export interface Codepaket extends Pick<Wiederherstellung, 'kennung' | 'inhalt'> {
+  ausweis: Verschluesselt;
+}
+
+/** Womit ein Gerät ein anderes desselben Mitglieds abmeldet: `DELETE /api/geraete/:id`. */
+export interface Abmeldung {
+  /** Kommt der neue Schlüssel gleich mit, gibt es keinen Moment dazwischen. */
+  wechsel?: Schluesselwechsel;
+  /**
+   * Ersetzt den bisherigen Wiederherstellungscode, denn den kennt vielleicht auch das abgemeldete
+   * Gerät. Fehlt, wenn das abmeldende selbst keinen Zugang hat. Dann gilt der bisherige weiter.
+   */
+  wiederherstellung?: Codepaket;
 }
 
 /** Eine Nachricht, wie der Server sie kennt. Verschlüsselt ist ein `Nachrichteninhalt`. */

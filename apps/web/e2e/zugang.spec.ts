@@ -1,6 +1,9 @@
 import type { Page } from '@playwright/test';
 import { expect, GAST, test } from './hilfe';
 
+// Mehrere Leute melden sich nacheinander an. Auf einem ausgelasteten Rechner reichen 30 Sekunden nicht.
+test.describe.configure({ timeout: 60_000 });
+
 const drin = (page: Page) =>
   page.getByRole('heading', { name: 'Nichts geplant. Leg das nächste Treffen an.' });
 const anmelden = (page: Page) => page.getByRole('heading', { name: 'Club der Poeten' });
@@ -60,7 +63,16 @@ test('ein Mitglied lädt ein, die neue Person tritt bei und meldet sich später 
   await neu.getByRole('link', { name: 'Profil von Tarek' }).click();
   await expect(neu.getByText('tarek@example.org')).toBeVisible();
   await neu.getByRole('button', { name: 'Abmelden' }).click();
+  // Vorher steht da, was das bedeutet.
+  const frage = neu.getByRole('group', { name: 'Dieses Gerät abmelden' });
+  await expect(frage).toContainText('einen QR-Code von einem anderen Gerät oder deinen');
+  await frage.getByRole('button', { name: 'Abbrechen' }).click();
+  await expect(frage).toHaveCount(0);
+  await neu.getByRole('button', { name: 'Abmelden' }).click();
+  await neu.getByRole('button', { name: 'Ja, abmelden' }).click();
   await expect(anmelden(neu)).toBeVisible();
+  // Die App lädt danach von selbst neu. Ein Aufruf im selben Moment käme ihr in die Quere.
+  await expect(neu).toHaveURL('/');
   await neu.goto('/profil');
   await expect(anmelden(neu)).toBeVisible();
 
@@ -150,6 +162,7 @@ test('meldet man sich in einem Tab ab, ist auch der andere abgemeldet', async ({
   await expect(drin(zweiter)).toBeVisible();
   await page.goto('/profil');
   await page.getByRole('button', { name: 'Abmelden' }).click();
+  await page.getByRole('button', { name: 'Ja, abmelden' }).click();
   await expect(anmelden(page)).toBeVisible();
   await expect(anmelden(zweiter)).toBeVisible();
 });

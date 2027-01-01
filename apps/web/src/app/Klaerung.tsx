@@ -26,6 +26,7 @@ export function Klaerung({ zahlung: z }: { zahlung: Zahlung }) {
   /** Der Empfänger will doch schon vor der nächsten Nachfrage antworten. */
   const [dochJetzt, setDochJetzt] = useState(false);
   const empfaenger = z.an === ich;
+  if (mitglied(empfaenger ? z.von : z.an).ausgeschieden) return <Allein z={z} />;
   // Wartet nur die Bestätigung, reicht dem Zahler der Hinweis bei der Schuld.
   if (z.status === 'offen' && !empfaenger) return null;
   if (z.status === 'offen')
@@ -70,6 +71,59 @@ function Kasten({
       {children}
       {fehler && <Fehler className="mt-3">Deine Antwort ist nicht angekommen. {fehler}</Fehler>}
     </section>
+  );
+}
+
+/** Die andere Person hat die Gruppe verlassen und kann nicht mehr antworten. */
+function Allein({ z }: { z: Zahlung }) {
+  const { laeuft, fehler, tu } = useHandeln(z);
+  const empfaenger = z.an === useIch();
+  const andere = mitglied(empfaenger ? z.von : z.an).name;
+  return (
+    <Kasten
+      z={z}
+      fehler={fehler}
+      text={
+        <>
+          {empfaenger ? `${andere} hat dir` : `Du hast ${andere}`} laut Eintrag{' '}
+          <strong className="font-semibold">{euroText(z.betrag)}</strong> {wegText(z)} gegeben.
+          {z.status === 'teilbetrag' &&
+            ` Angekommen sind laut ${empfaenger ? 'dir' : andere} nur ${euroText(z.angekommen!)}.`}
+          {z.status === 'ungeklaert' &&
+            ` Laut ${empfaenger ? 'dir' : andere} ist nichts angekommen.`}
+          <span className="block text-[15px]">
+            {andere} ist nicht mehr dabei. Du kannst die Zahlung selbst bestätigen oder
+            zurückziehen.
+          </span>
+        </>
+      }
+    >
+      <div className="flex flex-wrap gap-2">
+        {z.status === 'teilbetrag' && !empfaenger && (
+          <button
+            disabled={laeuft}
+            className={haupt}
+            onClick={() => void tu({ aktion: 'zustimmen', betrag: z.angekommen! })}
+          >
+            {euroText(z.angekommen!)} bestätigen
+          </button>
+        )}
+        <button
+          disabled={laeuft}
+          className={z.status === 'teilbetrag' && !empfaenger ? neben : haupt}
+          onClick={() => void tu({ aktion: 'bestaetigen' })}
+        >
+          {z.status === 'teilbetrag' ? `${euroText(z.betrag)} bestätigen` : 'Ja, bestätigen'}
+        </button>
+        <button
+          disabled={laeuft}
+          className={neben}
+          onClick={() => void tu({ aktion: 'zurueckziehen' })}
+        >
+          Zurückziehen
+        </button>
+      </div>
+    </Kasten>
   );
 }
 

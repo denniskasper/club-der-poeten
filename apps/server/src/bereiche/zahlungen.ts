@@ -1,12 +1,13 @@
 import { schulden } from '@cdp/regeln/geld';
 import type { GesendeteZahlung, NeueAktion, NeueZahlung } from '@cdp/regeln/schnittstelle';
 import { gehtJetzt, NACHFRAGE_MS, stehtZu } from '@cdp/regeln/zahlungen';
-import { asc, eq, inArray, isNotNull } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull } from 'drizzle-orm';
 import { Router, type Response } from 'express';
 import { z } from 'zod';
-import { ausgaben, mitglieder, schluessel, zahlungen as tabelle } from '../db/schema.ts';
+import { ausgaben, mitglieder, zahlungen as tabelle } from '../db/schema.ts';
 import type { Dienste } from '../dienste.ts';
 import { zurZahlung, type Schritt } from '../push/anlaesse.ts';
+import { giltFuerNeues } from '../zugang/schluessel.ts';
 import { sitzung } from '../zugang/sitzung.ts';
 import { Verschluesselt } from '../zugang/verschluesselt.ts';
 import { FUER } from './geld.ts';
@@ -117,19 +118,23 @@ export function zahlungen({ db, uhr, aenderungen, push }: Dienste) {
     res.json(alle.map(alsZahlung));
   });
 
-  /** Trägt der Empfänger selbst ein, ist das schon seine Bestätigung. */
+  /**
+   * Trägt der Empfänger selbst ein, ist das schon seine Bestätigung. Hat die andere Person die Gruppe
+   * verlassen, kann sie nichts mehr bestätigen. Dann gilt die Zahlung auch sofort.
+   */
   router.post('/zahlungen', async (req, res) => {
     const { id, von, an, betrag, art, inhalt } = Neu.parse(req.body);
     const ich = sitzung(res).ich.id;
     if (ich !== von && ich !== an)
       return void res.status(403).json({ fehler: 'Das dürfen nur die beiden Beteiligten' });
-    if (inhalt && !(await db.$count(schluessel, eq(schluessel.version, inhalt.version))))
-      return void res.status(409).json({ fehler: 'Diesen Schlüssel gibt es nicht' });
     let neu = false;
     const stand = await db.transaction(async (tx) => {
-      // Tragen beide im selben Moment ein, wartet der zweite und sieht dann die erste Zahlung.
+      // Vor den Mitgliedern, denn wer die Gruppe verlässt, sperrt in dieser Reihenfolge.
+      if (inhalt && !(await giltFuerNeues(tx, inhalt.version)))
+        return [409, 'Dieser Schlüssel gilt nicht'] as const;
+      // Tragen beide im selben Moment ein oder geht gerade jemand, wartet der zweite auf den ersten.
       const paar = await tx
-        .select({ id: mitglieder.id })
+        .select({ id: mitglieder.id, ausgeschiedenAm: mitglieder.ausgeschiedenAm })
         .from(mitglieder)
         .where(inArray(mitglieder.id, [von, an]))
         .orderBy(asc(mitglieder.id))
@@ -164,7 +169,7 @@ export function zahlungen({ db, uhr, aenderungen, push }: Dienste) {
           betrag,
           art,
           ...inhalt,
-          status: ich === an ? null : 'offen',
+          status: ich === an || paar.some((m) => m.ausgeschiedenAm) ? null : 'offen',
           eingetragenVon: ich,
           zeit: uhr.jetzt(),
         })
@@ -185,7 +190,12 @@ export function zahlungen({ db, uhr, aenderungen, push }: Dienste) {
     const stand = await db.transaction(async (tx) => {
       const [zahlung] = await tx.select().from(tabelle).where(eq(tabelle.id, id)).for('update');
       if (!zahlung) return [404, 'Diese Zahlung gibt es nicht'] as const;
-      if (!stehtZu(zahlung, ich, aktion.aktion))
+      const gegangen = and(
+        inArray(mitglieder.id, [zahlung.von, zahlung.an]),
+        isNotNull(mitglieder.ausgeschiedenAm),
+      );
+      const allein = (await tx.$count(mitglieder, gegangen)) > 0;
+      if (!stehtZu(zahlung, ich, aktion.aktion, allein))
         return [403, 'Das steht dir bei dieser Zahlung nicht zu'] as const;
       if (zahlung.geloescht)
         // Kam nur die Antwort nicht an, löscht das Gerät noch einmal.

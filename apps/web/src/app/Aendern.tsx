@@ -1,8 +1,9 @@
 import { pruefeDaten, type Eingabe } from '@cdp/regeln/kalender';
-import { festgelegterZeitraum, stehtZurWahl } from '@cdp/regeln/termine';
+import { darfOrganisieren, festgelegterZeitraum, stehtZurWahl } from '@cdp/regeln/termine';
 import type { Termin } from '@cdp/regeln/typen';
 import { Navigate, useRouter } from '@tanstack/react-router';
 import { useState } from 'react';
+import { mitglied, useMitglieder } from '@/domain/mitglieder';
 import { aendere, useTermine } from '@/domain/termine';
 import { SERVER_FEHLT } from '@/server/zugang';
 import {
@@ -20,10 +21,11 @@ import { useIch } from './ich';
 export function Aendern({ id }: { id: string }) {
   const ich = useIch();
   const { data: termine, isError } = useTermine();
+  useMitglieder();
   const termin = termine?.find((t) => t.id === id);
-  // Nur der Organisator ändert. Alle anderen sehen den Termin, oder dass es ihn nicht gibt.
-  if (termine && (termin?.organisator !== ich || termin.abgesagt))
-    return <Navigate to="/termin/$id" params={{ id }} replace />;
+  const darf = termin && !termin.abgesagt && darfOrganisieren(mitglied(termin.organisator), ich);
+  // Wer nicht ändern darf, sieht den Termin, oder dass es ihn nicht gibt.
+  if (termine && !darf) return <Navigate to="/termin/$id" params={{ id }} replace />;
   return (
     <>
       <Kopf titel="Termin ändern" />

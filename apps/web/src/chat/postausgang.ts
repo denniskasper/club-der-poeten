@@ -21,7 +21,7 @@ import { dateiablage } from '@/geraet/dateiablage';
 import { schluesselspeicher } from '@/geraet/schluesselspeicher';
 import { sende, zeitgrenze } from '@/server/anfrage';
 import { ladeHoch, packe } from '@/server/dateien';
-import { aktuellerSchluessel } from '@/server/schluessel';
+import { aktuellerSchluessel, mitSchluessel } from '@/server/schluessel';
 import { nimmAuf } from './nachrichten';
 import type { Tondatei } from './useAufnahme';
 
@@ -72,7 +72,7 @@ async function bewahre(ich: MitgliedId, id: string, abgelegt: Abgelegt, datei?: 
 /** Entfernt Dateien, zu denen keine Nachricht mehr da ist, auch nach einem Absturz. */
 const raeumeDateienAuf = () =>
   gesperrt(async () => {
-    const namen = Object.keys(localStorage).filter((name) => name.startsWith('ungesendet/'));
+    const namen = abgelegte();
     for (const id of await dateiablage.kennungen())
       if (!namen.some((name) => name.endsWith(`/${id}`))) await dateiablage.vergiss(id);
   }).catch(() => {});
@@ -94,24 +94,26 @@ let schlange: Promise<void> = Promise.resolve();
 async function versuche({ nachricht, foto, ton, um }: Ungesendet) {
   const { id, von, text = '', antwortAuf } = nachricht;
   const blob = (foto ?? ton)?.blob;
-  const verschluesselt = async () => {
-    const paket = blob && (await packe(id, blob));
+  const verschluesselt = async (schluessel: Gruppenschluessel) => {
+    const paket = blob && (await packe(schluessel, id, blob));
     const klar: Nachrichteninhalt = {
       text,
       ...(foto && paket && { foto: alsFotoinhalt(foto, paket.datei) }),
       ...(ton && paket && { sprache: alsSprachinhalt(ton, paket.datei) }),
     };
     const stelle = stelleImChat(id, von, antwortAuf);
-    const inhalt = await verschluessle(aktuellerSchluessel(), stelle, klar);
+    const inhalt = await verschluessle(schluessel, stelle, klar);
     // Ohne Platz übersteht sie nur das Schließen der App nicht.
     await gesperrt(() => bewahre(von, id, { um, inhalt, antwortAuf }, paket?.geheim)).catch(
       () => {},
     );
     return { inhalt, paket };
   };
-  // Verschlüsselt und aufbewahrt wird sofort, auch wenn davor noch andere warten.
-  const bereit = Promise.all([verschluesselt(), schlange]);
-  const gesendet = bereit.then(async ([{ inhalt, paket }]) => {
+  const davor = schlange;
+  // Wechselt der Schlüssel, auch zwischen Datei und Nachricht, geht beides mit dem neuen noch einmal los.
+  const gesendet = mitSchluessel(async (schluessel) => {
+    // Verschlüsselt und aufbewahrt wird sofort, auch wenn davor noch andere warten.
+    const [{ inhalt, paket }] = await Promise.all([verschluesselt(schluessel), davor]);
     if (blob && paket) await ladeHoch(paket, blob);
     // Mit derselben `id` kommt sie nur einmal an, auch wenn beim ersten Mal die Antwort fehlte.
     return sende<GesendeteNachricht>(
@@ -196,6 +198,20 @@ export const nichtAufbewahrt = () =>
   liste.some(({ nachricht: { id, von } }) => localStorage.getItem(fach(von, id)) === null);
 
 export const verwirf = (id: string) => vergiss([id]);
+
+const abgelegte = () => Object.keys(localStorage).filter((name) => name.startsWith('ungesendet/'));
+
+/** Wie viele Nachrichten auf diesem Gerät warten, auch solche, für die kein Platz war. */
+export const anzahlUngesendet = () =>
+  new Set([...abgelegte(), ...liste.map(({ nachricht: { id, von } }) => fach(von, id))]).size;
+
+/** Nach dem Abmelden bleibt nichts davon auf dem Gerät, auch keine Fotos und Aufnahmen. */
+export const verwirfAlle = () =>
+  gesperrt(async () => {
+    for (const name of abgelegte()) localStorage.removeItem(name);
+    setze([]);
+    await dateiablage.leere();
+  }).catch(() => {});
 
 async function liesDatei(schluessel: Gruppenschluessel[], datei: Dateiverweis): Promise<Blob> {
   const passender = schluessel.find((s) => s.version === datei.version)!;

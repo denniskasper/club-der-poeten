@@ -13,4 +13,5 @@ export const dateiablage = {
     mitFach<Uint8Array<ArrayBuffer> | undefined>('readonly', (fach) => fach.get(id)),
   bewahre: (id: string, geheim: Uint8Array) => mitFach('readwrite', (fach) => fach.put(geheim, id)),
   vergiss: (id: string) => mitFach('readwrite', (fach) => fach.delete(id)),
+  leere: () => mitFach('readwrite', (fach) => fach.clear()),
 };

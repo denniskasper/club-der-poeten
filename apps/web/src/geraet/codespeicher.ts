@@ -3,6 +3,8 @@ export interface GemerkterCode {
   /** Die Kennung, unter der ihn der Server führt. */
   kennung: string;
   code: string;
+  /** Davor gab es einen anderen, der nicht mehr gilt. */
+  ersetzt?: true;
 }
 
 /**

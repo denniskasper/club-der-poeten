@@ -3,19 +3,13 @@ import {
   type GesendeteAusgabe,
   type NeueAusgabe,
 } from '@cdp/regeln/schnittstelle';
-import { and, asc, eq, inArray, isNotNull, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import { Router } from 'express';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import {
-  ausgaben as tabelle,
-  beteiligte,
-  mitglieder,
-  nachrichten,
-  schluessel,
-  termine,
-} from '../db/schema.ts';
+import { ausgaben as tabelle, beteiligte, mitglieder, nachrichten, termine } from '../db/schema.ts';
 import type { Dienste } from '../dienste.ts';
+import { giltFuerNeues } from '../zugang/schluessel.ts';
 import { sitzung } from '../zugang/sitzung.ts';
 import { Verschluesselt } from '../zugang/verschluesselt.ts';
 
@@ -79,24 +73,29 @@ export function geld({ db, uhr, aenderungen }: Dienste) {
     const { id, inhalt, betrag, bezahltVon, fuer, terminId } = Neu.parse(req.body);
     const ich = sitzung(res).ich.id;
     const leute = [...new Set([bezahltVon, ...fuer])];
-    if ((await db.$count(mitglieder, inArray(mitglieder.id, leute))) !== leute.length)
-      return void res.status(409).json({ fehler: 'Dieses Mitglied gibt es nicht' });
-    if (terminId && !(await db.$count(termine, eq(termine.id, terminId))))
-      return void res.status(409).json({ fehler: 'Diesen Termin gibt es nicht' });
-    if (!(await db.$count(schluessel, eq(schluessel.version, inhalt.version))))
-      return void res.status(409).json({ fehler: 'Diesen Schlüssel gibt es nicht' });
     const zeit = uhr.jetzt();
-    const eingetragen = await db.transaction(async (tx) => {
+    const stand = await db.transaction(async (tx) => {
+      if (!(await giltFuerNeues(tx, inhalt.version)))
+        return { fehler: 'Dieser Schlüssel gilt nicht' };
+      // Vor allem anderen: Inzwischen hat vielleicht jemand die Gruppe verlassen.
+      if (await tx.$count(tabelle, eq(tabelle.id, id))) return 'schon da';
+      // Wer die Gruppe verlassen hat, trägt zu nichts Neuem mehr bei.
+      const dabei = and(inArray(mitglieder.id, leute), isNull(mitglieder.ausgeschiedenAm));
+      if ((await tx.$count(mitglieder, dabei)) !== leute.length)
+        return { fehler: 'Dieses Mitglied gibt es nicht' };
+      if (terminId && !(await tx.$count(termine, eq(termine.id, terminId))))
+        return { fehler: 'Diesen Termin gibt es nicht' };
       const { rowCount } = await tx
         .insert(tabelle)
         .values({ id, betrag, bezahltVon, termin: terminId, eingetragenVon: ich, zeit, ...inhalt })
         .onConflictDoNothing();
-      if (!rowCount) return false;
+      if (!rowCount) return 'schon da';
       await tx.insert(beteiligte).values(fuer.map((mitglied) => ({ ausgabe: id, mitglied })));
       await tx.insert(nachrichten).values({ id: randomUUID(), von: ich, zeit, ausgabe: id });
-      return true;
+      return 'neu';
     });
-    if (eingetragen) {
+    if (typeof stand === 'object') return void res.status(409).json(stand);
+    if (stand === 'neu') {
       aenderungen.melde('geld');
       aenderungen.melde('chat');
     } else if (

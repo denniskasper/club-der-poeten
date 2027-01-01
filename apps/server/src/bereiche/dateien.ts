@@ -2,7 +2,7 @@ import { DATEI_HOECHSTENS } from '@cdp/regeln/schnittstelle';
 import { eq } from 'drizzle-orm';
 import { Router, raw } from 'express';
 import { z } from 'zod';
-import { dateien as tabelle, schluessel } from '../db/schema.ts';
+import { dateien as tabelle } from '../db/schema.ts';
 import type { Dienste } from '../dienste.ts';
 import { sitzung } from '../zugang/sitzung.ts';
 
@@ -22,9 +22,10 @@ export function dateien({ db, dateien: ablage }: Dienste) {
       const { id } = Kennung.parse(req.params);
       const { version } = Angaben.parse(req.query);
       const bytes = Inhalt.parse(req.body);
-      if (!(await db.$count(schluessel, eq(schluessel.version, version))))
-        return void res.status(409).json({ fehler: 'Diesen Schlüssel gibt es nicht' });
-      if (!(await ablage.speichere(id, sitzung(res).ich.id, version, bytes)))
+      const stand = await ablage.speichere(id, sitzung(res).ich.id, version, bytes);
+      if (stand === 'schluessel')
+        return void res.status(409).json({ fehler: 'Dieser Schlüssel gilt nicht' });
+      if (stand === 'vergeben')
         return void res.status(409).json({ fehler: 'Diese Datei gibt es schon' });
       res.status(204).end();
     },

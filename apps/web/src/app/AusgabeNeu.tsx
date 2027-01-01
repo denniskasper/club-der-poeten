@@ -15,9 +15,12 @@ import { BelegWahl } from './Beleg';
 import { IM_GELD } from './bereiche';
 import { useIch } from './ich';
 
+/** Wer die Gruppe verlassen hat, zahlt bei Neuem nicht mehr mit. */
+const aktive = () => MITGLIEDER.filter((m) => !m.ausgeschieden);
+
 /** Steht das Datum fest, ist nur vorausgewählt, wer dabei ist. Sonst sind es alle. */
 function vorauswahl(termin?: Termin) {
-  const leute = termin?.festgelegt ? rueckmeldungen(termin, MITGLIEDER).dabei : MITGLIEDER;
+  const leute = termin?.festgelegt ? rueckmeldungen(termin, aktive()).dabei : aktive();
   return leute.map((m) => m.id);
 }
 
@@ -57,14 +60,17 @@ const OhneZugang = () => (
 function Formular({ termine, terminId: anfang }: { termine: Termin[]; terminId?: string }) {
   const ich = useIch();
   const router = useRouter();
-  // Wer gerade beigetreten ist, steht sofort zur Wahl.
+  // Wer gerade beigetreten ist, steht sofort zur Wahl, und wer gerade geht, nicht mehr.
   useMitglieder();
   const finde = (id: string) => termine.find((t) => t.id === id);
   const [terminId, setTerminId] = useState(finde(anfang ?? '')?.id ?? '');
   const [titel, setTitel] = useState('');
   const [eingabe, setEingabe] = useState('');
-  const [bezahltVon, setBezahltVon] = useState(ich);
-  const [fuer, setFuer] = useState(() => vorauswahl(finde(terminId)));
+  const [zahler, setBezahltVon] = useState(ich);
+  const [gewaehlt, setFuer] = useState(() => vorauswahl(finde(terminId)));
+  const leute = aktive();
+  const bezahltVon = leute.some((m) => m.id === zahler) ? zahler : ich;
+  const fuer = gewaehlt.filter((id) => leute.some((m) => m.id === id));
   const [beleg, setBeleg] = useState<Foto>();
   const [fehler, setFehler] = useState('');
   const [laeuft, setLaeuft] = useState(false);
@@ -167,7 +173,7 @@ function Formular({ termine, terminId: anfang }: { termine: Termin[]; terminId?:
             value={bezahltVon}
             onChange={(e) => setBezahltVon(e.target.value)}
           >
-            {MITGLIEDER.map((m) => (
+            {leute.map((m) => (
               <option key={m.id} value={m.id}>
                 {m.id === ich ? `${m.name} (du)` : m.name}
               </option>
@@ -179,7 +185,7 @@ function Formular({ termine, terminId: anfang }: { termine: Termin[]; terminId?:
         <fieldset>
           <legend className={beschriftung}>Teilen unter</legend>
           <div className="grid grid-cols-2 gap-2">
-            {MITGLIEDER.map((m) => {
+            {leute.map((m) => {
               const an = fuer.includes(m.id);
               return (
                 <button

@@ -4,6 +4,7 @@ import { and, eq, lte, ne } from 'drizzle-orm';
 import type { Datenbank } from './db/datenbank.ts';
 import { dateien as tabelle } from './db/schema.ts';
 import type { Uhr } from './uhr.ts';
+import { giltFuerNeues } from './zugang/schluessel.ts';
 
 type Vorgang = Pick<Datenbank, 'update' | 'delete'>;
 
@@ -25,9 +26,15 @@ export async function neueDateien(db: Datenbank, uhr: Uhr, angabe: string) {
 
     /**
      * Ersetzt auch einen früheren Versuch, solange die Datei zu nichts gehört. Danach bleibt sie, wie
-     * sie ist. `false`, wenn die Kennung jemand anderem gehört.
+     * sie ist. Sonst sagt es, warum nicht: Der Schlüssel gilt nicht für Neues, oder die Kennung gehört
+     * jemand anderem.
      */
-    async speichere(id: string, von: string, version: number, bytes: Uint8Array) {
+    async speichere(
+      id: string,
+      von: string,
+      version: number,
+      bytes: Uint8Array,
+    ): Promise<'gespeichert' | 'schluessel' | 'vergeben'> {
       const jetzt = uhr.jetzt();
       const liegen = and(
         eq(tabelle.benutzt, false),
@@ -39,7 +46,8 @@ export async function neueDateien(db: Datenbank, uhr: Uhr, angabe: string) {
           await entferne(alte.id);
       });
 
-      const neu = await db.transaction(async (tx) => {
+      const stand = await db.transaction(async (tx) => {
+        if (!(await giltFuerNeues(tx, version))) return 'schluessel';
         const { rowCount } = await tx
           .insert(tabelle)
           .values({ id, von, version, zeit: jetzt })
@@ -48,22 +56,30 @@ export async function neueDateien(db: Datenbank, uhr: Uhr, angabe: string) {
             set: { version, zeit: jetzt },
             setWhere: and(eq(tabelle.von, von), eq(tabelle.benutzt, false)),
           });
-        if (!rowCount) return false;
+        if (!rowCount) return 'vergeben';
         // Erst vollständig schreiben, dann benennen. So gibt es nie eine halbe Datei.
         const unfertig = join(ordner, `${id}.neu`);
         await writeFile(unfertig, bytes, { flush: true });
         await rename(unfertig, join(ordner, id));
-        return true;
+        return 'gespeichert';
       });
-      return neu || !!(await db.$count(tabelle, and(eq(tabelle.id, id), eq(tabelle.von, von))));
+      if (stand !== 'vergeben') return stand;
+      const eigene = and(eq(tabelle.id, id), eq(tabelle.von, von));
+      return (await db.$count(tabelle, eigene)) ? 'gespeichert' : 'vergeben';
     },
 
     /**
      * Ordnet die Datei dem Inhalt zu, den `tx` gerade speichert. `false`, wenn es sie nicht gibt, sie
-     * jemand anderem gehört oder schon zu etwas anderem.
+     * jemand anderem gehört oder schon zu etwas anderem. Auch dann, wenn sie mit einem anderen Schlüssel
+     * verschlüsselt ist als der Inhalt: Der Verweis darin nennt dann den falschen.
      */
-    async benutze(tx: Vorgang, id: string, von: string) {
-      const frei = and(eq(tabelle.id, id), eq(tabelle.von, von), eq(tabelle.benutzt, false));
+    async benutze(tx: Vorgang, id: string, von: string, version: number) {
+      const frei = and(
+        eq(tabelle.id, id),
+        eq(tabelle.von, von),
+        eq(tabelle.version, version),
+        eq(tabelle.benutzt, false),
+      );
       const { rowCount } = await tx.update(tabelle).set({ benutzt: true }).where(frei);
       return !!rowCount;
     },

@@ -44,7 +44,13 @@ export async function neuesMitglied(
   await expect
     .poll(async () => (await page.request.get(`${adresse}/api/schluessel`)).json())
     .toBeTruthy();
-  const { origins } = await page.context().storageState({ indexedDB: true });
+  const zustand = await page.context().storageState({ indexedDB: true });
+  // Das Paar, mit dem es künftige Schlüssel bekommt, lässt sich nicht kopieren. Das neue Gerät
+  // erzeugt sein eigenes.
+  const origins = (zustand.origins as Speicher).map((o) => ({
+    ...o,
+    indexedDB: o.indexedDB?.filter((db) => db.name !== 'club-der-poeten-geraet'),
+  }));
   const kontext = await mitSpeicher(browser, origins);
   const { token } = await (await page.request.post(`${adresse}/api/einladungen`)).json();
   const anfrage = await kontext.request.post(`${adresse}/api/beitritt`, {
