@@ -68,6 +68,10 @@ aktuellen Stand. Genauso steht jede neue Ausgabe mit einer eigenen Zeile darin. 
 `neuesMitglied(…)` aus `e2e/gruppe.ts` weitere Mitglieder dazu, deren Gerät den Chat schon lesen
 kann.
 
+Was bei einer Zahlung in welchem Stand geht und für wen, steht in `@cdp/regeln/zahlungen`. Der Server
+führt es aus, sperrt dabei die Zahlung und lehnt alles andere ab. Gelöschte Zahlungen bleiben als
+leere Zeile, damit ein wiederholtes Senden sie nicht zurückbringt.
+
 Den Service Worker gibt es nur in der gebauten App, nicht mit `pnpm dev`. Er speichert allein die
 Dateien der App, nie eine Antwort des Servers. Für eine neue Version lädt die Seite von selbst
 neu, beim Verlassen der App oder beim Wechsel der Seite, aber nur, wenn nichts offen ist. Was beim
@@ -79,10 +83,10 @@ Inhalte und E-Mail-Adressen enthalten.
 
 ## Verschlüsseln
 
-Texte, Fotos und Reaktionen im Chat, Kommentare und die Titel von Ausgaben kann der Server nicht
-lesen. Der Schlüssel entsteht in der App des ersten Mitglieds, liegt in
-`src/geraet/schluesselspeicher.ts` und wandert als QR-Code auf andere Geräte. Der Server kennt davon
-Version und Kennung.
+Texte, Fotos und Reaktionen im Chat, Kommentare, die Titel von Ausgaben und der Freitext zur
+Zahlungsart kann der Server nicht lesen. Der Schlüssel entsteht in der App des ersten Mitglieds,
+liegt in `src/geraet/schluesselspeicher.ts` und wandert als QR-Code auf andere Geräte. Der Server
+kennt davon Version und Kennung.
 
 Für jedes Mitglied bewahrt der Server außerdem den Schlüssel auf, verschlüsselt mit dessen
 Wiederherstellungscode. Den Code erzeugt und prüft `@cdp/regeln/wiederherstellung` auf dem Gerät, der

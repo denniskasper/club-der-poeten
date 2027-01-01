@@ -16,6 +16,7 @@ import { termine } from './bereiche/termine.ts';
 import { testpost } from './bereiche/testpost.ts';
 import { testuhr } from './bereiche/testuhr.ts';
 import { wiederherstellung } from './bereiche/wiederherstellung.ts';
+import { zahlungen } from './bereiche/zahlungen.ts';
 import { zustand } from './bereiche/zustand.ts';
 import { neueDateien } from './dateien.ts';
 import { oeffneDatenbank } from './db/datenbank.ts';
@@ -75,6 +76,7 @@ export async function starteServer(einstellungen: Einstellungen) {
   api.use(chat(dienste));
   api.use(termine(dienste));
   api.use(geld(dienste));
+  api.use(zahlungen(dienste));
   api.use(kommentare(dienste));
   api.use((_req, res) => void res.status(404).json({ fehler: 'Nicht gefunden' }));
   app.use('/api', api);
