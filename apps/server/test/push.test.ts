@@ -299,6 +299,24 @@ it('schickt abgemeldeten Geräten nichts mehr', async () => {
   expect((await json<Pushstand>(merle.hole('/api/push'))).endpunkt).toBeNull();
 });
 
+it('beendet beim Anmelden, was auf diesem Gerät vorher galt', async () => {
+  const { merle, tarek, ida, ids, an, neuBei, schreibe, sende, codeAn } = await gruppe();
+  // Zwei Tabs zeigen die Anmeldung. Im einen meldet sich Merle an, danach im anderen Ida.
+  const email = 'ida@example.org';
+  const { versuch } = await json<{ versuch: string }>(sende('POST', '/api/anmeldung', { email }));
+  const falsch = { versuch, code: 'falsch' };
+  expect((await merle.sende('POST', '/api/sitzung', falsch)).status).toBe(400);
+  expect((await merle.hole('/api/ich')).status).toBe(200);
+  const richtig = { versuch, code: await codeAn(email) };
+  expect((await merle.sende('POST', '/api/sitzung', richtig)).status).toBe(200);
+  expect((await merle.hole('/api/ich')).status).toBe(401);
+  await schreibe(tarek, ids.tarek);
+  expect(await neuBei(an.merle)).toEqual([]);
+  // Andere Geräte beider Mitglieder bleiben angemeldet.
+  expect(await neuBei('merlesLaptop')).toHaveLength(1);
+  expect((await json<Pushstand>(ida.hole('/api/push'))).endpunkt).toBe(an.ida);
+});
+
 it('vergisst einen Empfänger, den der Pushdienst nicht mehr kennt', async () => {
   const { tarek, ida, ids, an, sende, neuBei, schreibe } = await gruppe();
   await sende('POST', '/api/test/push/ungueltig', { endpunkt: an.ida });
