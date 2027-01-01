@@ -91,7 +91,24 @@ export interface Nachrichteninhalt {
 /** Die Stelle, an die eine Nachricht beim Verschlüsseln gebunden wird. */
 export const stelleImChat = (id: string, von: MitgliedId) => `chat/${id}/${von}`;
 
-/** So lang darf der Text einer Nachricht höchstens sein, in UTF-16-Einheiten. */
+/** Ein Kommentar, wie der Server ihn kennt. Verschlüsselt ist ein `Kommentarinhalt`. */
+export interface GesendeterKommentar {
+  id: string;
+  von: MitgliedId;
+  /** ISO 8601 in UTC. */
+  zeit: string;
+  inhalt: Verschluesselt;
+}
+
+export interface Kommentarinhalt {
+  text: string;
+}
+
+/** Die Stelle, an die ein Kommentar beim Verschlüsseln gebunden wird. */
+export const stelleAmTermin = (termin: string, id: string, von: MitgliedId) =>
+  `kommentar/${termin}/${id}/${von}`;
+
+/** So lang darf der Text einer Nachricht oder eines Kommentars höchstens sein, in UTF-16-Einheiten. */
 export const TEXT_HOECHSTENS = 10_000;
 
 /** Ein Treffen mit feststehendem Datum, für `POST /api/termine`. */

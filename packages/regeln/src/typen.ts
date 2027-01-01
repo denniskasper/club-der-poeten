@@ -13,7 +13,8 @@ export type Antwort = 'dabei' | 'nichtDabei';
 export interface Kommentar {
   id: string;
   von: MitgliedId;
-  text: string;
+  /** Fehlt, wenn dieses Gerät ihn nicht entschlüsseln kann. */
+  text?: string;
   zeit: string;
 }
 
@@ -43,7 +44,8 @@ export interface Termin {
   festgelegt?: string;
   /** Ausdrücklich gegebene Zu- und Absagen. */
   antworten: Partial<Record<MitgliedId, Antwort>>;
-  kommentare: Kommentar[];
+  /** Wie viele es sind. Die Kommentare selbst lädt die Terminseite. */
+  kommentare: number;
   abgesagt?: boolean;
 }
 

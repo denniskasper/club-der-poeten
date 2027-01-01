@@ -2,11 +2,17 @@ import { UHRZEITEN } from '@cdp/regeln/kalender';
 import { istKartenlink } from '@cdp/regeln/ort';
 import { TERMIN_HOECHSTENS, type NeuesTreffen } from '@cdp/regeln/schnittstelle';
 import type { Termin } from '@cdp/regeln/typen';
-import { and, asc, eq, isNull } from 'drizzle-orm';
+import { and, asc, count, eq, isNull } from 'drizzle-orm';
 import { Router } from 'express';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import { antworten, nachrichten, termine as tabelle, zeitraeume } from '../db/schema.ts';
+import {
+  antworten,
+  kommentare,
+  nachrichten,
+  termine as tabelle,
+  zeitraeume,
+} from '../db/schema.ts';
 import type { Dienste } from '../dienste.ts';
 import { sitzung } from '../zugang/sitzung.ts';
 
@@ -29,8 +35,8 @@ export function termine({ db, uhr, aenderungen }: Dienste) {
   const router = Router();
 
   router.get('/termine', async (_req, res) => {
-    // Alle drei Abfragen sehen denselben Stand.
-    const [alle, daten, gegeben] = await db.transaction(
+    // Alle Abfragen sehen denselben Stand.
+    const [alle, daten, gegeben, anzahlen] = await db.transaction(
       async (tx) => [
         await tx.select().from(tabelle).orderBy(asc(tabelle.angelegtAm), asc(tabelle.id)),
         await tx
@@ -38,6 +44,10 @@ export function termine({ db, uhr, aenderungen }: Dienste) {
           .from(zeitraeume)
           .orderBy(asc(zeitraeume.von), asc(zeitraeume.uhrzeit), asc(zeitraeume.id)),
         await tx.select().from(antworten),
+        await tx
+          .select({ termin: kommentare.termin, anzahl: count() })
+          .from(kommentare)
+          .groupBy(kommentare.termin),
       ],
       { isolationLevel: 'repeatable read', accessMode: 'read only' },
     );
@@ -63,7 +73,7 @@ export function termine({ db, uhr, aenderungen }: Dienste) {
           antworten: Object.fromEntries(
             gegeben.filter((a) => a.termin === t.id).map((a) => [a.mitglied, a.antwort]),
           ),
-          kommentare: [],
+          kommentare: anzahlen.find((k) => k.termin === t.id)?.anzahl ?? 0,
           abgesagt: !!t.abgesagtAm,
         };
       }) satisfies Termin[],

@@ -132,6 +132,9 @@ test('die Terminkarte erscheint bei allen sofort, und man antwortet direkt darau
   const [tarek] = await gruppe(page, browser, server, 'Tarek');
   await tarek!.goto('/chat');
   await expect(verlauf(tarek!)).toBeVisible();
+  // Am Handy lässt der Hinweis darüber der Karte sonst zu wenig Platz.
+  await knopf(tarek!, 'Ich habe ihn aufbewahrt').click();
+  await expect(knopf(tarek!, 'Ich habe ihn aufbewahrt')).toHaveCount(0);
   await legeAn(page, 'Pizza essen', 'Samstag, 10. Mai');
 
   const beiTarek = karte(tarek!, 'Pizza essen');

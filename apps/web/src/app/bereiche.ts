@@ -26,7 +26,7 @@ export const IM_TERMIN: Record<'ausflug' | 'abstimmen' | 'kommentare', boolean> 
   ausflug: false,
   // Ein Treffen mit mehreren Daten zur Wahl
   abstimmen: false,
-  kommentare: false,
+  kommentare: true,
 };
 
 /** Was der Chat schon kann. Der Rest folgt dem Prototyp, ist aber noch nicht mit dem Server verbunden. */

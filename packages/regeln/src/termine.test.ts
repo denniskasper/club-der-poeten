@@ -21,7 +21,7 @@ function ausflug(zeitraeume: Zeitraum[], festgelegt?: string): Termin {
     titel: 'Test',
     organisator: 'a',
     antworten: {},
-    kommentare: [],
+    kommentare: 0,
     zeitraeume,
     festgelegt,
   };

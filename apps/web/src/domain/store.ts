@@ -16,7 +16,7 @@ import type {
 
 // Platzhalter für den Server: anfangs leer, und nach dem Neuladen ist alles weg. Jeder Bereich
 // ersetzt seinen Teil durch Anfragen an den Server, bevor er in `bereiche.ts` sichtbar wird.
-// Termine lädt schon `termine.ts`. Hier fehlen noch Abstimmung und Kommentare.
+// Termine lädt schon `termine.ts`. Hier fehlt noch die Abstimmung.
 interface Zustand {
   termine: Termin[];
   ausgaben: Ausgabe[];
@@ -83,16 +83,6 @@ export function schlageVor(terminId: string, ich: MitgliedId, daten: NeuesDatum[
 
 export function legeFest(terminId: string, zeitraumId: string) {
   aendereTermin(terminId, (t) => ({ ...t, festgelegt: zeitraumId }));
-}
-
-export function kommentiere(terminId: string, ich: MitgliedId, text: string) {
-  aendereTermin(terminId, (t) => ({
-    ...t,
-    kommentare: [
-      ...t.kommentare,
-      { id: crypto.randomUUID(), von: ich, text, zeit: zeitIso(new Date()) },
-    ],
-  }));
 }
 
 /** Trägt die Ausgabe ein und meldet sie im Chat. */
