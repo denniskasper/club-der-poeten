@@ -262,6 +262,8 @@ function AusgabeZeile({ ausgabe: a, termin }: { ausgabe: Ausgabe; termin?: Termi
   const [sicher, setSicher] = useState(false);
   const [laeuft, setLaeuft] = useState(false);
   const [fehler, setFehler] = useState(false);
+  /** Belege lädt die App erst, wenn jemand die Ausgabe aufklappt. */
+  const [offen, setOffen] = useState(false);
 
   async function loeschen() {
     setLaeuft(true);
@@ -286,7 +288,7 @@ function AusgabeZeile({ ausgabe: a, termin }: { ausgabe: Ausgabe; termin?: Termi
         ? `${zahler} hat bezahlt, geteilt mit ${andere}`
         : `${zahler} hat für ${andere} bezahlt`;
   return (
-    <details className="group">
+    <details className="group" onToggle={(e) => setOffen(e.currentTarget.open)}>
       <summary className="flex cursor-pointer list-none items-start gap-3 py-3.5 [&::-webkit-details-marker]:hidden">
         <span className="min-w-0 flex-1">
           <span className="block font-semibold wrap-anywhere">
@@ -315,9 +317,9 @@ function AusgabeZeile({ ausgabe: a, termin }: { ausgabe: Ausgabe; termin?: Termi
             </li>
           ))}
         </ul>
-        {a.beleg && (
+        {offen && a.beleg && (
           <div className="mt-3">
-            <BelegBild beleg={a.beleg} />
+            <BelegBild art="Beleg" beleg={a.beleg} />
           </div>
         )}
         <p className="mt-3 text-[15px] text-soft">

@@ -1,7 +1,8 @@
-import type { Dateiverweis } from '@cdp/regeln/schnittstelle';
+import type { Dateiverweis, Fotoinhalt } from '@cdp/regeln/schnittstelle';
 import { entschluessleDatei, verschluessleDatei } from '@cdp/regeln/verschluesselung';
 import { queryOptions, useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
+import type { Bilddatei } from '@/foto';
 import { schluesselspeicher } from '@/geraet/schluesselspeicher';
 import { abfragen, Ablehnung, frageBytes, sende, zeitgrenze } from './anfrage';
 import { aktuellerSchluessel } from './schluessel';
@@ -43,6 +44,13 @@ export async function packe(id: string, inhalt: Blob): Promise<Paket> {
   const klar = new Uint8Array(await inhalt.arrayBuffer());
   const geheim = await verschluessleDatei(schluessel, id, klar);
   return { datei: { id, version: schluessel.version, typ: inhalt.type }, geheim };
+}
+
+/** Ein Bild samt den Maßen, die neben dem Verweis im verschlüsselten Inhalt stehen. */
+export async function packeBild(id: string, { blob, breite, hoehe }: Bilddatei) {
+  const paket = await packe(id, blob);
+  const foto: Fotoinhalt = { datei: paket.datei, breite, hoehe };
+  return { paket, foto };
 }
 
 /** Mit derselben `id` lässt sich das Hochladen wiederholen. */

@@ -8,10 +8,14 @@ import {
 import type { Ausgabe, MitgliedId } from '@cdp/regeln/typen';
 import { verschluessle, type Gruppenschluessel } from '@cdp/regeln/verschluesselung';
 import { useQuery } from '@tanstack/react-query';
-import { lies } from '@/chat/nachrichten';
+import { lies, vergiss } from '@/chat/nachrichten';
+import type { Bilddatei } from '@/foto';
 import { schluesselspeicher } from '@/geraet/schluesselspeicher';
 import { abfragen, frage, sende } from '@/server/anfrage';
+import { ladeHoch, packeBild } from '@/server/dateien';
 import { aktuellerSchluessel } from '@/server/schluessel';
+
+const AUSGABEN = ['geld', 'ausgaben'];
 
 async function alsAusgabe(
   schluessel: Gruppenschluessel[],
@@ -22,7 +26,7 @@ async function alsAusgabe(
   return {
     ...a,
     zeit: zeitIso(new Date(zeit)),
-    ...(klar ? { titel: klar.titel } : { titel: '', unlesbar: true }),
+    ...(klar ? { titel: klar.titel, beleg: klar.beleg } : { titel: '', unlesbar: true }),
   };
 }
 
@@ -31,11 +35,13 @@ async function lade(): Promise<Ausgabe[]> {
     frage<GesendeteAusgabe[]>('/ausgaben'),
     schluesselspeicher.alle(),
   ]);
+  for (const { id } of abfragen.getQueryData<Ausgabe[]>(AUSGABEN) ?? [])
+    if (!alle.some((a) => a.id === id)) vergiss(`geld/${id}/`);
   return Promise.all(alle.map((a) => alsAusgabe(schluessel, a)));
 }
 
 /** Alle Ausgaben der Gruppe, die älteste zuerst. */
-export const useAusgaben = () => useQuery({ queryKey: ['geld', 'ausgaben'], queryFn: lade });
+export const useAusgaben = () => useQuery({ queryKey: AUSGABEN, queryFn: lade });
 
 /** Auch ohne offene Verbindung stimmt danach, was auf dem Bildschirm steht. */
 async function ladeNeu() {
@@ -43,15 +49,25 @@ async function ladeNeu() {
   await abfragen.invalidateQueries({ queryKey: ['geld'] });
 }
 
-/** Mit derselben `id` noch einmal gesendet, entsteht die Ausgabe trotzdem nur einmal. */
+/**
+ * Mit derselben `id` noch einmal gesendet, entsteht die Ausgabe trotzdem nur einmal. Der Beleg trägt
+ * dieselbe Kennung, so gehört auch er zum zweiten Versuch.
+ */
 export async function trageEin(
   ich: MitgliedId,
-  { titel, ...angaben }: Omit<NeueAusgabe, 'inhalt'> & Ausgabeninhalt,
+  {
+    titel,
+    beleg,
+    ...angaben
+  }: Omit<NeueAusgabe, 'inhalt' | 'datei'> & { titel: string; beleg?: Bilddatei },
 ) {
+  const bild = beleg && (await packeBild(angaben.id, beleg));
+  const klar: Ausgabeninhalt = { titel, ...(bild && { beleg: bild.foto }) };
   const stelle = stelleDerAusgabe(angaben.id, ich);
-  const klar = { titel } satisfies Ausgabeninhalt;
   const inhalt = await verschluessle(aktuellerSchluessel(), stelle, klar);
-  await sende('POST', '/ausgaben', { ...angaben, inhalt });
+  if (bild) await ladeHoch(bild.paket, beleg.blob);
+  const neu: NeueAusgabe = { ...angaben, inhalt, datei: bild?.paket.datei.id };
+  await sende('POST', '/ausgaben', neu);
   void ladeNeu();
 }
 

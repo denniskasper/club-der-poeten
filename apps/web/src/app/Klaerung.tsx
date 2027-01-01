@@ -3,13 +3,14 @@ import { useState, type ReactNode } from 'react';
 import { uhrzeit, verlaufTagText } from '@cdp/regeln/datum';
 import { euroText, liesBetrag, wegText } from '@cdp/regeln/geld';
 import { mitglied } from '@/domain/mitglieder';
-import { stelleInChat } from '@/domain/store';
-import { handle, useZahlungen } from '@/domain/zahlungen';
+import { frageNochEinmal, handle, stelleInDenChat, useZahlungen } from '@/domain/zahlungen';
+import type { Bilddatei } from '@/foto';
+import { useZugriff } from '@/server/schluessel';
 import type { NeueAktion } from '@cdp/regeln/schnittstelle';
-import type { Foto, Zahlung } from '@cdp/regeln/typen';
+import { gehtJetzt } from '@cdp/regeln/zahlungen';
+import type { Zahlung } from '@cdp/regeln/typen';
 import { Bild, Fehler, feldStil, useSenden } from './bausteine';
 import { BelegBild, BelegWahl } from './Beleg';
-import { IM_GELD } from './bereiche';
 import { useJetzt } from './heute';
 import { useIch } from './ich';
 
@@ -103,7 +104,7 @@ function Frage({ z, spaeter }: { z: Zahlung; spaeter: () => void }) {
     >
       {z.nachweis && (
         <div className="mb-4">
-          <BelegBild beleg={z.nachweis} />
+          <BelegBild art="Nachweis" beleg={z.nachweis} />
         </div>
       )}
       {schritt === 'ja' && (
@@ -249,11 +250,15 @@ function Widerspruch({ z }: { z: Zahlung }) {
   const an = mitglied(z.an).name;
   const teil = z.status === 'teilbetrag';
   const [fragt, setFragt] = useState(false);
-  const [nachweis, setNachweis] = useState<Foto | undefined>(z.nachweis);
+  /** `undefined` heißt: wie bisher. `null`: ohne Bild. */
+  const [nachweis, setNachweis] = useState<Bilddatei | null>();
+  const [nachweisKommt, setNachweisKommt] = useState(false);
+  // Ohne Schlüssel lässt sich kein Bild verschlüsseln, fragen aber schon.
+  const schluessel = useZugriff().data?.schluessel;
   const [sicher, setSicher] = useState(false);
-  const { laeuft, fehler, tu } = useHandeln(z);
-  // Der Nachweis geht noch nicht mit, siehe `IM_GELD`.
-  const frageErneut = () => void tu({ aktion: 'nochEinmalFragen' });
+  const { laeuft, fehler, sende } = useSenden();
+  const tu = (aktion: NeueAktion) => sende(() => handle(z.id, aktion));
+  const frageErneut = () => void sende(() => frageNochEinmal(z, nachweis));
   return (
     <Kasten
       z={z}
@@ -277,9 +282,19 @@ function Widerspruch({ z }: { z: Zahlung }) {
     >
       {fragt ? (
         <div data-entwurf className="space-y-4">
-          <BelegWahl art="Nachweis" beleg={nachweis} setBeleg={setNachweis} />
+          <BelegWahl
+            art="Nachweis"
+            beleg={nachweis === undefined ? z.nachweis : (nachweis ?? undefined)}
+            setBeleg={(neu) => setNachweis(neu ?? null)}
+            setKommt={setNachweisKommt}
+          />
+          {z.imChat && (
+            <p className="text-[15px]">
+              Die Zahlung steht im Chat. Einen Nachweis sehen dort alle.
+            </p>
+          )}
           <div className="flex flex-wrap gap-2">
-            <button disabled={laeuft} className={haupt} onClick={frageErneut}>
+            <button disabled={laeuft || nachweisKommt} className={haupt} onClick={frageErneut}>
               {an} fragen
             </button>
             <button className={neben} onClick={() => setFragt(false)}>
@@ -301,7 +316,7 @@ function Widerspruch({ z }: { z: Zahlung }) {
           <button
             disabled={laeuft}
             className={teil ? neben : haupt}
-            onClick={() => (IM_GELD.nachweise ? setFragt(true) : frageErneut())}
+            onClick={() => (schluessel ? setFragt(true) : frageErneut())}
           >
             {teil ? 'Nein, widersprechen' : 'Noch einmal fragen'}
           </button>
@@ -323,15 +338,15 @@ function Widerspruch({ z }: { z: Zahlung }) {
 
 /** Erst nach dem zweiten Nein, und nur wenn es jemand von beiden will. */
 function InDenChat({ z }: { z: Zahlung }) {
-  const ich = useIch();
   const [sicher, setSicher] = useState(false);
+  const { laeuft, fehler, sende } = useSenden();
   if (z.imChat)
     return (
       <Link to="/chat" className="mt-1 flex h-11 w-fit items-center font-semibold text-accent">
         Steht im Chat
       </Link>
     );
-  if (!IM_GELD.imChat || (z.ablehnungen ?? 0) < 2) return null;
+  if (!gehtJetzt(z, 'inDenChat')) return null;
   if (!sicher)
     return (
       <button className="mt-1 block h-11 font-semibold text-accent" onClick={() => setSicher(true)}>
@@ -344,13 +359,18 @@ function InDenChat({ z }: { z: Zahlung }) {
         Alle sehen dann Betrag und Datum{z.nachweis && ' und das Bild vom Nachweis'}.
       </p>
       <div className="flex flex-wrap gap-2">
-        <button className={haupt} onClick={() => stelleInChat(ich, z.id)}>
+        <button
+          disabled={laeuft}
+          className={haupt}
+          onClick={() => void sende(() => stelleInDenChat(z.id))}
+        >
           Für alle sichtbar machen
         </button>
         <button className={neben} onClick={() => setSicher(false)}>
           Abbrechen
         </button>
       </div>
+      {fehler && <Fehler className="mt-3">Die Zahlung steht nicht im Chat. {fehler}</Fehler>}
     </div>
   );
 }
@@ -382,7 +402,7 @@ export function KlaerungKarte({ zahlungId, von }: { zahlungId: string; von: stri
           Eingetragen {wegText(z)}, {verlaufTagText(z.zeit)}
         </p>
       </div>
-      {z.nachweis && <BelegBild beleg={z.nachweis} />}
+      {z.nachweis && <BelegBild art="Nachweis" beleg={z.nachweis} />}
       <p className="font-semibold">{stand}</p>
       {z.status && (z.von === ich || z.an === ich) && (
         <Link to="/geld" className="flex h-11 w-fit items-center font-semibold text-accent">

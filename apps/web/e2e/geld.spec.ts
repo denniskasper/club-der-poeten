@@ -1,4 +1,5 @@
 import type { Browser, Page } from '@playwright/test';
+import { bilddatei, waehleBild } from './bild';
 import { neuesMitglied } from './gruppe';
 import { expect, test } from './hilfe';
 
@@ -334,4 +335,79 @@ test('ohne Schlüssel bleiben Titel verborgen, Beträge und Schulden aber sichtb
   await expect(neu.getByText('Dieses Gerät kann noch nichts eintragen.')).toBeVisible();
   await expect(neu.getByRole('link', { name: 'Code scannen' })).toBeVisible();
   for (const p of [neu, tarek!]) await p.context().close();
+});
+
+test('ein Beleg kommt verschlüsselt an, öffnet sich groß und verschwindet mit der Ausgabe', async ({
+  page,
+  browser,
+  server,
+  isMobile,
+}) => {
+  const [tarek] = await gruppe(page, browser, server, 'Tarek');
+  await tarek!.goto(`${new URL(page.url()).origin}/geld`);
+  await trageEin(page, '8', 'Eis');
+  await page.goto('/ausgabe');
+  await fuelleAus(page, '48,50', 'Kaiserschmarrn');
+  const kamera = knopf(page, 'Kamera');
+  if (isMobile) {
+    const auswahl = page.waitForEvent('filechooser');
+    await kamera.click();
+    // `capture` öffnet am Handy direkt die Kamera.
+    expect(await (await auswahl).element().getAttribute('capture')).toBe('environment');
+  } else await expect(kamera).toBeHidden();
+
+  await waehleBild(page, Buffer.from('kein Bild'));
+  await expect(page.getByRole('alert')).toContainText('Dieses Bild lässt sich nicht öffnen.');
+  await waehleBild(page, await bilddatei(page));
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await knopf(page, 'Beleg entfernen').click();
+  await expect(knopf(page, 'Beleg groß ansehen')).toHaveCount(0);
+  await waehleBild(page, await bilddatei(page));
+  await expect(knopf(page, 'Beleg groß ansehen')).toBeVisible();
+
+  // Der Server trägt die Ausgabe ein, aber seine Antwort geht verloren.
+  const hochgeladen = page.waitForRequest(/\/api\/dateien\//);
+  const gesendet = page.waitForRequest(
+    (r) => r.url().endsWith('/api/ausgaben') && r.method() === 'POST',
+  );
+  await page.route('**/api/ausgaben', async (r) => {
+    if (r.request().method() === 'POST') await r.fetch();
+    await r.abort();
+  });
+  await knopf(page, 'Eintragen').click();
+  await expect(page.getByRole('alert')).toContainText('Die Ausgabe ist nicht eingetragen.');
+  expect((await hochgeladen).postDataBuffer()!.subarray(0, 2).toString('hex')).not.toBe('ffd8');
+  expect((await gesendet).postData()).not.toMatch(/Kaiserschmarrn|breite|image/);
+  await page.unroute('**/api/ausgaben');
+  await knopf(page, 'Eintragen').click();
+  await expect(page).not.toHaveURL(/ausgabe/);
+
+  // Erkennbar ist er schon im Verlauf, geladen wird er erst beim Aufklappen.
+  const zeile = ausgabe(tarek!, 'Kaiserschmarrn');
+  await expect(zeile).toHaveCount(1);
+  await expect(zeile.getByLabel('mit Beleg')).toBeVisible();
+  await expect(ausgabe(tarek!, 'Eis').getByLabel('mit Beleg')).toHaveCount(0);
+  const geholt: string[] = [];
+  tarek!.on('request', (r) => void (r.url().includes('/api/dateien/') && geholt.push(r.url())));
+  await zeile.locator('summary').click();
+  await zeile.getByRole('button', { name: 'Beleg groß ansehen' }).click();
+  expect(geholt).toHaveLength(1);
+  const bild = tarek!.getByRole('dialog', { name: 'Beleg' }).getByRole('img', { name: 'Beleg' });
+  await expect(bild).toBeVisible();
+  // 1200 × 2400 wird auf 800 × 1600 verkleinert und füllt am Handy die ganze Breite.
+  expect(await bild.evaluate((i: HTMLImageElement) => [i.naturalWidth, i.naturalHeight])).toEqual([
+    800, 1600,
+  ]);
+  const breite = Math.min(672, tarek!.viewportSize()!.width);
+  expect((await bild.boundingBox())!.width).toBeGreaterThan(breite * 0.95);
+  await tarek!.keyboard.press('Escape');
+  await expect(bild).toBeHidden();
+
+  await page.goto('/geld');
+  await ausgabe(page, 'Kaiserschmarrn').locator('summary').click();
+  await ausgabe(page, 'Kaiserschmarrn').getByRole('button', { name: 'Löschen' }).click();
+  await ausgabe(page, 'Kaiserschmarrn').getByRole('button', { name: 'Wirklich löschen' }).click();
+  await expect(zeile).toHaveCount(0);
+  expect((await tarek!.request.get(geholt[0]!)).status()).toBe(404);
+  await tarek!.context().close();
 });

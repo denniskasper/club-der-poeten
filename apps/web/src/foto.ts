@@ -1,5 +1,3 @@
-import type { Foto } from '@cdp/regeln/typen';
-
 export const FOTO_FEHLER = 'Dieses Bild lässt sich nicht öffnen. Wähle ein JPG oder PNG.';
 
 /** Ein ausgewähltes Foto, fertig zum Verschlüsseln. */
@@ -30,16 +28,4 @@ export async function verkleinere(datei: Blob, maximal = 1600): Promise<Bilddate
   );
   if (!blob) throw new Error('Das Bild ließ sich nicht verkleinern');
   return { blob, breite: leinwand.width, hoehe: leinwand.height };
-}
-
-/** Für Belege und Nachweise, solange sie nur im Browser liegen. */
-export async function liesFoto(datei: File, alt: string, maximal = 1000): Promise<Foto> {
-  const { blob, breite, hoehe } = await verkleinere(datei, maximal);
-  const src = await new Promise<string>((fertig, fehler) => {
-    const leser = new FileReader();
-    leser.onload = () => fertig(leser.result as string);
-    leser.onerror = fehler;
-    leser.readAsDataURL(blob);
-  });
-  return { src, alt, breite, hoehe };
 }
