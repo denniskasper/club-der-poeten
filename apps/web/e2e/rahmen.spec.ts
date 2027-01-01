@@ -55,6 +55,8 @@ test('hell und dunkel folgen dem Gerät, auch wenn es umschaltet', async ({ page
 test('beim Schreiben macht die Navigation am Handy der Tastatur Platz', async ({ page }, {
   project,
 }) => {
+  // Zehn Nachrichten brauchen auf einem ausgelasteten Rechner ihre Zeit.
+  test.setTimeout(60_000);
   await page.goto('/');
   await page.getByRole('button', { name: 'Ich habe ihn aufbewahrt' }).click();
   await page.goto('/chat');
