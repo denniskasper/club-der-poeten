@@ -70,6 +70,9 @@ Hat sich in `compose.yaml` das Netz geändert und meldet Docker dazu einen Fehle
 
 Alte Images bleiben liegen. `docker image prune` räumt sie weg, aber für alles auf diesem Rechner.
 
+Hier baut der Server die App ohne die Geschichte des Repos. In der Seitenleiste und im Profil fehlt
+deshalb die Version.
+
 ## Prüfen, ob alles läuft
 
 `https://<DOMAIN>/api/zustand` ist ohne Anmeldung erreichbar, nennt die laufende Fassung und

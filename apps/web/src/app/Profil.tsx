@@ -6,10 +6,13 @@ import { useZugriff } from '@/server/schluessel';
 import { meldeAb, SERVER_FEHLT, useAngemeldet } from '@/server/zugang';
 import { Bild, Fehler, Kopf } from './bausteine';
 import { SICHTBAR } from './bereiche';
+import { useBreit } from './breit';
+import { Fusszeile } from './Fusszeile';
 import { useIch } from './ich';
 
 export function Profil() {
   const m = mitglied(useIch());
+  const breit = useBreit();
   const { data: ich } = useAngemeldet();
   const { data: zugriff } = useZugriff();
   const [fehler, setFehler] = useState('');
@@ -17,7 +20,7 @@ export function Profil() {
   return (
     <>
       <Kopf titel="Profil" />
-      <div className="verlauf px-5 pt-3 pb-10 lg:pr-[calc(100%-32rem)] lg:pl-10 xl:pl-14">
+      <div className="verlauf flex flex-col px-5 pt-3 pb-10 lg:pr-[calc(100%-32rem)] lg:pl-10 xl:pl-14">
         <div className="flex items-center gap-4">
           <Bild m={m} className="size-16 text-2xl" />
           <div className="min-w-0">
@@ -56,6 +59,7 @@ export function Profil() {
           </button>
         </div>
         {fehler && <Fehler className="mt-4">{fehler}</Fehler>}
+        {!breit && <Fusszeile className="mt-auto pt-10" />}
       </div>
     </>
   );

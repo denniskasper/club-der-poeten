@@ -21,6 +21,21 @@ beiden Wege.
 Es läuft immer nur ein Deploy, weitere warten. Steht in Dokploy schon ein neuerer Stand, wird der
 ältere übersprungen.
 
+## Version
+
+Beim Bauen berechnet `packages/betrieb/version.ts` die Version der App, zum Beispiel `0.2.1`.
+Ausgangspunkt ist `version` in der `package.json` im Hauptordner. Der Commit auf `main`, der sie
+zuletzt geändert hat, hat genau diese Version. Jeder weitere erhöht sie nach seinem Titel:
+
+| Commit                                     | Vor `1.0.0`       | Ab `1.0.0`        |
+| ------------------------------------------ | ----------------- | ----------------- |
+| bricht etwas (`!` oder `BREAKING CHANGE:`) | `0.1.3` → `0.2.0` | `1.4.2` → `2.0.0` |
+| `feat`                                     | `0.1.3` → `0.2.0` | `1.4.2` → `1.5.0` |
+| alles andere                               | `0.1.3` → `0.1.4` | `1.4.2` → `1.4.3` |
+
+Zu pflegen ist nichts. Nur `1.0.0` kommt nie von selbst: Dafür trägt ein Pull Request die Zahl in die
+`package.json` ein. Der Deploy und `/api/zustand` arbeiten weiter mit dem vollen Commit.
+
 ## Einmal einrichten
 
 Bis zum letzten Schritt überspringt GitHub den Job `deploy`, und `main` bleibt grün.

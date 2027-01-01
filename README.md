@@ -78,6 +78,10 @@ neu, beim Verlassen der App oder beim Wechsel der Seite, aber nur, wenn nichts o
 Neuladen verloren ginge und nicht in einem Textfeld steht, braucht deshalb `data-entwurf`, solange
 es offen ist.
 
+Unten in der Seitenleiste und im Profil steht die Version der App auf diesem Gerät. Sie steigt mit
+jedem Merge auf `main` nach dem Titel des Commits, [docs/deploy.md](docs/deploy.md#version) erklärt
+wie. In der Entwicklung steht dort der kurze Commit.
+
 Fehler schreibt der Server nur über `beschreibe(…)` ins Protokoll, nie mit ihrer Meldung. Die kann
 Inhalte und E-Mail-Adressen enthalten.
 
