@@ -1,0 +1,1163 @@
+{
+  "id": "13d4a35d-fb81-474e-afc3-6938fcf16bc2",
+  "prevId": "bd68b42c-5067-4d9b-be29-25d34df706d6",
+  "version": "7",
+  "dialect": "postgresql",
+  "tables": {
+    "public.antworten": {
+      "name": "antworten",
+      "schema": "",
+      "columns": {
+        "termin": {
+          "name": "termin",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "mitglied": {
+          "name": "mitglied",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "antwort": {
+          "name": "antwort",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "antworten_termin_termine_id_fk": {
+          "name": "antworten_termin_termine_id_fk",
+          "tableFrom": "antworten",
+          "tableTo": "termine",
+          "columnsFrom": [
+            "termin"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "antworten_mitglied_mitglieder_id_fk": {
+          "name": "antworten_mitglied_mitglieder_id_fk",
+          "tableFrom": "antworten",
+          "tableTo": "mitglieder",
+          "columnsFrom": [
+            "mitglied"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "antworten_termin_mitglied_pk": {
+          "name": "antworten_termin_mitglied_pk",
+          "columns": [
+            "termin",
+            "mitglied"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.ausgaben": {
+      "name": "ausgaben",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "betrag": {
+          "name": "betrag",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "bezahlt_von": {
+          "name": "bezahlt_von",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "termin": {
+          "name": "termin",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "eingetragen_von": {
+          "name": "eingetragen_von",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "zeit": {
+          "name": "zeit",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "version": {
+          "name": "version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "daten": {
+          "name": "daten",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "ausgaben_bezahlt_von_mitglieder_id_fk": {
+          "name": "ausgaben_bezahlt_von_mitglieder_id_fk",
+          "tableFrom": "ausgaben",
+          "tableTo": "mitglieder",
+          "columnsFrom": [
+            "bezahlt_von"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "ausgaben_termin_termine_id_fk": {
+          "name": "ausgaben_termin_termine_id_fk",
+          "tableFrom": "ausgaben",
+          "tableTo": "termine",
+          "columnsFrom": [
+            "termin"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "ausgaben_eingetragen_von_mitglieder_id_fk": {
+          "name": "ausgaben_eingetragen_von_mitglieder_id_fk",
+          "tableFrom": "ausgaben",
+          "tableTo": "mitglieder",
+          "columnsFrom": [
+            "eingetragen_von"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "ausgaben_version_schluessel_version_fk": {
+          "name": "ausgaben_version_schluessel_version_fk",
+          "tableFrom": "ausgaben",
+          "tableTo": "schluessel",
+          "columnsFrom": [
+            "version"
+          ],
+          "columnsTo": [
+            "version"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.beteiligte": {
+      "name": "beteiligte",
+      "schema": "",
+      "columns": {
+        "ausgabe": {
+          "name": "ausgabe",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "mitglied": {
+          "name": "mitglied",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "beteiligte_ausgabe_ausgaben_id_fk": {
+          "name": "beteiligte_ausgabe_ausgaben_id_fk",
+          "tableFrom": "beteiligte",
+          "tableTo": "ausgaben",
+          "columnsFrom": [
+            "ausgabe"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "beteiligte_mitglied_mitglieder_id_fk": {
+          "name": "beteiligte_mitglied_mitglieder_id_fk",
+          "tableFrom": "beteiligte",
+          "tableTo": "mitglieder",
+          "columnsFrom": [
+            "mitglied"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "beteiligte_ausgabe_mitglied_pk": {
+          "name": "beteiligte_ausgabe_mitglied_pk",
+          "columns": [
+            "ausgabe",
+            "mitglied"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.codes": {
+      "name": "codes",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "hash": {
+          "name": "hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "email": {
+          "name": "email",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "einladung": {
+          "name": "einladung",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "angefordert_am": {
+          "name": "angefordert_am",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "versuche": {
+          "name": "versuche",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "codes_einladung_einladungen_id_fk": {
+          "name": "codes_einladung_einladungen_id_fk",
+          "tableFrom": "codes",
+          "tableTo": "einladungen",
+          "columnsFrom": [
+            "einladung"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.einladungen": {
+      "name": "einladungen",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "hash": {
+          "name": "hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "von": {
+          "name": "von",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "laeuft_ab": {
+          "name": "laeuft_ab",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "benutzt_am": {
+          "name": "benutzt_am",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "zurueckgezogen_am": {
+          "name": "zurueckgezogen_am",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "einladungen_von_mitglieder_id_fk": {
+          "name": "einladungen_von_mitglieder_id_fk",
+          "tableFrom": "einladungen",
+          "tableTo": "mitglieder",
+          "columnsFrom": [
+            "von"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "einladungen_hash_unique": {
+          "name": "einladungen_hash_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "hash"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.mitglieder": {
+      "name": "mitglieder",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "email": {
+          "name": "email",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "dabei_seit": {
+          "name": "dabei_seit",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "mitglieder_email_unique": {
+          "name": "mitglieder_email_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "email"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.nachrichten": {
+      "name": "nachrichten",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "nummer": {
+          "name": "nummer",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "identity": {
+            "type": "always",
+            "name": "nachrichten_nummer_seq",
+            "schema": "public",
+            "increment": "1",
+            "startWith": "1",
+            "minValue": "1",
+            "maxValue": "9223372036854775807",
+            "cache": "1",
+            "cycle": false
+          }
+        },
+        "von": {
+          "name": "von",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "zeit": {
+          "name": "zeit",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "antwort_auf": {
+          "name": "antwort_auf",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "version": {
+          "name": "version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "daten": {
+          "name": "daten",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "termin": {
+          "name": "termin",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "ausgabe": {
+          "name": "ausgabe",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "nachrichten_von_mitglieder_id_fk": {
+          "name": "nachrichten_von_mitglieder_id_fk",
+          "tableFrom": "nachrichten",
+          "tableTo": "mitglieder",
+          "columnsFrom": [
+            "von"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "nachrichten_antwort_auf_nachrichten_id_fk": {
+          "name": "nachrichten_antwort_auf_nachrichten_id_fk",
+          "tableFrom": "nachrichten",
+          "tableTo": "nachrichten",
+          "columnsFrom": [
+            "antwort_auf"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "nachrichten_version_schluessel_version_fk": {
+          "name": "nachrichten_version_schluessel_version_fk",
+          "tableFrom": "nachrichten",
+          "tableTo": "schluessel",
+          "columnsFrom": [
+            "version"
+          ],
+          "columnsTo": [
+            "version"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "nachrichten_termin_termine_id_fk": {
+          "name": "nachrichten_termin_termine_id_fk",
+          "tableFrom": "nachrichten",
+          "tableTo": "termine",
+          "columnsFrom": [
+            "termin"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "nachrichten_ausgabe_ausgaben_id_fk": {
+          "name": "nachrichten_ausgabe_ausgaben_id_fk",
+          "tableFrom": "nachrichten",
+          "tableTo": "ausgaben",
+          "columnsFrom": [
+            "ausgabe"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "nachrichten_nummer_unique": {
+          "name": "nachrichten_nummer_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "nummer"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.reaktionen": {
+      "name": "reaktionen",
+      "schema": "",
+      "columns": {
+        "nachricht": {
+          "name": "nachricht",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "von": {
+          "name": "von",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "version": {
+          "name": "version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "daten": {
+          "name": "daten",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "reaktionen_nachricht_nachrichten_id_fk": {
+          "name": "reaktionen_nachricht_nachrichten_id_fk",
+          "tableFrom": "reaktionen",
+          "tableTo": "nachrichten",
+          "columnsFrom": [
+            "nachricht"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "reaktionen_von_mitglieder_id_fk": {
+          "name": "reaktionen_von_mitglieder_id_fk",
+          "tableFrom": "reaktionen",
+          "tableTo": "mitglieder",
+          "columnsFrom": [
+            "von"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "reaktionen_version_schluessel_version_fk": {
+          "name": "reaktionen_version_schluessel_version_fk",
+          "tableFrom": "reaktionen",
+          "tableTo": "schluessel",
+          "columnsFrom": [
+            "version"
+          ],
+          "columnsTo": [
+            "version"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "reaktionen_nachricht_von_pk": {
+          "name": "reaktionen_nachricht_von_pk",
+          "columns": [
+            "nachricht",
+            "von"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.schluessel": {
+      "name": "schluessel",
+      "schema": "",
+      "columns": {
+        "version": {
+          "name": "version",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "kennung": {
+          "name": "kennung",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "von": {
+          "name": "von",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "seit": {
+          "name": "seit",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "schluessel_von_mitglieder_id_fk": {
+          "name": "schluessel_von_mitglieder_id_fk",
+          "tableFrom": "schluessel",
+          "tableTo": "mitglieder",
+          "columnsFrom": [
+            "von"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "schluessel_kennung_unique": {
+          "name": "schluessel_kennung_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "kennung"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.sitzungen": {
+      "name": "sitzungen",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "hash": {
+          "name": "hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "mitglied": {
+          "name": "mitglied",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "seit": {
+          "name": "seit",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "sitzungen_mitglied_mitglieder_id_fk": {
+          "name": "sitzungen_mitglied_mitglieder_id_fk",
+          "tableFrom": "sitzungen",
+          "tableTo": "mitglieder",
+          "columnsFrom": [
+            "mitglied"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "sitzungen_hash_unique": {
+          "name": "sitzungen_hash_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "hash"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.stimmen": {
+      "name": "stimmen",
+      "schema": "",
+      "columns": {
+        "zeitraum": {
+          "name": "zeitraum",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "mitglied": {
+          "name": "mitglied",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "stimme": {
+          "name": "stimme",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "stimmen_zeitraum_zeitraeume_id_fk": {
+          "name": "stimmen_zeitraum_zeitraeume_id_fk",
+          "tableFrom": "stimmen",
+          "tableTo": "zeitraeume",
+          "columnsFrom": [
+            "zeitraum"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "stimmen_mitglied_mitglieder_id_fk": {
+          "name": "stimmen_mitglied_mitglieder_id_fk",
+          "tableFrom": "stimmen",
+          "tableTo": "mitglieder",
+          "columnsFrom": [
+            "mitglied"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "stimmen_zeitraum_mitglied_pk": {
+          "name": "stimmen_zeitraum_mitglied_pk",
+          "columns": [
+            "zeitraum",
+            "mitglied"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.termine": {
+      "name": "termine",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "art": {
+          "name": "art",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "titel": {
+          "name": "titel",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "ort": {
+          "name": "ort",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "kartenlink": {
+          "name": "kartenlink",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "notiz": {
+          "name": "notiz",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "organisator": {
+          "name": "organisator",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "angelegt_am": {
+          "name": "angelegt_am",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "abgesagt_am": {
+          "name": "abgesagt_am",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "termine_organisator_mitglieder_id_fk": {
+          "name": "termine_organisator_mitglieder_id_fk",
+          "tableFrom": "termine",
+          "tableTo": "mitglieder",
+          "columnsFrom": [
+            "organisator"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.versteckte_nachrichten": {
+      "name": "versteckte_nachrichten",
+      "schema": "",
+      "columns": {
+        "nachricht": {
+          "name": "nachricht",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "mitglied": {
+          "name": "mitglied",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "versteckte_nachrichten_nachricht_nachrichten_id_fk": {
+          "name": "versteckte_nachrichten_nachricht_nachrichten_id_fk",
+          "tableFrom": "versteckte_nachrichten",
+          "tableTo": "nachrichten",
+          "columnsFrom": [
+            "nachricht"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "versteckte_nachrichten_mitglied_mitglieder_id_fk": {
+          "name": "versteckte_nachrichten_mitglied_mitglieder_id_fk",
+          "tableFrom": "versteckte_nachrichten",
+          "tableTo": "mitglieder",
+          "columnsFrom": [
+            "mitglied"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "versteckte_nachrichten_nachricht_mitglied_pk": {
+          "name": "versteckte_nachrichten_nachricht_mitglied_pk",
+          "columns": [
+            "nachricht",
+            "mitglied"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.wiederherstellungen": {
+      "name": "wiederherstellungen",
+      "schema": "",
+      "columns": {
+        "mitglied": {
+          "name": "mitglied",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "kennung": {
+          "name": "kennung",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "version": {
+          "name": "version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "daten": {
+          "name": "daten",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "seit": {
+          "name": "seit",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "wiederherstellungen_mitglied_mitglieder_id_fk": {
+          "name": "wiederherstellungen_mitglied_mitglieder_id_fk",
+          "tableFrom": "wiederherstellungen",
+          "tableTo": "mitglieder",
+          "columnsFrom": [
+            "mitglied"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "wiederherstellungen_version_schluessel_version_fk": {
+          "name": "wiederherstellungen_version_schluessel_version_fk",
+          "tableFrom": "wiederherstellungen",
+          "tableTo": "schluessel",
+          "columnsFrom": [
+            "version"
+          ],
+          "columnsTo": [
+            "version"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.zeitraeume": {
+      "name": "zeitraeume",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "termin": {
+          "name": "termin",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "von": {
+          "name": "von",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "bis": {
+          "name": "bis",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "uhrzeit": {
+          "name": "uhrzeit",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "festgelegt": {
+          "name": "festgelegt",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        }
+      },
+      "indexes": {
+        "zeitraeume_ein_festgelegter": {
+          "name": "zeitraeume_ein_festgelegter",
+          "columns": [
+            {
+              "expression": "termin",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"zeitraeume\".\"festgelegt\"",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "zeitraeume_termin_termine_id_fk": {
+          "name": "zeitraeume_termin_termine_id_fk",
+          "tableFrom": "zeitraeume",
+          "tableTo": "termine",
+          "columnsFrom": [
+            "termin"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    }
+  },
+  "enums": {},
+  "schemas": {},
+  "sequences": {},
+  "roles": {},
+  "policies": {},
+  "views": {},
+  "_meta": {
+    "columns": {},
+    "schemas": {},
+    "tables": {}
+  }
+}

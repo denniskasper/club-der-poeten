@@ -48,9 +48,8 @@ async function legeAn(page: Page, titel: string, tag: string) {
 test('ein Treffen braucht Titel, Datum und Uhrzeit', async ({ page, browser, server }) => {
   await gruppe(page, browser, server);
   await page.getByRole('link', { name: 'Termin anlegen' }).click();
-  // Abstimmen und Ausflüge kommen noch.
-  await expect(knopf(page, 'Ausflug')).toHaveCount(0);
-  await expect(knopf(page, 'Datum abstimmen')).toHaveCount(0);
+  await expect(knopf(page, 'Treffen')).toHaveAttribute('aria-pressed', 'true');
+  await expect(knopf(page, 'Datum steht fest')).toHaveAttribute('aria-pressed', 'true');
 
   await knopf(page, 'Treffen anlegen').click();
   await expect(page.getByRole('alert')).toHaveText('Gib dem Termin einen Titel.');

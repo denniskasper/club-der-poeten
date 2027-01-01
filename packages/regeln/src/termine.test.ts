@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { zeitraumText } from './datum.ts';
-import { antwortVon, besterZeitraum, hatOffeneAntwort, uebersicht } from './termine.ts';
+import {
+  antwortVon,
+  besterZeitraum,
+  darfFestlegen,
+  hatOffeneAntwort,
+  stehtZurWahl,
+  uebersicht,
+} from './termine.ts';
 import type { Stimme, Termin, Zeitraum } from './typen.ts';
 
 const leute = ['a', 'b', 'c', 'd', 'e', 'f'].map((id) => ({ id, name: id, kuerzel: id }));
@@ -40,6 +47,12 @@ describe('bester Zeitraum', () => {
     expect(besterZeitraum(ausflug([a, b]), leute)?.id).toBe('B');
   });
 
+  it('zählt eine Offene Antwort nie als Nein', () => {
+    const a = zeitraum('A', ['ja', 'ja', 'ja', 'ja', 'ja', 'nein']);
+    const b = zeitraum('B', ['zurNot']);
+    expect(besterZeitraum(ausflug([a, b]), leute)?.id).toBe('B');
+  });
+
   it('nennt keinen, solange niemand abgestimmt hat', () => {
     expect(besterZeitraum(ausflug([zeitraum('A', [])]), leute)).toBeUndefined();
   });
@@ -60,6 +73,36 @@ describe('Antwort nach dem Festlegen', () => {
 
   it('lässt sich ändern', () => {
     expect(antwortVon({ ...fest, antworten: { a: 'nichtDabei' } }, 'a')).toBe('nichtDabei');
+  });
+});
+
+describe('Festlegen', () => {
+  const termin = { ...ausflug([zeitraum('A', [])]), abstimmungSeit: '2027-05-01T10:00:00.000Z' };
+
+  it('darf der Organisator sofort, alle anderen genau eine Woche nach Beginn', () => {
+    const beginn = new Date('2027-05-01T10:00:00Z');
+    const kurzVorher = new Date('2027-05-08T09:59:59Z');
+    const nachEinerWoche = new Date('2027-05-08T10:00:00Z');
+    expect(darfFestlegen(termin, 'a', beginn)).toBe(true);
+    expect(darfFestlegen(termin, 'b', beginn)).toBe(false);
+    expect(darfFestlegen(termin, 'b', kurzVorher)).toBe(false);
+    expect(darfFestlegen(termin, 'b', nachEinerWoche)).toBe(true);
+  });
+});
+
+describe('Steht schon zur Wahl', () => {
+  const tag = { von: '2027-06-12', bis: '2027-06-12' };
+  const zurWahl = [{ ...tag, uhrzeit: '18:00' }];
+
+  it('nur bei gleichen Tagen und gleicher Uhrzeit', () => {
+    expect(stehtZurWahl(zurWahl, { ...tag, uhrzeit: '18:00' })).toBe(true);
+    expect(stehtZurWahl(zurWahl, { ...tag, uhrzeit: '19:00' })).toBe(false);
+    expect(stehtZurWahl(zurWahl, tag)).toBe(false);
+    expect(stehtZurWahl(zurWahl, { ...tag, bis: '2027-06-13', uhrzeit: '18:00' })).toBe(false);
+    // Derselbe Tag ein Jahr später sieht als Text gleich aus.
+    expect(stehtZurWahl(zurWahl, { von: '2028-06-12', bis: '2028-06-12', uhrzeit: '18:00' })).toBe(
+      false,
+    );
   });
 });
 

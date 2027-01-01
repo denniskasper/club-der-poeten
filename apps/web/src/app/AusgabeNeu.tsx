@@ -89,7 +89,8 @@ function Formular({ termine, terminId: anfang }: { termine: Termin[]; terminId?:
       titel: titel.trim(),
       betrag,
       bezahltVon,
-      fuer,
+      // Wer zuerst angetippt wurde, ist egal. Sonst gälte dieselbe Ausgabe unten als eine andere.
+      fuer: [...fuer].sort(),
       terminId: terminId || undefined,
     };
     const inhalt = JSON.stringify(ausgabe);

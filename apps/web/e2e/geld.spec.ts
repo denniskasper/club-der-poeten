@@ -196,6 +196,8 @@ test('löschen kann nur, wer eingetragen hat, auch wenn jemand anderes bezahlt h
   await page.unroute('**/api/ausgaben/*');
   await tarek!.goto(`${new URL(page.url()).origin}/chat`);
   await expect(verlauf(tarek!)).toContainText('Du hast 20,00 € bezahlt: Kinokarten');
+  // Auch wer bezahlt hat, sieht seinen Anteil.
+  await expect(verlauf(tarek!)).toContainText('Dein Anteil: 10,00 €');
   await knopf(page, 'Wirklich löschen').click();
 
   await expect(page.getByText('Du bist mit allen quitt.')).toBeVisible();
@@ -240,11 +242,41 @@ test('unvollständige Angaben werden erklärt, und Wiederholtes entsteht nicht d
   await knopf(page, 'Eintragen').click();
   await expect(fehler).toContainText('nicht erreichbar');
   await page.unroute('**/api/ausgaben');
+  // Danach stehen dieselben Mitglieder in anderer Reihenfolge da. Es bleibt dieselbe Ausgabe.
+  await wer(page, 'Merle').click();
+  await wer(page, 'Merle').click();
   await knopf(page, 'Eintragen').click();
   await expect(page).not.toHaveURL(/ausgabe/);
   await page.goto('/geld');
   await expect(ausgabe(page, 'Hotel')).toHaveCount(1);
   await expect(page.getByText('Tarek schuldet dir')).toContainText('24,25 €');
+  await tarek!.context().close();
+});
+
+test('lassen sich die Ausgaben nicht laden, fehlen im Chat nur ihre Zeilen', async ({
+  page,
+  browser,
+  server,
+}) => {
+  const [tarek] = await gruppe(page, browser, server, 'Tarek');
+  await trageEin(page, '20', 'Kinokarten');
+  const adresse = new URL(page.url()).origin;
+  await tarek!.route('**/api/ausgaben', (r) => r.abort());
+  await tarek!.goto(`${adresse}/chat`);
+  const eingabe = tarek!.getByRole('textbox', { name: 'Nachricht' });
+  await eingabe.fill('Wer kommt mit ins Kino?');
+  await tarek!.getByRole('button', { name: 'Senden' }).click();
+  await expect(verlauf(tarek!)).toContainText('Wer kommt mit ins Kino?');
+  await expect(verlauf(tarek!)).not.toContainText('bezahlt');
+
+  // Lädt es später doch, ist die Zeile da, und ein Entwurf bleibt stehen.
+  await eingabe.fill('Ich bringe');
+  await tarek!.unroute('**/api/ausgaben');
+  await server.stoppe();
+  await server.starte();
+  await expect(verlauf(tarek!)).toContainText('Merle hat 20,00 € bezahlt: Kinokarten');
+  await expect(verlauf(tarek!)).toContainText('Dein Anteil: 10,00 €');
+  await expect(eingabe).toHaveValue('Ich bringe');
   await tarek!.context().close();
 });
 

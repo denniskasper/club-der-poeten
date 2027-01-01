@@ -55,17 +55,19 @@ function Geladen() {
   const nachrichten = useNachrichten();
   const termine = useTermine();
   const ausgaben = useAusgaben();
-  if (nachrichten.data && termine.data && ausgaben.data) {
+  if (nachrichten.data && termine.data) {
+    // Auf die Ausgaben wartet der Chat nicht. Solange sie fehlen, fehlen nur ihre Zeilen.
+    const bezahlt = ausgaben.data ?? [];
     // Karte und Termin laden getrennt, ebenso Zeile und Ausgabe. Beide zusammen zu zeigen, hält den
     // Verlauf unten.
-    const ids = new Set([...termine.data, ...ausgaben.data].map((x) => x.id));
+    const ids = new Set([...termine.data, ...bezahlt].map((x) => x.id));
     const da = nachrichten.data.filter((n) => {
       const id = n.terminId ?? n.ausgabeId;
       return !id || n.geloescht || ids.has(id);
     });
-    return <Gespraech nachrichten={da} termine={termine.data} ausgaben={ausgaben.data} />;
+    return <Gespraech nachrichten={da} termine={termine.data} ausgaben={bezahlt} />;
   }
-  return nachrichten.isError || termine.isError || ausgaben.isError ? <Getrennt /> : null;
+  return nachrichten.isError || termine.isError ? <Getrennt /> : null;
 }
 
 const Getrennt = () => (
@@ -280,7 +282,7 @@ function Blase({ chat, n, children }: { chat: ChatStand; n: Nachricht; children:
 function Ausgabezeile({ ausgabe: a }: { ausgabe?: Ausgabe }) {
   const ich = useIch();
   if (!a) return <p className="text-center text-[15px] text-soft">Ausgabe gelöscht</p>;
-  const meins = a.bezahltVon !== ich && anteile(a).find((t) => t.id === ich);
+  const meins = anteile(a).find((t) => t.id === ich);
   return (
     <Link
       to="/geld"

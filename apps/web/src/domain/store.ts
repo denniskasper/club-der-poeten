@@ -1,22 +1,12 @@
 import { useSyncExternalStore } from 'react';
 import { zeitIso } from '@cdp/regeln/datum';
 import type { Schuld } from '@cdp/regeln/geld';
-import type {
-  Foto,
-  MitgliedId,
-  Nachricht,
-  NeuesDatum,
-  Stimme,
-  Termin,
-  Zahlung,
-  Zeitraum,
-  Sprache,
-} from '@cdp/regeln/typen';
+import type { Foto, MitgliedId, Nachricht, Termin, Zahlung, Sprache } from '@cdp/regeln/typen';
 
 // Platzhalter für den Server: anfangs leer, und nach dem Neuladen ist alles weg. Jeder Bereich
 // ersetzt seinen Teil durch Anfragen an den Server, bevor er in `bereiche.ts` sichtbar wird.
-// Termine lädt schon `termine.ts`, Ausgaben lädt `ausgaben.ts`. Hier fehlen noch Abstimmung,
-// Kommentare und Zahlungen.
+// Termine lädt schon `termine.ts`, Ausgaben lädt `ausgaben.ts`. Hier fehlen noch Kommentare und
+// Zahlungen.
 interface Zustand {
   termine: Termin[];
   zahlungen: Zahlung[];
@@ -51,33 +41,6 @@ export const leseZustand = () => zustand;
 
 function aendereTermin(id: string, aendere: (t: Termin) => Termin) {
   setze({ ...zustand, termine: zustand.termine.map((t) => (t.id === id ? aendere(t) : t)) });
-}
-
-export function stimmeAb(terminId: string, zeitraumId: string, ich: MitgliedId, stimme: Stimme) {
-  aendereTermin(terminId, (t) => ({
-    ...t,
-    zeitraeume: t.zeitraeume.map((z) =>
-      z.id === zeitraumId ? { ...z, stimmen: { ...z.stimmen, [ich]: stimme } } : z,
-    ),
-  }));
-}
-
-/** Wer etwas vorschlägt, kann dann auch. */
-const alsVorschlag = (d: NeuesDatum, ich: MitgliedId): Zeitraum => ({
-  ...d,
-  id: crypto.randomUUID(),
-  stimmen: { [ich]: 'ja' },
-});
-
-export function schlageVor(terminId: string, ich: MitgliedId, daten: NeuesDatum[]) {
-  aendereTermin(terminId, (t) => ({
-    ...t,
-    zeitraeume: [...t.zeitraeume, ...daten.map((d) => alsVorschlag(d, ich))],
-  }));
-}
-
-export function legeFest(terminId: string, zeitraumId: string) {
-  aendereTermin(terminId, (t) => ({ ...t, festgelegt: zeitraumId }));
 }
 
 export function kommentiere(terminId: string, ich: MitgliedId, text: string) {

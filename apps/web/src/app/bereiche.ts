@@ -22,10 +22,7 @@ export const SICHTBAR: Record<Bereich, boolean> = {
 };
 
 /** Was Termine schon können. Auch hier folgt der Rest dem Prototyp. */
-export const IM_TERMIN: Record<'ausflug' | 'abstimmen' | 'kommentare', boolean> = {
-  ausflug: false,
-  // Ein Treffen mit mehreren Daten zur Wahl
-  abstimmen: false,
+export const IM_TERMIN: Record<'kommentare', boolean> = {
   kommentare: false,
 };
 
