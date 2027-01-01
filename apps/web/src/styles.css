@@ -3,6 +3,7 @@
 
 @theme inline {
   --color-ground: var(--ground);
+  --color-aussen: var(--aussen);
   --color-surface: var(--surface);
   --color-ink: var(--ink);
   --color-soft: var(--soft);
@@ -21,6 +22,8 @@
 
 :root {
   --ground: #ffffff;
+  /* Neben der App, wenn das Fenster breiter ist als sie. */
+  --aussen: #ebf0f8;
   --surface: #eff3f9;
   --ink: #0a1428;
   --soft: #55617a;
@@ -45,6 +48,7 @@
 @media (prefers-color-scheme: dark) {
   :root {
     --ground: #080d18;
+    --aussen: #02040a;
     --surface: #151d2d;
     --ink: #f2f5fb;
     --soft: #9ba8bf;
