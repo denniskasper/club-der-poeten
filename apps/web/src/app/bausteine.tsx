@@ -1,14 +1,15 @@
 import { Link, useRouter } from '@tanstack/react-router';
 import { ArrowLeft, MapPin } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { useState, type ComponentProps, type ReactNode } from 'react';
 import { aufzaehlung, zeitraumText } from '@cdp/regeln/datum';
 import { MITGLIEDER, mitglied } from '@/domain/mitglieder';
 import { suchlink } from '@cdp/regeln/ort';
-import { legeFest, stimmeAb } from '@/domain/store';
-import { antworte } from '@/domain/termine';
+import { antworte, legeFest, stimmeAb } from '@/domain/termine';
+import { Ablehnung } from '@/server/anfrage';
 import { SERVER_FEHLT } from '@/server/zugang';
 import { antwortVon, besterZeitraum, rueckmeldungen, zaehle } from '@cdp/regeln/termine';
-import type { Antwort, Mitglied, Stimme, Termin } from '@cdp/regeln/typen';
+import type { Antwort, Mitglied, Stimme, Termin, Zeitraum } from '@cdp/regeln/typen';
+import { useDarfFestlegen } from './heute';
 import { useIch } from './ich';
 
 export const beschriftung = 'mb-1.5 block text-[15px] font-semibold';
@@ -152,19 +153,36 @@ export function Rueckmeldung({ termin }: { termin: Termin }) {
   );
 }
 
-export function Antwortknoepfe({ termin }: { termin: Termin }) {
-  const ich = useIch();
-  const [unterwegs, setUnterwegs] = useState<Antwort>();
-  const [fehler, setFehler] = useState(false);
+/** Warum eine Änderung nicht ankam. Was jetzt gilt, lädt die App dann von selbst nach. */
+export const warumNicht = (grund: unknown) =>
+  grund instanceof Ablehnung && grund.status < 500
+    ? 'Hier hat sich gerade etwas geändert. Sieh dir den neuen Stand an.'
+    : SERVER_FEHLT;
 
-  async function waehle(antwort: Antwort) {
+const Fehler = ({ text }: { text: string }) =>
+  text && (
+    <p role="alert" className="mt-3 text-[15px]">
+      {text}
+    </p>
+  );
+
+/** Zeigt sofort, was gewählt ist, und nimmt es zurück, wenn es nicht ankommt. */
+function GesendeteWahl<T extends string>({
+  sende,
+  wert,
+  ...wahl
+}: Omit<ComponentProps<typeof Wahl<T>>, 'waehle'> & { sende: (wert: T) => Promise<void> }) {
+  const [unterwegs, setUnterwegs] = useState<T>();
+  const [fehler, setFehler] = useState('');
+
+  async function waehle(neu: T) {
     if (unterwegs) return;
-    setUnterwegs(antwort);
-    setFehler(false);
+    setUnterwegs(neu);
+    setFehler('');
     try {
-      await antworte(termin.id, antwort);
-    } catch {
-      setFehler(true);
+      await sende(neu);
+    } catch (grund) {
+      setFehler(warumNicht(grund));
     } finally {
       setUnterwegs(undefined);
     }
@@ -172,20 +190,55 @@ export function Antwortknoepfe({ termin }: { termin: Termin }) {
 
   return (
     <div>
-      <Wahl
-        name={`Antwort zu ${termin.titel}`}
-        wert={unterwegs ?? antwortVon(termin, ich)}
-        waehle={(a) => void waehle(a)}
-        optionen={[
-          { wert: 'dabei', text: 'Dabei' },
-          { wert: 'nichtDabei', text: 'Nicht dabei' },
-        ]}
-      />
-      {fehler && (
-        <p role="alert" className="mt-3 text-[15px]">
-          {SERVER_FEHLT}
-        </p>
-      )}
+      <Wahl {...wahl} wert={unterwegs ?? wert} waehle={(neu) => void waehle(neu)} />
+      <Fehler text={fehler} />
+    </div>
+  );
+}
+
+export function Antwortknoepfe({ termin }: { termin: Termin }) {
+  const ich = useIch();
+  return (
+    <GesendeteWahl<Antwort>
+      name={`Antwort zu ${termin.titel}`}
+      wert={antwortVon(termin, ich)}
+      sende={(antwort) => antworte(termin.id, antwort)}
+      optionen={[
+        { wert: 'dabei', text: 'Dabei' },
+        { wert: 'nichtDabei', text: 'Nicht dabei' },
+      ]}
+    />
+  );
+}
+
+function Festlegen({ termin, zeitraum }: { termin: Termin; zeitraum: Zeitraum }) {
+  const [laeuft, setLaeuft] = useState(false);
+  const [fehler, setFehler] = useState('');
+
+  async function festlegen() {
+    setLaeuft(true);
+    setFehler('');
+    try {
+      await legeFest(termin.id, zeitraum.id);
+    } catch (grund) {
+      setFehler(warumNicht(grund));
+    } finally {
+      setLaeuft(false);
+    }
+  }
+
+  const text = termin.art === 'ausflug' ? 'Zeitraum festlegen' : 'Datum festlegen';
+  return (
+    <div>
+      <button
+        disabled={laeuft}
+        aria-label={`${text}: ${zeitraumText(zeitraum)}`}
+        className="h-11 w-full rounded-full border border-line text-[15px] font-semibold text-accent disabled:opacity-60"
+        onClick={() => void festlegen()}
+      >
+        {text}
+      </button>
+      <Fehler text={fehler} />
     </div>
   );
 }
@@ -205,13 +258,14 @@ export function Abstimmung({
 }: {
   termin: Termin;
   hoechstens?: number;
-  /** Zeigt dem Organisator den Knopf zum Festlegen. */
+  /** Zeigt den Knopf zum Festlegen allen, die es schon dürfen. */
   festlegen?: boolean;
   /** Wo schon abgestimmt ist, steht statt der Knöpfe nur die eigene Stimme. */
   nurOffene?: boolean;
   children?: ReactNode;
 }) {
   const ich = useIch();
+  const darf = useDarfFestlegen(termin);
   const bester = besterZeitraum(termin, MITGLIEDER);
   return (
     <div className="space-y-7">
@@ -254,22 +308,15 @@ export function Abstimmung({
                 </Link>
               </p>
             ) : (
-              <Wahl
+              <GesendeteWahl
                 name={zeitraumText(z)}
                 className="h-11 text-[15px]"
                 optionen={STIMMEN}
                 wert={z.stimmen[ich]}
-                waehle={(w) => stimmeAb(termin.id, z.id, ich, w)}
+                sende={(stimme) => stimmeAb(termin.id, z.id, stimme)}
               />
             )}
-            {festlegen && (
-              <button
-                className="h-11 w-full rounded-full border border-line text-[15px] font-semibold text-accent"
-                onClick={() => legeFest(termin.id, z.id)}
-              >
-                {termin.art === 'ausflug' ? 'Zeitraum festlegen' : 'Datum festlegen'}
-              </button>
-            )}
+            {festlegen && darf && <Festlegen termin={termin} zeitraum={z} />}
           </div>
         );
       })}
