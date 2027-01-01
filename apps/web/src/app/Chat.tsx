@@ -15,7 +15,7 @@ import { SERVER_FEHLT } from '@/server/zugang';
 import { antwortVon, festgelegterZeitraum, hatOffeneAntwort } from '@cdp/regeln/termine';
 import type { Ausgabe, Nachricht, Termin } from '@cdp/regeln/typen';
 import { Abstimmung, Antwortknoepfe, Bild, farbeVon, Ort, Rueckmeldung } from './bausteine';
-import { IM_CHAT, IM_TERMIN, SICHTBAR } from './bereiche';
+import { IM_TERMIN, SICHTBAR } from './bereiche';
 import { useBreit } from './breit';
 import { SoBekommstDuDenCode } from './Geraet';
 import { useIch } from './ich';
@@ -176,7 +176,7 @@ function Gespraech({ nachrichten, termine }: { nachrichten: Nachricht[]; termine
                   <Zitat
                     chat={chat}
                     n={n}
-                    className="border-b border-ink/10 px-4 py-2 text-[15px] text-soft"
+                    className="border-b border-ink/10 px-4 py-2 text-[15px] text-soft focus-visible:-outline-offset-2"
                   />
                   {n.sprache ? (
                     <Abspieler
@@ -220,7 +220,7 @@ function Gespraech({ nachrichten, termine }: { nachrichten: Nachricht[]; termine
                   n={n}
                   className="mt-1.5"
                   knopf="h-8 rounded-full bg-surface px-2.5"
-                  eigene="bg-eigene font-semibold"
+                  eigene="font-semibold aria-pressed:bg-eigene"
                 />
                 <Aktionen
                   chat={chat}
@@ -243,12 +243,12 @@ function Gespraech({ nachrichten, termine }: { nachrichten: Nachricht[]; termine
   );
 }
 
-/** Antippen öffnet die Aktionen, sobald der Chat welche hat. */
+/** Antippen öffnet die Aktionen. */
 function Blase({ chat, n, children }: { chat: ChatStand; n: Nachricht; children: ReactNode }) {
-  if (!IM_CHAT.aktionen) return children;
   return (
     <button
-      className="block w-full text-left hover:bg-tint/8"
+      className="block w-full text-left hover:bg-tint/8 focus-visible:-outline-offset-2"
+      aria-haspopup="dialog"
       aria-expanded={chat.aktiv === n.id}
       onClick={() => chat.umschalten(n.id)}
     >
