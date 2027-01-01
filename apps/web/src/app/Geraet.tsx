@@ -75,7 +75,7 @@ function Zeigen({ schluessel }: { schluessel: Gruppenschluessel }) {
           : 'Der Code ist ausgeblendet.'}
       </p>
       <ol className={schritte}>
-        <li>Öffne CDP auf dem neuen Gerät und melde dich an.</li>
+        <li>Öffne „Club der Poeten“ auf dem neuen Gerät und melde dich an.</li>
         <li>Öffne dort den Chat und tippe auf „Code scannen“.</li>
         <li>Halte die Kamera auf diesen Code.</li>
       </ol>
@@ -112,7 +112,7 @@ export const SPEICHERN =
 /** Woran es liegt, dass kein Kamerabild kommt. */
 const kamerafehler = (fehler: unknown) =>
   fehler instanceof DOMException && fehler.name === 'NotAllowedError'
-    ? 'Erlaube CDP in den Einstellungen deines Browsers die Kamera, dann kannst du scannen.'
+    ? 'Erlaube „Club der Poeten“ in den Einstellungen deines Browsers die Kamera, dann kannst du scannen.'
     : 'Die Kamera lässt sich nicht öffnen. Schließ andere Apps, die sie gerade benutzen.';
 
 function Scannen() {
