@@ -12,6 +12,7 @@ import {
   type GesendeteNachricht,
   type Ich,
   type Nachrichteninhalt,
+  type Ungelesen,
   type Reaktionsinhalt,
 } from '@cdp/regeln/schnittstelle';
 import {
@@ -274,6 +275,109 @@ it('bekommt weder Text noch Schlüssel zu sehen: nicht in der Leitung, in Adress
   verraeter.push(bytes.toString('hex'), bytes.toString('base64'), bytes.toString('latin1'));
   for (const [wo, inhalt] of Object.entries(gesehen))
     for (const wort of verraeter) expect(inhalt.includes(wort), `${wo}: ${wort}`).toBe(false);
+});
+
+/** Legt viele Nachrichten direkt in die Datenbank, abwechselnd von beiden. Gibt ihre Kennungen zurück. */
+async function fuelle(url: string, von: string[], anzahl: number) {
+  const pg = new Pg({ connectionString: url });
+  await pg.connect();
+  const ids = Array.from({ length: anzahl }, () => randomUUID());
+  await pg.query(
+    `INSERT INTO nachrichten (id, von, zeit, version, daten)
+     SELECT id, ($2::uuid[])[1 + nr % $3], now(), 1, repeat('A', 80)
+     FROM unnest($1::uuid[]) WITH ORDINALITY AS t(id, nr) ORDER BY nr`,
+    [ids, von, von.length],
+  );
+  await pg.end();
+  return ids;
+}
+const kennung = async (client: Client) => (await json<Ich>(client.hole('/api/ich'))).id;
+const ungelesen = (client: Client) => json<Ungelesen>(client.hole('/api/gelesen'));
+const lies = (client: Client, bis: string) => client.sende('PUT', '/api/gelesen', { bis });
+
+it('liefert zuerst nur die neuesten Nachrichten und ältere auf Nachfrage', async () => {
+  const { merle, datenbank } = await gruppe();
+  const ids = await fuelle(datenbank.url, [await kennung(merle)], 250);
+  const seite = async (suche = '') =>
+    (await json<GesendeteNachricht[]>(merle.hole(`/api/nachrichten${suche}`))).map((n) => n.id);
+  expect(await seite()).toEqual(ids.slice(150));
+  expect(await seite(`?vor=${ids[150]}`)).toEqual(ids.slice(50, 150));
+  expect(await seite(`?vor=${ids[50]}`)).toEqual(ids.slice(0, 50));
+  expect(await seite(`?vor=${ids[0]}`)).toEqual([]);
+  // Was dazwischen liegt, kommt auf einmal, auch wenn es mehr als eine Seite ist.
+  expect(await seite(`?ab=${ids[20]}&vor=${ids[200]}`)).toEqual(ids.slice(20, 200));
+  expect(await seite(`?ab=${ids[200]}&vor=${ids[20]}`)).toEqual([]);
+  // Wer schon weit geblättert hat, lädt genau diesen Teil neu.
+  expect(await seite(`?ab=${ids[20]}`)).toEqual(ids.slice(20));
+  // Kam seitdem zu viel dazu, beginnt es wieder mit dem neuesten Teil.
+  const mehr = await fuelle(datenbank.url, [await kennung(merle)], 400);
+  expect(await seite(`?ab=${ids[20]}`)).toEqual(mehr.slice(300));
+  // Die App holt den Rest mit weiteren Anfragen.
+  const alle = [...ids, ...mehr];
+  expect(await seite(`?ab=${ids[20]}&vor=${mehr[399]}`)).toEqual(alle.slice(149, 649));
+  expect((await merle.hole('/api/nachrichten?vor=x')).status).toBe(400);
+  for (const suche of [`ab=${randomUUID()}`, `vor=${ids[20]}&ab=${randomUUID()}`])
+    expect((await merle.hole(`/api/nachrichten?${suche}`)).status).toBe(404);
+});
+
+it('liefert beim Öffnen auch alles Ungelesene mit, solange es nicht zu viel ist', async () => {
+  const { merle, tarek, datenbank } = await gruppe();
+  const vonTarek = [await kennung(tarek)];
+  const alte = await fuelle(datenbank.url, vonTarek, 10);
+  await lies(merle, alte.at(-1)!);
+  const neue = await fuelle(datenbank.url, vonTarek, 300);
+  expect((await verlauf(merle)).map((n) => n.id)).toEqual(neue);
+  await fuelle(datenbank.url, vonTarek, 300);
+  expect(await verlauf(merle)).toHaveLength(100);
+});
+
+it('zählt Ungelesenes je Mitglied, ohne eigene Nachrichten und ohne die Zeit vor dem Beitritt', async () => {
+  const { merle, tarek, schluessel, mitglied } = await gruppe();
+  await schreibe(merle, schluessel, 'Eins');
+  await schreibe(tarek, schluessel, 'Zwei');
+  await schreibe(merle, schluessel, 'Drei');
+  const [eins, zwei, drei] = await verlauf(merle);
+  expect(await ungelesen(merle)).toEqual({ anzahl: 1, ab: zwei!.id });
+  expect(await ungelesen(tarek)).toEqual({ anzahl: 2, ab: eins!.id });
+
+  expect((await lies(tarek, eins!.id)).status).toBe(204);
+  expect(await ungelesen(tarek)).toEqual({ anzahl: 1, ab: drei!.id });
+  expect((await lies(tarek, drei!.id)).status).toBe(204);
+  // Ein Gerät, das hinterherhinkt, macht nichts wieder ungelesen.
+  expect((await lies(tarek, eins!.id)).status).toBe(204);
+  expect(await ungelesen(tarek)).toEqual({ anzahl: 0, ab: null });
+  expect(await ungelesen(merle)).toEqual({ anzahl: 1, ab: zwei!.id });
+
+  expect(await ungelesen(await mitglied('Ida'))).toEqual({ anzahl: 0, ab: null });
+  expect((await lies(tarek, randomUUID())).status).toBe(404);
+  expect((await tarek.sende('PUT', '/api/gelesen', { bis: 'x' })).status).toBe(400);
+});
+
+it('zählt nicht mit, was ein Mitglied ungelesen für sich gelöscht hat', async () => {
+  const { merle, tarek, schluessel } = await gruppe();
+  for (const text of ['Eins', 'Zwei']) await schreibe(tarek, schluessel, text);
+  const [eins, zwei] = await verlauf(merle);
+  await merle.sende('PUT', `/api/nachrichten/${eins!.id}/versteckt`);
+  expect(await ungelesen(merle)).toEqual({ anzahl: 1, ab: zwei!.id });
+  await merle.sende('PUT', `/api/nachrichten/${zwei!.id}/versteckt`);
+  expect(await ungelesen(merle)).toEqual({ anzahl: 0, ab: null });
+});
+
+it('meldet Gelesenes allen Geräten des Mitglieds, aber niemandem sonst', async () => {
+  const { merle, tarek, schluessel, melde: meldeAn, hole, sende } = await gruppe();
+  await schreibe(tarek, schluessel, 'Hallo');
+  const [hallo] = await verlauf(merle);
+  const zweites = await meldeAn('merle@example.org');
+  const beiMerle = await zweites.hoereZu();
+  const beiTarek = await tarek.hoereZu();
+  await lies(merle, hallo!.id);
+  expect(await beiMerle()).toEqual({ art: 'aenderung', bereich: 'chat/gelesen' });
+  expect(await ungelesen(zweites)).toEqual({ anzahl: 0, ab: null });
+  // Tarek erfährt nur von der nächsten Nachricht, nicht vom Lesen davor.
+  await schreibe(merle, schluessel, 'Na?');
+  expect(await beiTarek()).toEqual({ art: 'aenderung', bereich: 'chat' });
+  expect((await hole('/api/gelesen')).status).toBe(401);
+  expect((await sende('PUT', '/api/gelesen', { bis: hallo!.id })).status).toBe(401);
 });
 
 it('sagt, worauf eine Nachricht antwortet, und gibt auch eine einzelne heraus', async () => {

@@ -14,14 +14,8 @@ import { sende } from '@/domain/store';
 import type { Nachricht } from '@cdp/regeln/typen';
 import { FOTO_FEHLER, verkleinere, type Bilddatei } from '@/foto';
 import { Vorschau } from './Foto';
-import {
-  EMOJIS,
-  loescheFuerAlle,
-  loescheFuerMich,
-  reagiere,
-  sendeNachricht,
-  useZitierte,
-} from './nachrichten';
+import { EMOJIS, loescheFuerAlle, loescheFuerMich, reagiere, useZitierte } from './nachrichten';
+import { sendeNachricht } from './postausgang';
 import { Aufnahmeleiste } from './Sprache';
 import { useAufnahme } from './useAufnahme';
 import type { Chat } from './useChat';
@@ -298,43 +292,16 @@ export function Eingabe({
   const aufnahme = useAufnahme();
   const hinweis = fehler || aufnahme.fehler || chat.fehler;
 
-  const [laeuft, setLaeuft] = useState(false);
-  const fotoLaeuft = laeuft && !!foto;
-  /** Was zuletzt nicht ankam. Vielleicht fehlte nur die Antwort, dann hat der Server es schon. */
-  const gescheitert = useRef<{
-    id: string;
-    text: string;
-    foto?: Bilddatei;
-    antwortAuf?: string;
-  }>(undefined);
-
-  async function abschicken() {
-    if (!bereit || laeuft || verkleinert) return;
-    const neu = text.trim();
+  function abschicken() {
+    if (!bereit || verkleinert) return;
     const antwortAuf = chat.antwortAuf?.id;
-    const alt = gescheitert.current;
-    const dasselbe = alt?.text === neu && alt.foto === foto && alt.antwortAuf === antwortAuf;
-    const id = dasselbe ? alt.id : crypto.randomUUID();
-    setLaeuft(true);
     setFehler('');
     chat.vergissFehler();
     setText('');
     chat.setAntwortAuf(undefined);
     textfeld.current?.focus();
-    try {
-      await sendeNachricht(chat.ich, id, { text: neu, foto, antwortAuf });
-      gescheitert.current = undefined;
-      setFoto((f) => (f === foto ? undefined : f));
-    } catch {
-      gescheitert.current = { id, text: neu, foto, antwortAuf };
-      chat.setAntwortAuf((a) => a ?? antwortAuf);
-      // Inzwischen Getipptes bleibt darunter stehen.
-      setText((t) => [neu, t].filter(Boolean).join('\n'));
-      const was = foto ? 'Das Foto' : 'Die Nachricht';
-      setFehler(`${was} wurde nicht gesendet. Versuche es gleich noch einmal.`);
-    } finally {
-      setLaeuft(false);
-    }
+    setFoto(undefined);
+    sendeNachricht(chat.ich, { text: text.trim(), foto, antwortAuf });
   }
 
   async function sendeAufnahme() {
@@ -374,7 +341,7 @@ export function Eingabe({
       data-entwurf={bereit || !!fotoKommt || !!chat.antwortAuf || undefined}
       onSubmit={(e) => {
         e.preventDefault();
-        void abschicken();
+        abschicken();
       }}
     >
       {chat.antwortAuf && (
@@ -399,7 +366,6 @@ export function Eingabe({
       {foto && (
         <Vorschau
           foto={foto}
-          sendet={laeuft}
           entferne={() => {
             setFoto(undefined);
             textfeld.current?.focus();
@@ -430,7 +396,7 @@ export function Eingabe({
               type="button"
               className={`grid size-11 shrink-0 place-items-center pointer-fine:hidden ${knopf}`}
               aria-label="Foto aufnehmen"
-              disabled={laeuft || verkleinert}
+              disabled={verkleinert}
               onClick={() => oeffne(kamera.current!)}
             >
               <Camera size={22} />
@@ -439,7 +405,7 @@ export function Eingabe({
               type="button"
               className={`grid size-11 shrink-0 place-items-center ${knopf}`}
               aria-label="Foto auswählen"
-              disabled={laeuft || verkleinert}
+              disabled={verkleinert}
               onClick={() => oeffne(datei.current!)}
             >
               <ImagePlus size={22} />
@@ -471,7 +437,7 @@ export function Eingabe({
             const tastatur = matchMedia('(pointer: fine)').matches;
             if (e.key === 'Enter' && !e.shiftKey && tastatur && !e.nativeEvent.isComposing) {
               e.preventDefault();
-              void abschicken();
+              abschicken();
             }
           }}
         />
@@ -481,7 +447,7 @@ export function Eingabe({
             key="senden"
             type="submit"
             aria-label="Senden"
-            disabled={!bereit || fotoLaeuft || verkleinert}
+            disabled={!bereit || verkleinert}
             className={`grid h-11 min-w-11 shrink-0 place-items-center disabled:opacity-40 ${senden}`}
           >
             {sendenInhalt}

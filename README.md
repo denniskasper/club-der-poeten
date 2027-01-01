@@ -41,7 +41,19 @@ Einstellungen erklärt [.env.example](.env.example).
 | `packages/betrieb`  | Docker Compose, Sicherung und Deploy für den eigenen Server        |
 
 Hat sich etwas geändert, ruft der Server nach dem Speichern `aenderungen.melde('<bereich>')` auf. Die
-App lädt dann alle Abfragen neu, deren `queryKey` mit diesem Bereich beginnt.
+App lädt dann alle Abfragen neu, deren `queryKey` mit diesem Bereich beginnt. `chat/gelesen` meint
+darin nur `['chat', 'gelesen']`. Was andere nicht erfahren sollen, geht mit `aenderungen.meldeNur(…)`
+allein an die Geräte eines Mitglieds.
+
+`GET /api/nachrichten` liefert nur den neuesten Teil des Chats, bei viel Ungelesenem bis zu 500
+Nachrichten. Ältere kommen beim Hochscrollen dazu und beim Sprung zu einem Zitat. Meldet der Server
+eine Änderung, lädt die App alles Geladene neu, denn auch weiter oben kann jemand reagieren oder
+löschen. In Playwright legt `server.schreibeAls(…)` auch tausende auf einmal an.
+
+Eigene Nachrichten gehen über `src/chat/postausgang.ts` hinaus. Bis der Server sie bestätigt, liegen
+sie verschlüsselt auf dem Gerät, Fotos daneben in `src/geraet/fotoablage.ts`. Ausgaben und
+Terminkarten zählen beim Ungelesenen mit. Solange eine davon noch nicht geladen ist, gilt nichts als
+gelesen.
 
 Zeitabhängiges im Server fragt `uhr.jetzt()`, nie `new Date()`. In Playwright stellt
 `server.stelleUhr(…)` diese Uhr, in Servertests `PUT /api/test/uhr`.
@@ -90,9 +102,9 @@ Fotos und andere Dateien gehen verschlüsselt und getrennt vom Inhalt zum Server
 höchstens `DATEI_HOECHSTENS` Bytes. Sprachnachrichten, Belege und Nachweise können
 denselben Weg benutzen:
 
-1. Die App lädt mit `ladeHoch(id, blob)` aus `src/server/dateien.ts` hoch und legt den
-   `Dateiverweis`, den sie zurückbekommt, in den verschlüsselten Inhalt. Daneben nennt sie dem Server
-   die `id`.
+1. Die App verschlüsselt mit `packe(id, blob)` aus `src/server/dateien.ts` und lädt das Paket mit
+   `ladeHoch(…)` hoch. Den `Dateiverweis` daraus legt sie in den verschlüsselten Inhalt. Daneben
+   nennt sie dem Server die `id`.
 2. Der Bereich im Server hat dafür eine Spalte, die auf `dateien` zeigt. Er ruft beim Speichern
    `dateien.benutze(…)` auf und beim Löschen `dateien.loesche(…)`, beides in seiner Transaktion.
 3. Angezeigt wird sie mit `useDatei(…)` und `useAdresse(…)`. Ist der Inhalt gelöscht, entfernt

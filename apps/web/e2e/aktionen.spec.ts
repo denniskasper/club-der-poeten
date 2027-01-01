@@ -1,3 +1,5 @@
+import { stelleImChat } from '@cdp/regeln/schnittstelle';
+import { verschluessle, type Gruppenschluessel } from '@cdp/regeln/verschluesselung';
 import type { Browser, Locator, Page } from '@playwright/test';
 import { expect, GAST, test } from './hilfe';
 
@@ -52,30 +54,32 @@ async function gibCodeEin(page: Page, server: Server, email: string, knopf: stri
   await page.getByRole('button', { name: knopf, exact: true }).click();
 }
 
+/** Liest die Schlüssel eines Geräts, mit `neue` legt es sie vorher dort ab. */
+const schluesselVon = (page: Page, neue?: unknown[]) =>
+  page.evaluate(
+    (eintraege) =>
+      new Promise<unknown[]>((fertig, fehler) => {
+        const oeffnen = indexedDB.open('club-der-poeten', 1);
+        oeffnen.onerror = fehler;
+        oeffnen.onupgradeneeded = () =>
+          oeffnen.result.createObjectStore('schluessel', { keyPath: 'version' });
+        oeffnen.onsuccess = () => {
+          const vorgang = oeffnen.result.transaction('schluessel', 'readwrite');
+          const fach = vorgang.objectStore('schluessel');
+          eintraege?.forEach((e) => fach.put(e));
+          const alle = fach.getAll();
+          vorgang.oncomplete = () => {
+            oeffnen.result.close();
+            fertig(alle.result);
+          };
+        };
+      }),
+    neue,
+  );
+
 /** Bringt den Schlüssel von Gerät zu Gerät. Den Weg über den QR-Code prüft `chat.spec.ts`. */
 async function schalteFrei(von: Page, neu: Page) {
-  const imFach = (page: Page, eintraege?: unknown[]) =>
-    page.evaluate(
-      (neue) =>
-        new Promise<unknown[]>((fertig, fehler) => {
-          const oeffnen = indexedDB.open('club-der-poeten', 1);
-          oeffnen.onerror = fehler;
-          oeffnen.onupgradeneeded = () =>
-            oeffnen.result.createObjectStore('schluessel', { keyPath: 'version' });
-          oeffnen.onsuccess = () => {
-            const vorgang = oeffnen.result.transaction('schluessel', 'readwrite');
-            const fach = vorgang.objectStore('schluessel');
-            neue?.forEach((e) => fach.put(e));
-            const alle = fach.getAll();
-            vorgang.oncomplete = () => {
-              oeffnen.result.close();
-              fertig(alle.result);
-            };
-          };
-        }),
-      eintraege,
-    );
-  await imFach(neu, await imFach(von));
+  await schluesselVon(neu, await schluesselVon(von));
   await neu.goto('/chat');
   await expect(verlauf(neu)).toBeVisible();
 }
@@ -166,46 +170,84 @@ test('eine Antwort zeigt ein Zitat, und das springt zur ursprünglichen Nachrich
   await tarek.context().close();
 });
 
-test('das Zitat springt auch zu einer Nachricht, die noch nicht geladen ist', async ({ page }) => {
+test('das Zitat springt auch zu einer Nachricht, die weit zurückliegt und noch nicht geladen ist', async ({
+  page,
+  server,
+}) => {
   await oeffneChat(page);
   await schreibe(page, 'Ganz am Anfang');
-  for (let i = 1; i <= 4; i++)
-    await schreibe(page, `Lang ${i} ${'und noch mehr '.repeat(60)}`.trim());
   await waehle(page, 'Ganz am Anfang', 'Antworten');
-  await schreibe(page, 'Darauf komme ich zurück');
-
-  // Der Verlauf kommt zunächst ohne seinen Anfang an.
-  let gekuerzt = true;
-  let getrennt = false;
-  await page.route('**/api/nachrichten', async (r) => {
-    if (getrennt && r.request().method() === 'GET') return r.abort();
-    const response = await r.fetch();
-    const alle = (await response.json()) as unknown[];
-    await r.fulfill({ response, json: gekuerzt ? alle.slice(1) : alle }).catch(() => {});
-  });
+  await schreibe(page, 'Erste Antwort');
+  // Mehr, als der Server auf einmal herausgibt.
+  const schluessel = (await schluesselVon(page))[0] as Gruppenschluessel;
+  await server.schreibeAls(
+    'Jonte',
+    schluessel,
+    Array.from({ length: 700 }, (_, i) => `Nachricht ${i + 1}`),
+  );
   await page.reload();
-  await expect(zitat(page, 'Merle', 'Ganz am Anfang')).toBeVisible();
+  await expect(nachricht(page, 'Nachricht 700')).toBeInViewport();
   await expect(nachricht(page, 'Ganz am Anfang')).toHaveCount(0);
-  gekuerzt = false;
+  // Auf einem zweiten Gerät war sie noch zu sehen, und dort hat Merle noch einmal geantwortet.
+  const alt = (await (await page.request.get('/api/nachrichten')).json()) as { id: string }[];
+  const erste = await page.evaluate(async (vor) => {
+    for (;;) {
+      const seite = await (await fetch(`/api/nachrichten?vor=${vor}`)).json();
+      if (seite.length < 100) return seite[0];
+      vor = seite[0].id;
+    }
+  }, alt[0]!.id);
+  const id = crypto.randomUUID();
+  const inhalt = await verschluessle(schluessel, stelleImChat(id, erste.von, erste.id), {
+    text: 'Darauf komme ich zurück',
+  });
+  await page.request.post('/api/nachrichten', { data: { id, inhalt, antwortAuf: erste.id } });
+  await expect(nachricht(page, 'Darauf komme ich zurück')).toBeVisible();
+  await expect(zitat(page, 'Merle', 'Ganz am Anfang')).toBeVisible();
 
   // Klappt das Laden nicht, sagt der Chat es und springt auch später nicht von selbst.
-  getrennt = true;
+  await page.route('**/api/nachrichten?vor=*', (r) => r.abort());
   await zitat(page, 'Merle', 'Ganz am Anfang').click();
-  await expect(page.getByRole('alert')).toContainText('nicht geklappt', { timeout: 20_000 });
-  getrennt = false;
+  await expect(page.getByRole('alert')).toContainText('nicht geklappt');
+  await page.unroute('**/api/nachrichten?vor=*');
   await schreibe(page, 'Bin wieder da');
-  await expect(nachricht(page, 'Ganz am Anfang')).toBeAttached();
   await expect(textfeld(page)).toBeFocused();
-  await expect(nachricht(page, 'Ganz am Anfang')).not.toBeInViewport();
-
-  // Jetzt steht sie im Verlauf. Nach dem Neuladen fehlt sie wieder, bis der Sprung sie holt.
-  gekuerzt = true;
-  await page.reload();
-  await expect(zitat(page, 'Merle', 'Ganz am Anfang')).toBeVisible();
+  await expect(nachricht(page, 'Bin wieder da')).toBeInViewport();
   await expect(nachricht(page, 'Ganz am Anfang')).toHaveCount(0);
-  gekuerzt = false;
+
   await zitat(page, 'Merle', 'Ganz am Anfang').click();
   await expect(nachricht(page, 'Ganz am Anfang')).toBeInViewport();
+  await expect(nachricht(page, 'Ganz am Anfang')).toBeFocused();
+  // Dazwischen fehlt nichts.
+  await expect(verlauf(page).locator('[data-nachricht]')).toHaveCount(704);
+});
+
+test('Reaktionen und Gelöschtes erscheinen auch weiter oben im geladenen Verlauf', async ({
+  page,
+  browser,
+  server,
+}) => {
+  const tarek = await zuZweit(page, browser, server);
+  await schreibe(page, 'Weit oben');
+  await schreibe(page, 'Gleich weg');
+  await expect(nachricht(tarek, 'Gleich weg')).toBeVisible();
+  const schluessel = (await schluesselVon(page))[0] as Gruppenschluessel;
+  await server.schreibeAls(
+    'Jonte',
+    schluessel,
+    Array.from({ length: 150 }, (_, i) => `Nachricht ${i + 1}`),
+  );
+  await server.meldeAlles();
+  for (const p of [page, tarek]) {
+    await expect(nachricht(p, 'Nachricht 150')).toBeAttached();
+    await expect(nachricht(p, 'Weit oben')).toBeAttached();
+  }
+  await waehle(page, 'Weit oben', 'Mit 🎉 reagieren');
+  await expect(reaktion(tarek, '🎉 von Merle')).toBeAttached();
+  await waehle(page, 'Gleich weg', 'Löschen', 'Für alle löschen');
+  for (const p of [page, tarek]) await expect(p.getByText('Gleich weg')).toHaveCount(0);
+  await expect(nachricht(tarek, 'Diese Nachricht wurde gelöscht')).toBeAttached();
+  await tarek.context().close();
 });
 
 test('Reaktionen erscheinen sofort bei allen, lassen sich zurücknehmen und bleiben geheim', async ({

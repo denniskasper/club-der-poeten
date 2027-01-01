@@ -1,6 +1,6 @@
 {
-  "id": "f4fd5316-9bfa-4621-9339-f43cb854a378",
-  "prevId": "b4b05fe2-d646-405d-8780-40dde37b257f",
+  "id": "08fd18d8-f1eb-4a6a-bc3b-d953f3ea00e2",
+  "prevId": "8fe0f344-2171-4aeb-a84e-3a30f9bb6de7",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -600,6 +600,13 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": true
+        },
+        "gelesen_bis": {
+          "name": "gelesen_bis",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
         }
       },
       "indexes": {},

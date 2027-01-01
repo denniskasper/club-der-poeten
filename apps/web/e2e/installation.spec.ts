@@ -182,6 +182,29 @@ test.describe('eine neue Version', () => {
     expect(await version(page)).toBeNull();
   });
 
+  test('wartet auf eine ungesendete Nachricht, für die auf dem Gerät kein Platz war', async ({
+    page,
+    server,
+  }) => {
+    await oeffne(page, '/chat');
+    await expect(page.getByRole('log', { name: 'Chat' })).toBeVisible();
+    await page.evaluate(() => {
+      Storage.prototype.setItem = () => {
+        throw new DOMException('Voll', 'QuotaExceededError');
+      };
+    });
+    await page.route('**/api/nachrichten', (r) => r.abort());
+    await page.getByRole('textbox', { name: 'Nachricht' }).fill('Nur hier');
+    await page.getByRole('button', { name: 'Senden', exact: true }).click();
+    await expect(page.getByText('Nicht gesendet')).toBeVisible();
+    server.veroeffentliche('zwei');
+    await findeNeue(page);
+    await zeige(page, false);
+    await page.waitForTimeout(500);
+    await expect(page.getByText('Nur hier')).toBeVisible();
+    expect(await version(page)).toBeNull();
+  });
+
   test('wartet auf Eingetipptes, auch in einem anderen Tab', async ({
     browser,
     baseURL,

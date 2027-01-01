@@ -13,7 +13,32 @@ const vorschau = (page: Page) => page.getByRole('img', { name: 'Ausgewähltes Fo
 const foto = (page: Page, von = 'Merle') =>
   verlauf(page).getByRole('img', { name: `Foto von ${von}` });
 const geladen = (page: Page) => foto(page).locator('img');
-const senden = (page: Page) => page.getByRole('button', { name: 'Senden' }).click();
+const senden = (page: Page) => page.getByRole('button', { name: 'Senden', exact: true }).click();
+const nichtGesendet = (page: Page) => verlauf(page).getByText('Nicht gesendet');
+const wirdGesendet = (page: Page) =>
+  page.getByRole('status').filter({ hasText: 'Foto wird gesendet' });
+const sendeErneut = (page: Page) => page.getByRole('button', { name: 'Erneut senden' }).click();
+/** Was auf dem Gerät noch auf das Senden wartet: Nachrichten und Fotos. */
+const abgelegt = (page: Page) =>
+  page.evaluate(async () => {
+    const fotos = await new Promise<Uint8Array[]>((fertig, fehler) => {
+      const oeffnen = indexedDB.open('club-der-poeten-ungesendet', 1);
+      oeffnen.onupgradeneeded = () => oeffnen.result.createObjectStore('fotos');
+      oeffnen.onerror = () => fehler(oeffnen.error);
+      oeffnen.onsuccess = () => {
+        const anfrage = oeffnen.result.transaction('fotos').objectStore('fotos').getAll();
+        anfrage.onsuccess = () => {
+          oeffnen.result.close();
+          fertig(anfrage.result);
+        };
+      };
+    });
+    return {
+      nachrichten: Object.keys(localStorage).filter((n) => n.startsWith('ungesendet/')).length,
+      fotos: fotos.map((f) => String.fromCharCode(...f.slice(0, 2000))),
+    };
+  });
+const LEER = { nachrichten: 0, fotos: [] };
 
 async function oeffneChat(page: Page) {
   await page.goto('/chat');
@@ -133,7 +158,7 @@ test('ein Foto kommt verkleinert, verschlüsselt und ohne Aufnahmeort an, bis ma
   await expect(vorschau(page)).toBeVisible();
   await page.getByRole('button', { name: 'Foto entfernen' }).click();
   await expect(vorschau(page)).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Senden' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Senden', exact: true })).toBeDisabled();
   expect(hochgeladen).toEqual([]);
 
   await waehle(page, original);
@@ -225,7 +250,7 @@ test('beim Laden verschiebt sich der Verlauf nicht', async ({ page }) => {
   expect(await masse()).toEqual(vorher);
 });
 
-test('scheitert das Hochladen, bleibt das Foto da und kommt beim zweiten Mal nur einmal an', async ({
+test('ein nicht gesendetes Foto übersteht ein Neuladen und kommt beim zweiten Mal nur einmal an', async ({
   page,
 }) => {
   await oeffneChat(page);
@@ -233,30 +258,56 @@ test('scheitert das Hochladen, bleibt das Foto da und kommt beim zweiten Mal nur
   await waehle(page, await handyfoto(page));
   await textfeld(page).fill('Vom See');
   await senden(page);
-  await expect(page.getByRole('alert')).toContainText('Foto wurde nicht gesendet');
-  await expect(vorschau(page)).toBeVisible();
-  await expect(textfeld(page)).toHaveValue('Vom See');
+  await expect(vorschau(page)).toHaveCount(0);
+  await expect(nichtGesendet(page)).toBeVisible();
+  await istGeladen(page);
+
+  // Auf dem Gerät liegt es nicht lesbar.
+  const liegt = await abgelegt(page);
+  expect(liegt.nachrichten).toBe(1);
+  expect(liegt.fotos).toHaveLength(1);
+  expect(liegt.fotos[0]).not.toContain('JFIF');
+
+  await page.reload();
+  await expect(nichtGesendet(page)).toBeVisible();
+  await expect(verlauf(page).getByText('Vom See')).toHaveCount(1);
+  await istGeladen(page);
   await page.unroute('**/api/dateien/*');
 
   // Jetzt kommt alles an, nur die Antwort des Servers geht verloren.
+  let gespeichert = 0;
+  await page.routeWebSocket('**/api/ws', () => {});
+  await page.reload();
   await page.route('**/api/nachrichten', async (r) => {
-    if (r.request().method() !== 'POST') return r.fallback();
-    await r.fetch();
+    if (r.request().method() !== 'POST') return r.fulfill({ json: [] });
+    gespeichert = (await r.fetch()).status();
     await r.abort();
   });
-  await senden(page);
-  await expect(page.getByRole('alert')).toContainText('Foto wurde nicht gesendet');
-  await expect(vorschau(page)).toBeVisible();
+  await sendeErneut(page);
+  await expect.poll(() => gespeichert).toBe(201);
+  await expect(nichtGesendet(page)).toBeVisible();
   await page.unroute('**/api/nachrichten');
-  await senden(page);
-  await expect(vorschau(page)).toHaveCount(0);
-  await expect(textfeld(page)).toHaveValue('');
-  await expect(page.getByRole('alert')).toHaveCount(0);
+  await sendeErneut(page);
+  await expect.poll(() => abgelegt(page)).toEqual(LEER);
+  await expect(nichtGesendet(page)).toHaveCount(0);
+  await page.reload();
   await expect(foto(page)).toHaveCount(1);
+  await expect(verlauf(page).getByText('Vom See')).toHaveCount(1);
   await istGeladen(page);
 });
 
-test('während des Hochladens bleibt das Foto stehen und lässt sich nicht doppelt senden', async ({
+test('ein verworfenes Foto bleibt nicht auf dem Gerät liegen', async ({ page }) => {
+  await oeffneChat(page);
+  await page.route('**/api/dateien/*', (r) => r.abort());
+  await waehle(page, await handyfoto(page));
+  await senden(page);
+  await expect(nichtGesendet(page)).toBeVisible();
+  await page.getByRole('button', { name: 'Verwerfen' }).click();
+  await expect(foto(page)).toHaveCount(0);
+  await expect.poll(() => abgelegt(page)).toEqual(LEER);
+});
+
+test('während des Hochladens steht das Foto schon im Verlauf, und man kann weiterschreiben', async ({
   page,
 }) => {
   await oeffneChat(page);
@@ -270,18 +321,58 @@ test('während des Hochladens bleibt das Foto stehen und lässt sich nicht doppe
   });
   await waehle(page, await handyfoto(page));
   await senden(page);
-  await expect(page.getByRole('status').filter({ hasText: 'Foto wird gesendet' })).toBeVisible();
-  await expect(vorschau(page)).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Foto entfernen' })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Senden' })).toBeDisabled();
-  await expect.poll(() => uploads).toBe(1);
-  // Währenddessen Getipptes bleibt für die nächste Nachricht stehen.
-  await textfeld(page).fill('Und noch was');
-  gibFrei();
-  await expect(vorschau(page)).toHaveCount(0);
+  await expect(wirdGesendet(page)).toBeVisible();
   await istGeladen(page);
-  await expect(textfeld(page)).toHaveValue('Und noch was');
+  await expect(vorschau(page)).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Senden', exact: true })).toBeDisabled();
+  await expect.poll(() => uploads).toBe(1);
+  const bild = (await geladen(page).elementHandle())!;
+  const adresse = await bild.getAttribute('src');
+  // Was man währenddessen schickt, kommt danach an.
+  await textfeld(page).fill('Und noch was');
+  await senden(page);
+  gibFrei();
+  await expect.poll(() => abgelegt(page)).toEqual(LEER);
+  await expect(wirdGesendet(page)).toHaveCount(0);
   expect(uploads).toBe(1);
+  // Es bleibt dasselbe Bild und verschwindet nicht kurz.
+  expect(await bild.evaluate((el) => el.isConnected)).toBe(true);
+  expect(await bild.getAttribute('src')).toBe(adresse);
+  await page.reload();
+  await expect(foto(page)).toHaveCount(1);
+  await istGeladen(page);
+  const text = (await verlauf(page).getByText('Und noch was').boundingBox())!;
+  expect(text.y).toBeGreaterThan((await foto(page).boundingBox())!.y);
+});
+
+test('ein großes Foto darf bei langsamem Netz länger brauchen als ein Text', async ({ page }) => {
+  // Alle Zeitgrenzen laufen zehnmal so schnell ab, für einen Text also nach zwei Sekunden.
+  await page.addInitScript(() => {
+    const echt = AbortSignal.timeout.bind(AbortSignal);
+    AbortSignal.timeout = (ms) => echt(ms / 10);
+  });
+  await oeffneChat(page);
+  // Rauschen lässt sich kaum verkleinern.
+  const rauschen = await page.evaluate(() => {
+    const leinwand = document.createElement('canvas');
+    leinwand.width = leinwand.height = 1000;
+    const stift = leinwand.getContext('2d')!;
+    const bild = stift.createImageData(1000, 1000);
+    for (let i = 0; i < bild.data.length; i++)
+      bild.data[i] = i % 4 === 3 ? 255 : Math.random() * 256;
+    stift.putImageData(bild, 0, 0);
+    return leinwand.toDataURL('image/jpeg', 0.9).split(',')[1]!;
+  });
+  await page.route('**/api/dateien/*', async (r) => {
+    await new Promise((fertig) => setTimeout(fertig, 4000));
+    await r.continue();
+  });
+  await waehle(page, Buffer.from(rauschen, 'base64'));
+  await senden(page);
+  await expect(wirdGesendet(page)).toBeVisible();
+  await expect(wirdGesendet(page)).toHaveCount(0, { timeout: 15_000 });
+  await expect(nichtGesendet(page)).toHaveCount(0);
+  await expect.poll(() => abgelegt(page)).toEqual(LEER);
 });
 
 test('wird das Foto noch verkleinert, geht der Text nicht ohne es hinaus', async ({ page }) => {
@@ -300,7 +391,7 @@ test('wird das Foto noch verkleinert, geht der Text nicht ohne es hinaus', async
   await page
     .locator('input[type=file]:not([capture])')
     .setInputFiles({ name: 'foto.jpg', mimeType: 'image/jpeg', buffer: bild });
-  await expect(page.getByRole('button', { name: 'Senden' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Senden', exact: true })).toBeDisabled();
   await textfeld(page).evaluate((el: HTMLTextAreaElement) => el.form!.requestSubmit());
   await expect(textfeld(page)).toHaveValue('Mit Foto');
   await page.evaluate(() => window.dispatchEvent(new Event('gibfrei')));
@@ -344,5 +435,5 @@ test('was kein Bild ist, wird erklärt und nicht gesendet', async ({ page }) => 
   await waehle(page, Buffer.from('kein Bild'), 'notiz.jpg');
   await expect(page.getByRole('alert')).toContainText('lässt sich nicht öffnen');
   await expect(vorschau(page)).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Senden' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Senden', exact: true })).toBeDisabled();
 });

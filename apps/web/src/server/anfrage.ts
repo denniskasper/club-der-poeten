@@ -33,15 +33,26 @@ export async function frage<T>(pfad: string, init?: RequestInit): Promise<T> {
 export const frageBytes = async (pfad: string) =>
   new Uint8Array(await (await hole(pfad)).arrayBuffer());
 
+/**
+ * Bei schlechtem Netz bleibt eine Anfrage sonst minutenlang hängen. Große Dateien bekommen mehr Zeit,
+ * damit sie auch mit 4 KB in der Sekunde noch ankommen.
+ */
+export const zeitgrenze = (bytes = 0) => AbortSignal.timeout(20_000 + Math.ceil(bytes / 4));
+
 let unterwegs = 0;
 /** Ein Neuladen könnte jetzt verlieren, was gerade zum Server geht. */
 export const sendetGerade = () => unterwegs > 0;
 
-/** Schickt dem Server etwas, Bytes unverändert und alles andere als JSON, sonst wie `frage`. */
+/**
+ * Schickt dem Server etwas, Bytes unverändert und alles andere als JSON, sonst wie `frage`. Mit
+ * `keepalive` kommt es auch an, wenn die Seite gleich danach schließt. Das erlaubt der Browser nur
+ * für höchstens 64 KB.
+ */
 export const sende = <T = void>(
   methode: 'POST' | 'PUT' | 'DELETE',
   pfad: string,
   inhalt?: unknown,
+  optionen?: Pick<RequestInit, 'signal' | 'keepalive'>,
 ) => {
   unterwegs++;
   const bytes = inhalt instanceof Uint8Array;
@@ -49,6 +60,7 @@ export const sende = <T = void>(
     method: methode,
     headers: { 'content-type': bytes ? 'application/octet-stream' : 'application/json' },
     body: bytes ? (inhalt as Uint8Array<ArrayBuffer>) : JSON.stringify(inhalt),
+    ...optionen,
   }).finally(() => unterwegs--);
 };
 
