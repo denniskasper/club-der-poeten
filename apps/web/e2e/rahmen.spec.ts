@@ -63,22 +63,31 @@ test('beim Schreiben macht die Navigation am Handy der Tastatur Platz', async ({
   await expect(leiste).toBeVisible();
   await feld.click();
   if (project.name === 'desktop') return expect(leiste).toBeVisible();
-  // Schon bevor die Tastatur die App verkleinert.
   await expect(leiste).toHaveCount(0);
 
   const { width, height } = page.viewportSize()!;
   await page.setViewportSize({ width, height: height - 300 });
-  await feld.fill('Hallo');
-  await page.getByRole('button', { name: 'Senden' }).tap();
-  await expect(page.getByRole('log').getByText('Hallo')).toBeInViewport();
+  for (let i = 1; i <= 10; i++) {
+    await feld.fill(`Nachricht ${i}`);
+    await page.getByRole('button', { name: 'Senden' }).tap();
+    await expect(page.getByText(`Nachricht ${i}`, { exact: true })).toBeVisible();
+  }
+  // Die neueste bleibt zu sehen, egal was unten dazukommt oder verschwindet.
+  const neueste = page.getByText('Nachricht 10', { exact: true });
+  await expect(neueste).toBeInViewport({ ratio: 1 });
   await expect(feld).toBeFocused();
   await expect(leiste).toHaveCount(0);
 
   // Die Zurück-Taste schließt die Tastatur, das Textfeld behält den Fokus.
   await page.setViewportSize({ width, height });
   await expect(leiste).toBeVisible();
+  await expect(neueste).toBeInViewport({ ratio: 1 });
   await feld.tap();
   await expect(leiste).toHaveCount(0);
+  await page.setViewportSize({ width, height: height - 300 });
+  await expect(neueste).toBeInViewport({ ratio: 1 });
+  await page.setViewportSize({ width, height });
   await feld.blur();
   await expect(leiste).toBeVisible();
+  await expect(neueste).toBeInViewport({ ratio: 1 });
 });

@@ -42,6 +42,18 @@ export function useChat(ich: MitgliedId, nachrichten: Nachricht[]) {
     // Nur wenn etwas dazukommt, nicht bei jedem Neuzeichnen.
   }, [nachrichten.length]);
 
+  // Mit Tastatur oder Navigation wird der Verlauf niedriger. Wer unten war, bleibt unten.
+  const hoehe = useRef(0);
+  useEffect(() => {
+    const el = verlauf.current!;
+    const beobachter = new ResizeObserver(() => {
+      hoehe.current = el.clientHeight;
+      if (amEnde.current) el.scrollTop = el.scrollHeight;
+    });
+    beobachter.observe(el);
+    return () => beobachter.disconnect();
+  }, []);
+
   const eintraege: Eintrag[] = [];
   let vorher: Nachricht | undefined;
   for (const n of nachrichten) {
@@ -69,7 +81,9 @@ export function useChat(ich: MitgliedId, nachrichten: Nachricht[]) {
     verlauf,
     beimScrollen: () => {
       const el = verlauf.current;
-      if (el) amEnde.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+      // Hat sich die Höhe gerade geändert, ist niemand weggescrollt.
+      if (el?.clientHeight === hoehe.current)
+        amEnde.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
     },
     eintraege,
     heute: tagIso(new Date()),

@@ -3,10 +3,7 @@ import { useEffect, useState } from 'react';
 /** Kleinere Sprünge macht die offene Tastatur selbst, etwa beim Wechsel zu den Emojis. */
 const ZUGEKLAPPT = 120;
 
-/**
- * Ob am Handy gerade jemand schreibt. Schon mit dem Fokus, nicht erst mit der Tastatur: Android
- * zeigt unter der verkleinerten App kurz noch ihr voriges Bild, samt allem, was dort stand.
- */
+/** Ob am Handy gerade jemand schreibt. Dann weicht die Navigation, und für den Chat ist mehr Platz. */
 export function useTastatur() {
   const [offen, setOffen] = useState(false);
   useEffect(() => {
