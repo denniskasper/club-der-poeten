@@ -1,22 +1,14 @@
 import { useSyncExternalStore } from 'react';
 import { zeitIso } from '@cdp/regeln/datum';
 import type { Schuld } from '@cdp/regeln/geld';
-import type {
-  Ausgabe,
-  Foto,
-  MitgliedId,
-  Nachricht,
-  Termin,
-  Zahlung,
-  Sprache,
-} from '@cdp/regeln/typen';
+import type { Foto, MitgliedId, Nachricht, Termin, Zahlung, Sprache } from '@cdp/regeln/typen';
 
 // Platzhalter für den Server: anfangs leer, und nach dem Neuladen ist alles weg. Jeder Bereich
 // ersetzt seinen Teil durch Anfragen an den Server, bevor er in `bereiche.ts` sichtbar wird.
-// Termine lädt schon `termine.ts`, ihre Kommentare `kommentare.ts`.
+// Termine lädt schon `termine.ts`, ihre Kommentare `kommentare.ts` und Ausgaben `ausgaben.ts`. Hier
+// fehlen noch Zahlungen.
 interface Zustand {
   termine: Termin[];
-  ausgaben: Ausgabe[];
   zahlungen: Zahlung[];
   nachrichten: Nachricht[];
   gelesenBis: Record<MitgliedId, string>;
@@ -24,7 +16,6 @@ interface Zustand {
 
 let zustand: Zustand = {
   termine: [],
-  ausgaben: [],
   zahlungen: [],
   nachrichten: [],
   gelesenBis: {},
@@ -47,22 +38,6 @@ export function useZustand(): Zustand {
 }
 
 export const leseZustand = () => zustand;
-
-/** Trägt die Ausgabe ein und meldet sie im Chat. */
-export function trageEin(ich: MitgliedId, neu: Omit<Ausgabe, 'id' | 'eingetragenVon' | 'zeit'>) {
-  const ausgabe = {
-    ...neu,
-    id: crypto.randomUUID(),
-    eingetragenVon: ich,
-    zeit: zeitIso(new Date()),
-  };
-  setze({ ...zustand, ausgaben: [...zustand.ausgaben, ausgabe] });
-  sende(ich, { ausgabeId: ausgabe.id });
-}
-
-export function loescheAusgabe(id: string) {
-  setze({ ...zustand, ausgaben: zustand.ausgaben.filter((a) => a.id !== id) });
-}
 
 export function begleiche(
   ich: MitgliedId,
@@ -146,7 +121,6 @@ export function sende(
     sprache?: Sprache;
     antwortAuf?: string;
     terminId?: string;
-    ausgabeId?: string;
     zahlungId?: string;
   },
 ) {

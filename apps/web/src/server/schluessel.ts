@@ -70,6 +70,6 @@ export async function uebernimm(schluessel: Gruppenschluessel): Promise<boolean>
   // Was gerade lädt, hat den Speicher vielleicht noch ohne ihn gelesen.
   await abfragen.cancelQueries({ queryKey: ['schluessel'] });
   abfragen.setQueryData<Zugriff>(['schluessel'], { stand, schluessel });
-  void abfragen.invalidateQueries({ queryKey: ['chat'] });
+  for (const bereich of ['chat', 'geld']) void abfragen.invalidateQueries({ queryKey: [bereich] });
   return true;
 }

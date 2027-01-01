@@ -104,6 +104,8 @@ export interface Ausgabe {
   beleg?: Foto;
   eingetragenVon: MitgliedId;
   zeit: string;
+  /** Dieses Gerät kann den Titel nicht entschlüsseln. Er ist dann leer. */
+  unlesbar?: boolean;
 }
 
 export type Zahlungsart = 'bar' | 'paypal' | 'anders';

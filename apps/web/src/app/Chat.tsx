@@ -9,13 +9,21 @@ import { useChat, type Chat as ChatStand } from '@/chat/useChat';
 import { uhrzeit, wannText } from '@cdp/regeln/datum';
 import { anteile, euroText } from '@cdp/regeln/geld';
 import { mitglied, useMitglieder } from '@/domain/mitglieder';
-import { useZustand } from '@/domain/store';
+import { useAusgaben } from '@/domain/ausgaben';
 import { useTermine } from '@/domain/termine';
 import { useZugriff } from '@/server/schluessel';
 import { SERVER_FEHLT } from '@/server/zugang';
 import { antwortVon, festgelegterZeitraum, hatOffeneAntwort } from '@cdp/regeln/termine';
 import type { Ausgabe, Nachricht, Termin } from '@cdp/regeln/typen';
-import { Abstimmung, Antwortknoepfe, Bild, farbeVon, Ort, Rueckmeldung } from './bausteine';
+import {
+  Abstimmung,
+  Antwortknoepfe,
+  Ausgabentitel,
+  Bild,
+  farbeVon,
+  Ort,
+  Rueckmeldung,
+} from './bausteine';
 import { IM_TERMIN, SICHTBAR } from './bereiche';
 import { useBreit } from './breit';
 import { SoBekommstDuDenCode } from './Geraet';
@@ -47,11 +55,18 @@ function Inhalt() {
 function Geladen() {
   const nachrichten = useNachrichten();
   const termine = useTermine();
+  const ausgaben = useAusgaben();
   if (nachrichten.data && termine.data) {
-    // Karte und Termin laden getrennt. Beide zusammen zu zeigen, hält den Verlauf unten.
-    const ids = new Set(termine.data.map((t) => t.id));
-    const da = nachrichten.data.filter((n) => !n.terminId || ids.has(n.terminId));
-    return <Gespraech nachrichten={da} termine={termine.data} />;
+    // Auf die Ausgaben wartet der Chat nicht. Solange sie fehlen, fehlen nur ihre Zeilen.
+    const bezahlt = ausgaben.data ?? [];
+    // Karte und Termin laden getrennt, ebenso Zeile und Ausgabe. Beide zusammen zu zeigen, hält den
+    // Verlauf unten.
+    const ids = new Set([...termine.data, ...bezahlt].map((x) => x.id));
+    const da = nachrichten.data.filter((n) => {
+      const id = n.terminId ?? n.ausgabeId;
+      return !id || n.geloescht || ids.has(id);
+    });
+    return <Gespraech nachrichten={da} termine={termine.data} ausgaben={bezahlt} />;
   }
   return nachrichten.isError || termine.isError ? <Getrennt /> : null;
 }
@@ -90,9 +105,16 @@ function OhneZugang() {
   );
 }
 
-function Gespraech({ nachrichten, termine }: { nachrichten: Nachricht[]; termine: Termin[] }) {
+function Gespraech({
+  nachrichten,
+  termine,
+  ausgaben,
+}: {
+  nachrichten: Nachricht[];
+  termine: Termin[];
+  ausgaben: Ausgabe[];
+}) {
   const ich = useIch();
-  const { ausgaben } = useZustand();
   // Kommt jemand Neues erst nach seiner Nachricht an, steht dann doch der Name da.
   useMitglieder();
   const chat = useChat(ich, nachrichten);
@@ -256,7 +278,7 @@ function Blase({ chat, n, children }: { chat: ChatStand; n: Nachricht; children:
 function Ausgabezeile({ ausgabe: a }: { ausgabe?: Ausgabe }) {
   const ich = useIch();
   if (!a) return <p className="text-center text-[15px] text-soft">Ausgabe gelöscht</p>;
-  const meins = a.bezahltVon !== ich && anteile(a).find((t) => t.id === ich);
+  const meins = anteile(a).find((t) => t.id === ich);
   return (
     <Link
       to="/geld"
@@ -265,7 +287,8 @@ function Ausgabezeile({ ausgabe: a }: { ausgabe?: Ausgabe }) {
       <Wallet size={20} className="shrink-0 text-accent" />
       <span className="min-w-0 wrap-anywhere">
         {a.bezahltVon === ich ? 'Du hast' : `${mitglied(a.bezahltVon).name} hat`}{' '}
-        <span className="font-semibold">{euroText(a.betrag)}</span> bezahlt: {a.titel}
+        <span className="font-semibold">{euroText(a.betrag)}</span> bezahlt:{' '}
+        <Ausgabentitel ausgabe={a} />
         {meins && (
           <span className="block text-[15px] text-soft">Dein Anteil: {euroText(meins.betrag)}</span>
         )}

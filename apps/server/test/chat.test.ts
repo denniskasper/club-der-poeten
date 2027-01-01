@@ -4,6 +4,7 @@ import { once } from 'node:events';
 import {
   alsReaktion,
   stelleAmTermin,
+  stelleDerAusgabe,
   stelleDerReaktion,
   stelleImChat,
   type GesendeteNachricht,
@@ -158,7 +159,7 @@ it('bekommt weder Text noch Schlüssel zu sehen: nicht in der Leitung, in Adress
     vi.spyOn(aus, 'write').mockImplementation((text) => !!protokoll.push(text));
   onTestFinished(() => void vi.restoreAllMocks());
 
-  const { merle, schluessel, datenbank, port } = await gruppe();
+  const { merle, tarek, schluessel, datenbank, port } = await gruppe();
   // Schneidet jedes Byte mit, das beim Server ankommt, auch Adressen und Kopfzeilen.
   const leitung: Buffer[] = [];
   const zapfstelle = createServer((von) => {
@@ -186,14 +187,25 @@ it('bekommt weder Text noch Schlüssel zu sehen: nicht in der Leitung, in Adress
   expect(gesendet.status).toBe(201);
   const { id } = await json<GesendeteNachricht>(Promise.resolve(gesendet));
   expect((await reagiere(ueberLeitung, schluessel, id, ['😮'])).status).toBe(204);
+  const { id: ich } = await json<Ich>(merle.hole('/api/ich'));
+  const { id: tarekId } = await json<Ich>(tarek.hole('/api/ich'));
+  const ausgabe = randomUUID();
+  const titel = { titel: 'Seeblickzimmer' };
+  const eingetragen = await ueberLeitung.sende('POST', '/api/ausgaben', {
+    id: ausgabe,
+    inhalt: await verschluessle(schluessel, stelleDerAusgabe(ausgabe, ich), titel),
+    betrag: 4850,
+    bezahltVon: ich,
+    fuer: [ich, tarekId],
+  });
+  expect(eingetragen.status).toBe(201);
   const termin = randomUUID();
   const treffen = { id: termin, titel: 'Zelten', tag: '2031-05-10', uhrzeit: '18:00' };
   expect((await merle.sende('POST', '/api/termine', treffen)).status).toBe(201);
   const kommentar = 'Der Schatz liegt unterm Ahornbaum';
   const kommentiere = async () => {
     const id = randomUUID();
-    const ich = await json<Ich>(merle.hole('/api/ich'));
-    const stelle = stelleAmTermin(termin, id, ich.id);
+    const stelle = stelleAmTermin(termin, id, ich);
     const inhalt = await verschluessle(schluessel, stelle, { text: kommentar });
     return ueberLeitung.sende('POST', `/api/termine/${termin}/kommentare`, { id, inhalt });
   };
@@ -224,7 +236,7 @@ it('bekommt weder Text noch Schlüssel zu sehen: nicht in der Leitung, in Adress
   };
   // Die Probe greift: Verschlüsselt ist alles überall angekommen, und es gab ein Protokoll.
   const verschluesselt = [...angekommen.matchAll(/"daten":"([\w-]+)"/g)];
-  expect(verschluesselt).toHaveLength(3);
+  expect(verschluesselt).toHaveLength(4);
   for (const [, daten] of verschluesselt) expect(gesehen.datenbank).toContain(daten);
   expect(gesehen.protokoll).toContain('42P01');
   expect(gesehen.protokoll).toMatch(/chat\.ts:\d+/);
@@ -237,6 +249,7 @@ it('bekommt weder Text noch Schlüssel zu sehen: nicht in der Leitung, in Adress
     '😮',
     kommentar,
     'Ahornbaum',
+    'Seeblickzimmer',
     schluessel.geheimnis,
   ].flatMap((wort) => [
     wort,
