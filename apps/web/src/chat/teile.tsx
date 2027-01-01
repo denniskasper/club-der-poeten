@@ -10,13 +10,12 @@ import {
 import { TEXT_HOECHSTENS } from '@cdp/regeln/schnittstelle';
 import { IM_CHAT } from '@/app/bereiche';
 import { mitglied } from '@/domain/mitglieder';
-import { sende } from '@/domain/store';
 import type { Nachricht } from '@cdp/regeln/typen';
 import { FOTO_FEHLER, verkleinere, type Bilddatei } from '@/foto';
 import { Vorschau } from './Foto';
 import { EMOJIS, loescheFuerAlle, loescheFuerMich, reagiere, useZitierte } from './nachrichten';
 import { sendeNachricht } from './postausgang';
-import { Aufnahmeleiste } from './Sprache';
+import { Aufnahmeleiste, halteAlleAn } from './Sprache';
 import { useAufnahme } from './useAufnahme';
 import type { Chat } from './useChat';
 
@@ -290,12 +289,29 @@ export function Eingabe({
   const textfeld = useRef<HTMLTextAreaElement>(null);
   const bereit = !!text.trim() || !!foto;
   const aufnahme = useAufnahme();
+  const mikrofon = useRef<HTMLButtonElement>(null);
+  const nimmtAuf = !!aufnahme.stand;
+  const nahmAuf = useRef(false);
+  useEffect(() => {
+    // Die Aufnahmeleiste ist gerade verschwunden, vielleicht mit dem Fokus.
+    if (nahmAuf.current && !nimmtAuf && document.activeElement === document.body)
+      mikrofon.current?.focus({ preventScroll: true });
+    nahmAuf.current = nimmtAuf;
+  }, [nimmtAuf]);
+  const mikrofonAn = nimmtAuf && !aufnahme.stand?.ende;
+  const { setNimmtAuf } = chat;
+  useEffect(() => {
+    // Während der Frage nach dem Mikrofon ließ sich noch etwas abspielen.
+    if (mikrofonAn) halteAlleAn();
+    setNimmtAuf(mikrofonAn);
+  }, [mikrofonAn, setNimmtAuf]);
   const hinweis = fehler || aufnahme.fehler || chat.fehler;
 
   function abschicken() {
     if (!bereit || verkleinert) return;
     const antwortAuf = chat.antwortAuf?.id;
     setFehler('');
+    aufnahme.vergissFehler();
     chat.vergissFehler();
     setText('');
     chat.setAntwortAuf(undefined);
@@ -306,10 +322,11 @@ export function Eingabe({
 
   async function sendeAufnahme() {
     const antwortAuf = chat.antwortAuf?.id;
-    const sprache = await aufnahme.beende();
-    if (!sprache) return;
-    sende(chat.ich, { sprache, antwortAuf });
+    const ton = await aufnahme.beende();
+    if (!ton) return;
+    chat.vergissFehler();
     chat.setAntwortAuf(undefined);
+    sendeNachricht(chat.ich, { ton, antwortAuf });
   }
 
   function oeffne(auswahl: HTMLInputElement) {
@@ -442,7 +459,7 @@ export function Eingabe({
           }}
         />
         {/* Ohne Text gibt es nichts zu senden, dann nimmt derselbe Platz auf. */}
-        {bereit || !IM_CHAT.sprache ? (
+        {bereit || verkleinert || !IM_CHAT.sprache ? (
           <button
             key="senden"
             type="submit"
@@ -455,11 +472,14 @@ export function Eingabe({
         ) : (
           <button
             key="aufnehmen"
+            ref={mikrofon}
             type="button"
             aria-label="Sprachnachricht aufnehmen"
             className={`grid h-11 min-w-11 shrink-0 place-items-center ${senden}`}
             onClick={() => {
               setFehler('');
+              chat.vergissFehler();
+              halteAlleAn();
               void aufnahme.starte();
             }}
           >

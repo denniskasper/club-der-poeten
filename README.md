@@ -51,9 +51,9 @@ eine Änderung, lädt die App alles Geladene neu, denn auch weiter oben kann jem
 löschen. In Playwright legt `server.schreibeAls(…)` auch tausende auf einmal an.
 
 Eigene Nachrichten gehen über `src/chat/postausgang.ts` hinaus. Bis der Server sie bestätigt, liegen
-sie verschlüsselt auf dem Gerät, Fotos daneben in `src/geraet/fotoablage.ts`. Ausgaben und
-Terminkarten zählen beim Ungelesenen mit. Solange eine davon noch nicht geladen ist, gilt nichts als
-gelesen.
+sie verschlüsselt auf dem Gerät, Fotos und Aufnahmen daneben in `src/geraet/dateiablage.ts`.
+Ausgaben und Terminkarten zählen beim Ungelesenen mit. Solange eine davon noch nicht geladen ist,
+gilt nichts als gelesen.
 
 Zeitabhängiges im Server fragt `uhr.jetzt()`, nie `new Date()`. In Playwright stellt
 `server.stelleUhr(…)` diese Uhr, in Servertests `PUT /api/test/uhr`.
@@ -87,10 +87,10 @@ Inhalte und E-Mail-Adressen enthalten.
 
 ## Verschlüsseln
 
-Texte, Fotos und Reaktionen im Chat, Kommentare, die Titel von Ausgaben und der Freitext zur
-Zahlungsart kann der Server nicht lesen. Der Schlüssel entsteht in der App des ersten Mitglieds,
-liegt in `src/geraet/schluesselspeicher.ts` und wandert als QR-Code auf andere Geräte. Der Server
-kennt davon Version und Kennung.
+Texte, Fotos, Sprachnachrichten und Reaktionen im Chat, Kommentare, die Titel von Ausgaben und der
+Freitext zur Zahlungsart kann der Server nicht lesen. Der Schlüssel entsteht in der App des ersten
+Mitglieds, liegt in `src/geraet/schluesselspeicher.ts` und wandert als QR-Code auf andere Geräte. Der
+Server kennt davon Version und Kennung.
 
 Für jedes Mitglied bewahrt der Server außerdem den Schlüssel auf, verschlüsselt mit dessen
 Wiederherstellungscode. Den Code erzeugt und prüft `@cdp/regeln/wiederherstellung` auf dem Gerät, der
@@ -103,8 +103,8 @@ Für einen weiteren verschlüsselten Inhalt verschlüsselt die App mit `verschlu
 `alsReaktion` füllt sie deshalb auf.
 
 Fotos und andere Dateien gehen verschlüsselt und getrennt vom Inhalt zum Server, jede mit
-höchstens `DATEI_HOECHSTENS` Bytes. Sprachnachrichten, Belege und Nachweise können
-denselben Weg benutzen:
+höchstens `DATEI_HOECHSTENS` Bytes. Sprachnachrichten nehmen denselben Weg, und Belege und Nachweise
+können ihn auch benutzen:
 
 1. Die App verschlüsselt mit `packe(id, blob)` aus `src/server/dateien.ts` und lädt das Paket mit
    `ladeHoch(…)` hoch. Den `Dateiverweis` daraus legt sie in den verschlüsselten Inhalt. Daneben

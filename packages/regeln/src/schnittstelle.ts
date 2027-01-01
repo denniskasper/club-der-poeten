@@ -122,9 +122,10 @@ export interface Ungelesen {
 }
 
 export interface Nachrichteninhalt {
-  /** Leer, wenn ein Foto allein steht. */
+  /** Leer, wenn ein Foto allein steht, und immer bei einer Sprachnachricht. */
   text: string;
   foto?: Fotoinhalt;
+  sprache?: Sprachinhalt;
 }
 
 /**
@@ -144,6 +145,15 @@ export interface Fotoinhalt {
   datei: Dateiverweis;
   breite: number;
   hoehe: number;
+}
+
+/** Mit Dauer und Lautstärke, damit beides schon vor dem Laden zu sehen ist. */
+export interface Sprachinhalt {
+  datei: Dateiverweis;
+  /** In Sekunden. */
+  dauer: number;
+  /** Lautstärke über die Zeit, von 0 bis 100. */
+  pegel: number[];
 }
 
 /** So viele Bytes darf eine verschlüsselte Datei höchstens haben. */

@@ -158,7 +158,7 @@ test('ein Foto kommt verkleinert, verschlüsselt und ohne Aufnahmeort an, bis ma
   await expect(vorschau(page)).toBeVisible();
   await page.getByRole('button', { name: 'Foto entfernen' }).click();
   await expect(vorschau(page)).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Senden', exact: true })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Senden', exact: true })).toHaveCount(0);
   expect(hochgeladen).toEqual([]);
 
   await waehle(page, original);
@@ -324,7 +324,7 @@ test('während des Hochladens steht das Foto schon im Verlauf, und man kann weit
   await expect(wirdGesendet(page)).toBeVisible();
   await istGeladen(page);
   await expect(vorschau(page)).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Senden', exact: true })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Senden', exact: true })).toHaveCount(0);
   await expect.poll(() => uploads).toBe(1);
   const bild = (await geladen(page).elementHandle())!;
   const adresse = await bild.getAttribute('src');
@@ -435,5 +435,5 @@ test('was kein Bild ist, wird erklärt und nicht gesendet', async ({ page }) => 
   await waehle(page, Buffer.from('kein Bild'), 'notiz.jpg');
   await expect(page.getByRole('alert')).toContainText('lässt sich nicht öffnen');
   await expect(vorschau(page)).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Senden', exact: true })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Senden', exact: true })).toHaveCount(0);
 });

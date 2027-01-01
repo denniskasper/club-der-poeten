@@ -35,8 +35,8 @@ export const IM_GELD: Record<'belege' | 'nachweise' | 'imChat', boolean> = {
   imChat: false,
 };
 
-/** Was der Chat schon kann. Der Rest folgt dem Prototyp, ist aber noch nicht mit dem Server verbunden. */
+/** Was der Chat neben Texten kann. */
 export const IM_CHAT: Record<'fotos' | 'sprache', boolean> = {
   fotos: true,
-  sprache: false,
+  sprache: true,
 };

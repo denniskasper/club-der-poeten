@@ -55,13 +55,14 @@ export async function lies<T>(
   }
 }
 
-/** Gelöschtes bleibt auch nicht im Speicher dieses Geräts, ebenso wenig ein Foto darin. */
+/** Gelöschtes bleibt auch nicht im Speicher dieses Geräts, ebenso wenig Foto oder Aufnahme darin. */
 export function vergiss(anfang: string) {
   for (const [stelle, { klar }] of gelesen) {
     if (!stelle.startsWith(anfang)) continue;
     gelesen.delete(stelle);
-    const { foto } = klar as Partial<Nachrichteninhalt>;
+    const { foto, sprache } = klar as Partial<Nachrichteninhalt>;
     if (foto) vergissDatei(foto.datei.id);
+    if (sprache) vergissDatei(sprache.datei.id);
   }
 }
 
@@ -101,7 +102,9 @@ async function alsNachricht(
     ...n,
     antwortAuf,
     reaktionen: await liesReaktionen(schluessel, gesendet),
-    ...(klar ? { text: klar.text || undefined, foto: klar.foto } : { unlesbar: true }),
+    ...(klar
+      ? { text: klar.text || undefined, foto: klar.foto, sprache: klar.sprache }
+      : { unlesbar: true }),
   };
 }
 

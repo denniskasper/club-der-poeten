@@ -18,8 +18,8 @@ export type Eintrag =
       anfang: boolean;
       /** Fehlt, sobald der Server die Nachricht hat. */
       ungesendet?: 'unterwegs' | 'gescheitert';
-      /** Das Foto, solange es nur auf diesem Gerät liegt. */
-      bild?: Blob;
+      /** Foto oder Aufnahme, solange sie nur auf diesem Gerät liegen. */
+      datei?: Blob;
     };
 
 const minuten = (a: string, b: string) => (Date.parse(b) - Date.parse(a)) / 60_000;
@@ -31,6 +31,7 @@ export function useChat(ich: MitgliedId, daten: Verlauf, frisch: boolean) {
   const [aktiv, setAktiv] = useState<string>();
   const [antwortAuf, setAntwortAuf] = useState<string>();
   const [fehler, setFehler] = useState('');
+  const [nimmtAuf, setNimmtAuf] = useState(false);
   /** Dorthin geht es, sobald die Nachricht im Verlauf steht. */
   const [ziel, setZiel] = useState<string>();
   const ungesendete = useUngesendete(ich, nachrichten);
@@ -211,7 +212,7 @@ export function useChat(ich: MitgliedId, daten: Verlauf, frisch: boolean) {
   }
   /** Ist die erste neue für dieses Mitglied gelöscht, steht die Linie vor der nächsten. */
   let linieFehlt = false;
-  const reiheEin = (n: Nachricht, ungesendet?: 'unterwegs' | 'gescheitert', bild?: Blob) => {
+  const reiheEin = (n: Nachricht, ungesendet?: 'unterwegs' | 'gescheitert', datei?: Blob) => {
     const tag = n.zeit.slice(0, 10);
     const neuerTag = vorher?.zeit.slice(0, 10) !== tag;
     if (neuerTag) eintraege.push({ typ: 'tag', id: `tag-${tag}`, text: verlaufTagText(tag) });
@@ -225,7 +226,7 @@ export function useChat(ich: MitgliedId, daten: Verlauf, frisch: boolean) {
       !!(vorher.terminId ?? vorher.ausgabeId ?? vorher.zahlungId) ||
       !!(n.terminId ?? n.ausgabeId ?? n.zahlungId) ||
       minuten(vorher.zeit, n.zeit) > 10;
-    eintraege.push({ typ: 'nachricht', id: n.id, nachricht: n, anfang, ungesendet, bild });
+    eintraege.push({ typ: 'nachricht', id: n.id, nachricht: n, anfang, ungesendet, datei });
     vorher = n;
   };
   for (const n of nachrichten) {
@@ -234,9 +235,9 @@ export function useChat(ich: MitgliedId, daten: Verlauf, frisch: boolean) {
   }
   linieFehlt = false;
   // Ungesendetes steht immer unten, auch wenn es älter ist als das, was andere geschrieben haben.
-  for (const { nachricht: n, gescheitert, foto } of ungesendete) {
+  for (const { nachricht: n, gescheitert, foto, ton } of ungesendete) {
     const zeit = vorher && vorher.zeit > n.zeit ? vorher.zeit : n.zeit;
-    reiheEin({ ...n, zeit }, gescheitert ? 'gescheitert' : 'unterwegs', foto?.blob);
+    reiheEin({ ...n, zeit }, gescheitert ? 'gescheitert' : 'unterwegs', (foto ?? ton)?.blob);
   }
 
   return {
@@ -259,6 +260,9 @@ export function useChat(ich: MitgliedId, daten: Verlauf, frisch: boolean) {
     /** Immer auf dem neuesten Stand, auch wenn sie inzwischen jemand gelöscht hat. */
     antwortAuf: beantwortete ?? nachgeladen,
     setAntwortAuf,
+    /** Das Mikrofon ist an. Solange spielt nichts ab, sonst wäre es mit auf der Aufnahme. */
+    nimmtAuf,
+    setNimmtAuf,
     fehler,
     versuche,
     vergissFehler: () => setFehler(''),
