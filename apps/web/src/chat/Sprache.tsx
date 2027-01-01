@@ -1,7 +1,9 @@
-import { ArrowUp, Pause, Play, Trash2 } from 'lucide-react';
-import { useRef, useState } from 'react';
-import type { Sprache } from '@cdp/regeln/typen';
-import { HOECHSTENS, zuBalken } from './useAufnahme';
+import { ArrowUp, LoaderCircle, Pause, Play, Trash2 } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import type { Sprachinhalt } from '@cdp/regeln/schnittstelle';
+import { useAdresse, useDatei } from '@/server/dateien';
+import { useNah } from './Foto';
+import { HOECHSTENS, zuBalken, type Aufnahmestand } from './useAufnahme';
 
 const zeitText = (sekunden: number) =>
   `${Math.floor(sekunden / 60)}:${String(Math.floor(sekunden) % 60).padStart(2, '0')}`;
@@ -21,13 +23,22 @@ function Balken({ pegel, anteil }: { pegel: number[]; anteil: number }) {
   );
 }
 
+/** Was zuletzt gestartet wurde. Nur das darf noch loslegen, wenn es erst laden musste. */
+let dran: HTMLAudioElement | null = null;
+
+/** Es läuft immer nur eine, und beim Aufnehmen keine. */
+export function halteAlleAn() {
+  dran = null;
+  document.querySelectorAll('audio').forEach((a) => a.pause());
+}
+
 /** Der runde Knopf spielt ab, der Rest öffnet wie bei jeder Nachricht das Menü. */
 export function Abspieler({
   sprache,
   offen,
   umschalten,
 }: {
-  sprache: Sprache;
+  sprache: Sprachinhalt;
   offen: boolean;
   umschalten: () => void;
 }) {
@@ -35,39 +46,70 @@ export function Abspieler({
   const [laeuft, setLaeuft] = useState(false);
   const [stelle, setStelle] = useState(0);
   const [fehler, setFehler] = useState(false);
-  const { src, dauer, pegel } = sprache;
+  /** Angetippt, aber die Aufnahme lädt noch. */
+  const [wartet, setWartet] = useState(false);
+  const { datei, dauer, pegel } = sprache;
+  // Schon vor dem Antippen geladen: Das iPhone spielt nur ab, was direkt danach beginnt.
+  const [platz, nah] = useNah<HTMLDivElement>();
+  const { data, isError, failureCount } = useDatei(datei, nah);
+  const src = useAdresse(data);
+  const laedt = wartet && !src && !isError;
 
-  async function schalte() {
-    const el = ton.current!;
-    if (!el.paused) return el.pause();
-    // Es spricht immer nur eine Person.
-    document.querySelectorAll('audio').forEach((a) => a !== el && a.pause());
+  async function spiele() {
     try {
-      await el.play();
+      await ton.current!.play();
       setFehler(false);
     } catch (grund) {
-      // Schnelles Pausieren bricht das Starten ab, das ist kein Fehler.
-      if (!(grund instanceof DOMException && grund.name === 'AbortError')) setFehler(true);
+      // Schnelles Pausieren bricht das Starten ab, und nach langem Laden will der Browser noch
+      // einmal angetippt werden. Beides ist kein Fehler.
+      const name = grund instanceof DOMException ? grund.name : '';
+      if (!['AbortError', 'NotAllowedError'].includes(name)) setFehler(true);
     }
   }
 
+  function schalte() {
+    const el = ton.current!;
+    if (!el.paused) return el.pause();
+    halteAlleAn();
+    if (laedt) return setWartet(false);
+    dran = el;
+    if (src) void spiele();
+    else setWartet(true);
+  }
+
+  useEffect(() => {
+    if (!src || !wartet) return;
+    setWartet(false);
+    if (dran === ton.current) void spiele();
+  }, [src, wartet]);
+
+  const hinweis = isError
+    ? 'Diese Sprachnachricht lässt sich nicht abspielen.'
+    : fehler
+      ? 'Dieser Browser kann die Aufnahme nicht abspielen.'
+      : wartet && failureCount > 0 && 'Die Sprachnachricht lädt, sobald das Netz besser ist.';
+
   return (
-    <div className="w-68 max-w-full">
+    <div ref={platz} className="w-68 max-w-full">
       <div className="flex items-center">
         <button
           type="button"
           aria-label={laeuft ? 'Pause' : 'Sprachnachricht abspielen'}
+          aria-busy={laedt}
           className="m-2 mr-0 grid size-11 shrink-0 place-items-center rounded-full bg-accent text-on-accent active:scale-95"
           onClick={schalte}
         >
           {laeuft ? (
             <Pause size={20} fill="currentColor" />
+          ) : laedt ? (
+            <LoaderCircle size={20} className="animate-spin" />
           ) : (
             <Play size={20} fill="currentColor" className="ml-0.5" />
           )}
         </button>
         <button
           type="button"
+          aria-haspopup="dialog"
           aria-expanded={offen}
           aria-label={`Sprachnachricht, ${dauer} ${dauer === 1 ? 'Sekunde' : 'Sekunden'}`}
           className="flex h-15 min-w-0 flex-1 items-center gap-3 pr-4 pl-3 hover:bg-tint/8"
@@ -79,9 +121,9 @@ export function Abspieler({
           </span>
         </button>
       </div>
-      {fehler && (
+      {hinweis && (
         <p role="alert" className="px-4 pb-3 text-[15px]">
-          Dieser Browser kann die Aufnahme nicht abspielen.
+          {hinweis}
         </p>
       )}
       <audio
@@ -102,43 +144,54 @@ export function Abspieler({
 /** Ersetzt beim Aufnehmen das Textfeld. */
 export function Aufnahmeleiste({
   stand,
+  sendet,
   verwirf,
   sende,
   feld,
   senden,
 }: {
-  stand: { sekunden: number; pegel: number[]; voll: boolean };
+  stand: Aufnahmestand;
+  sendet: boolean;
   verwirf: () => void;
   sende: () => void;
   feld: string;
   senden: string;
 }) {
+  const leiste = useRef<HTMLDivElement>(null);
+  // Der Mikrofonknopf ist gerade verschwunden. Mit Tastatur und Screenreader geht es hier weiter.
+  useEffect(() => leiste.current?.focus({ preventScroll: true }), []);
   const leer = Array.from({ length: 36 - stand.pegel.length }, () => 0);
   // Fester Maßstab, sonst sähe auch Stille laut aus.
   const pegel = stand.pegel.length ? stand.pegel.map((p) => Math.min(100, p * 400)) : zuBalken([]);
   return (
     <div data-entwurf>
-      {stand.voll && (
-        <p role="status" className="pb-2 text-[15px]">
-          Mehr als {HOECHSTENS / 60} Minuten gehen nicht. Schick die Aufnahme ab oder lösche sie.
-        </p>
-      )}
+      <p role="status" className="text-[15px] not-empty:pb-2">
+        {sendet
+          ? 'Sprachnachricht wird gesendet …'
+          : stand.ende === 'voll'
+            ? `Mehr als ${HOECHSTENS / 60} Minuten gehen nicht. Schick die Aufnahme ab oder lösche sie.`
+            : stand.ende === 'unterbrochen' &&
+              'Die Aufnahme wurde unterbrochen. Schick sie ab oder lösche sie.'}
+      </p>
       <div className="flex items-center gap-2">
         <button
           type="button"
           aria-label="Aufnahme löschen"
-          className="grid size-11 shrink-0 place-items-center rounded-full text-soft"
+          disabled={sendet}
+          className="grid size-11 shrink-0 place-items-center rounded-full text-soft disabled:opacity-40"
           onClick={verwirf}
         >
           <Trash2 size={22} />
         </button>
         <div
+          ref={leiste}
           role="group"
-          aria-label="Aufnahme läuft"
-          className={`flex h-11 min-w-0 flex-1 items-center gap-3 ${feld}`}
+          tabIndex={-1}
+          aria-label={stand.ende ? 'Aufnahme beendet' : 'Aufnahme läuft'}
+          className={`flex h-11 min-w-0 flex-1 items-center gap-3 outline-none ${feld}`}
         >
           <span
-            className={`size-2.5 shrink-0 rounded-full bg-aufnahme ${stand.voll ? '' : 'animate-pulse'}`}
+            className={`size-2.5 shrink-0 rounded-full bg-aufnahme ${stand.ende ? '' : 'animate-pulse'}`}
           />
           <span className="tabular-nums">{zeitText(stand.sekunden)}</span>
           <Balken pegel={[...leer, ...pegel].slice(-36)} anteil={0} />
@@ -146,7 +199,8 @@ export function Aufnahmeleiste({
         <button
           type="button"
           aria-label="Sprachnachricht senden"
-          className={`grid size-11 shrink-0 place-items-center ${senden}`}
+          disabled={sendet}
+          className={`grid size-11 shrink-0 place-items-center disabled:opacity-40 ${senden}`}
           onClick={sende}
         >
           <ArrowUp size={20} />

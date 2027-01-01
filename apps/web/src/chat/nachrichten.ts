@@ -16,6 +16,7 @@ import { abfragen, frage, sende } from '@/server/anfrage';
 import type { Bilddatei } from '@/foto';
 import { ladeHoch, vergissDatei } from '@/server/dateien';
 import { aktuellerSchluessel } from '@/server/schluessel';
+import type { Tondatei } from './useAufnahme';
 
 /** In dieser Reihenfolge stehen sie im Menü und unter jeder Nachricht. */
 export const EMOJIS = ['👍', '❤️', '😂', '😍', '😮', '🎉'];
@@ -69,8 +70,8 @@ async function alsNachricht(
     for (const [stelle, { klar }] of gelesen) {
       if (!stelle.startsWith(`chat/${id}/`)) continue;
       gelesen.delete(stelle);
-      const { foto } = klar as Partial<Nachrichteninhalt>;
-      if (foto) vergissDatei(foto.datei.id);
+      const { foto, sprache } = klar as Partial<Nachrichteninhalt>;
+      for (const { datei } of [foto, sprache].filter((i) => !!i)) vergissDatei(datei.id);
     }
     return { ...n, geloescht: true, versteckt };
   }
@@ -80,7 +81,9 @@ async function alsNachricht(
     ...n,
     antwortAuf,
     reaktionen: await liesReaktionen(schluessel, gesendet),
-    ...(klar ? { text: klar.text || undefined, foto: klar.foto } : { unlesbar: true }),
+    ...(klar
+      ? { text: klar.text || undefined, foto: klar.foto, sprache: klar.sprache }
+      : { unlesbar: true }),
   };
 }
 
@@ -123,13 +126,20 @@ const nachladen = () => void abfragen.invalidateQueries({ queryKey: ['chat'] });
 export async function sendeNachricht(
   ich: MitgliedId,
   id: string,
-  { text, foto, antwortAuf }: { text: string; foto?: Bilddatei; antwortAuf?: string },
+  {
+    text = '',
+    foto,
+    ton,
+    antwortAuf,
+  }: { text?: string; foto?: Bilddatei; ton?: Tondatei; antwortAuf?: string },
 ) {
-  // Das Foto trägt dieselbe Kennung. So gehört auch ein zweiter Versuch zur selben Nachricht.
-  const datei = foto && (await ladeHoch(id, foto.blob));
+  // Die Datei trägt dieselbe Kennung. So gehört auch ein zweiter Versuch zur selben Nachricht.
+  const blob = foto?.blob ?? ton?.blob;
+  const datei = blob && (await ladeHoch(id, blob));
   const klar: Nachrichteninhalt = {
     text,
     ...(foto && datei && { foto: { datei, breite: foto.breite, hoehe: foto.hoehe } }),
+    ...(ton && datei && { sprache: { datei, dauer: ton.dauer, pegel: ton.pegel } }),
   };
   const stelle = stelleImChat(id, ich, antwortAuf);
   const inhalt = await verschluessle(aktuellerSchluessel(), stelle, klar);

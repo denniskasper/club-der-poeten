@@ -1,15 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { zeitIso } from '@cdp/regeln/datum';
 import type { Schuld } from '@cdp/regeln/geld';
-import type {
-  Ausgabe,
-  Foto,
-  MitgliedId,
-  Nachricht,
-  Termin,
-  Zahlung,
-  Sprache,
-} from '@cdp/regeln/typen';
+import type { Ausgabe, Foto, MitgliedId, Nachricht, Termin, Zahlung } from '@cdp/regeln/typen';
 
 // Platzhalter für den Server: anfangs leer, und nach dem Neuladen ist alles weg. Jeder Bereich
 // ersetzt seinen Teil durch Anfragen an den Server, bevor er in `bereiche.ts` sichtbar wird.
@@ -143,7 +135,6 @@ export function sende(
   ich: MitgliedId,
   inhalt: {
     text?: string;
-    sprache?: Sprache;
     antwortAuf?: string;
     terminId?: string;
     ausgabeId?: string;

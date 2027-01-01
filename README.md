@@ -66,8 +66,8 @@ Inhalte und E-Mail-Adressen enthalten.
 
 ## Verschlüsseln
 
-Texte, Fotos und Reaktionen im Chat sowie Kommentare kann der Server nicht lesen. Der Schlüssel
-entsteht in der App des ersten Mitglieds, liegt in `src/geraet/schluesselspeicher.ts` und wandert als
+Texte, Fotos, Sprachnachrichten und Reaktionen im Chat sowie Kommentare kann der Server nicht lesen.
+Der Schlüssel entsteht in der App des ersten Mitglieds, liegt in `src/geraet/schluesselspeicher.ts` und wandert als
 QR-Code auf andere Geräte. Der Server kennt davon Version und Kennung.
 
 Für jedes Mitglied bewahrt der Server außerdem den Schlüssel auf, verschlüsselt mit dessen
@@ -81,8 +81,8 @@ Für einen weiteren verschlüsselten Inhalt verschlüsselt die App mit `verschlu
 `alsReaktion` füllt sie deshalb auf.
 
 Fotos und andere Dateien gehen verschlüsselt und getrennt vom Inhalt zum Server, jede mit
-höchstens `DATEI_HOECHSTENS` Bytes. Sprachnachrichten, Belege und Nachweise können
-denselben Weg benutzen:
+höchstens `DATEI_HOECHSTENS` Bytes. Sprachnachrichten nehmen denselben Weg, und Belege und Nachweise
+können ihn auch benutzen:
 
 1. Die App lädt mit `ladeHoch(id, blob)` aus `src/server/dateien.ts` hoch und legt den
    `Dateiverweis`, den sie zurückbekommt, in den verschlüsselten Inhalt. Daneben nennt sie dem Server

@@ -10,7 +10,6 @@ import {
 import { TEXT_HOECHSTENS } from '@cdp/regeln/schnittstelle';
 import { IM_CHAT } from '@/app/bereiche';
 import { mitglied } from '@/domain/mitglieder';
-import { sende } from '@/domain/store';
 import type { Nachricht } from '@cdp/regeln/typen';
 import { FOTO_FEHLER, verkleinere, type Bilddatei } from '@/foto';
 import { Vorschau } from './Foto';
@@ -22,7 +21,7 @@ import {
   sendeNachricht,
   useZitierte,
 } from './nachrichten';
-import { Aufnahmeleiste } from './Sprache';
+import { Aufnahmeleiste, halteAlleAn } from './Sprache';
 import { useAufnahme } from './useAufnahme';
 import type { Chat } from './useChat';
 
@@ -296,6 +295,16 @@ export function Eingabe({
   const textfeld = useRef<HTMLTextAreaElement>(null);
   const bereit = !!text.trim() || !!foto;
   const aufnahme = useAufnahme();
+  const [sendetAufnahme, setSendetAufnahme] = useState(false);
+  const mikrofon = useRef<HTMLButtonElement>(null);
+  const nimmtAuf = !!aufnahme.stand;
+  const nahmAuf = useRef(false);
+  useEffect(() => {
+    // Die Aufnahmeleiste ist gerade verschwunden, vielleicht mit dem Fokus.
+    if (nahmAuf.current && !nimmtAuf && document.activeElement === document.body)
+      mikrofon.current?.focus({ preventScroll: true });
+    nahmAuf.current = nimmtAuf;
+  }, [nimmtAuf]);
   const hinweis = fehler || aufnahme.fehler || chat.fehler;
 
   const [laeuft, setLaeuft] = useState(false);
@@ -317,6 +326,7 @@ export function Eingabe({
     const id = dasselbe ? alt.id : crypto.randomUUID();
     setLaeuft(true);
     setFehler('');
+    aufnahme.vergissFehler();
     chat.vergissFehler();
     setText('');
     chat.setAntwortAuf(undefined);
@@ -338,11 +348,22 @@ export function Eingabe({
   }
 
   async function sendeAufnahme() {
+    if (sendetAufnahme) return;
     const antwortAuf = chat.antwortAuf?.id;
-    const sprache = await aufnahme.beende();
-    if (!sprache) return;
-    sende(chat.ich, { sprache, antwortAuf });
-    chat.setAntwortAuf(undefined);
+    setSendetAufnahme(true);
+    setFehler('');
+    chat.vergissFehler();
+    try {
+      const fertig = await aufnahme.beende();
+      if (!fertig) return;
+      await sendeNachricht(chat.ich, fertig.id, { ton: fertig.ton, antwortAuf });
+      aufnahme.verwirf();
+      chat.setAntwortAuf((a) => (a === antwortAuf ? undefined : a));
+    } catch {
+      setFehler('Die Sprachnachricht wurde nicht gesendet. Versuche es gleich noch einmal.');
+    } finally {
+      setSendetAufnahme(false);
+    }
   }
 
   function oeffne(auswahl: HTMLInputElement) {
@@ -414,7 +435,11 @@ export function Eingabe({
       {aufnahme.stand && (
         <Aufnahmeleiste
           stand={aufnahme.stand}
-          verwirf={aufnahme.verwirf}
+          sendet={sendetAufnahme}
+          verwirf={() => {
+            setFehler('');
+            aufnahme.verwirf();
+          }}
           sende={sendeAufnahme}
           feld={feld}
           senden={senden}
@@ -476,7 +501,7 @@ export function Eingabe({
           }}
         />
         {/* Ohne Text gibt es nichts zu senden, dann nimmt derselbe Platz auf. */}
-        {bereit || !IM_CHAT.sprache ? (
+        {bereit || verkleinert || !IM_CHAT.sprache ? (
           <button
             key="senden"
             type="submit"
@@ -489,11 +514,14 @@ export function Eingabe({
         ) : (
           <button
             key="aufnehmen"
+            ref={mikrofon}
             type="button"
             aria-label="Sprachnachricht aufnehmen"
             className={`grid h-11 min-w-11 shrink-0 place-items-center ${senden}`}
             onClick={() => {
               setFehler('');
+              chat.vergissFehler();
+              halteAlleAn();
               void aufnahme.starte();
             }}
           >

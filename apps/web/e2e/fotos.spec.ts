@@ -133,7 +133,7 @@ test('ein Foto kommt verkleinert, verschlüsselt und ohne Aufnahmeort an, bis ma
   await expect(vorschau(page)).toBeVisible();
   await page.getByRole('button', { name: 'Foto entfernen' }).click();
   await expect(vorschau(page)).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Senden' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Senden' })).toHaveCount(0);
   expect(hochgeladen).toEqual([]);
 
   await waehle(page, original);
@@ -344,5 +344,5 @@ test('was kein Bild ist, wird erklärt und nicht gesendet', async ({ page }) => 
   await waehle(page, Buffer.from('kein Bild'), 'notiz.jpg');
   await expect(page.getByRole('alert')).toContainText('lässt sich nicht öffnen');
   await expect(vorschau(page)).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Senden' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Senden' })).toHaveCount(0);
 });
