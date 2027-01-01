@@ -405,8 +405,8 @@ it('stellt eine Zahlung erst nach dem zweiten Widerspruch und nur einmal in den 
 
   // Die Karte gehört zur Zahlung: Niemand löscht sie für alle oder reagiert darauf.
   const pfad = `/api/nachrichten/${alle[0]!.id}`;
-  const absender = alle[0]!.von === ids.tarek ? tarek : merle;
-  expect((await absender.sende('DELETE', pfad)).status).toBe(409);
+  const bittsteller = alle[0]!.von === ids.tarek ? tarek : merle;
+  expect((await bittsteller.sende('DELETE', pfad)).status).toBe(409);
   const inhalt = { version: 1, daten: 'x'.repeat(40) };
   expect((await ida.sende('PUT', `${pfad}/reaktion`, { inhalt })).status).toBe(409);
 

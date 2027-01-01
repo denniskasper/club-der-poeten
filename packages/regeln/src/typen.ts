@@ -127,6 +127,8 @@ export interface Zahlung {
   ablehnungen?: number;
   /** Fehlt für Unbeteiligte, solange die Zahlung nicht im Chat steht. */
   nachweis?: Fotoinhalt;
+  /** Es gibt einen Nachweis, aber dieses Gerät kann ihn nicht entschlüsseln. */
+  nachweisUnlesbar?: boolean;
   /** Eins der beiden Mitglieder hat die Gruppe um Hilfe gebeten. */
   imChat?: boolean;
   von: MitgliedId;

@@ -70,6 +70,7 @@ function Formular({ termine, terminId: anfang }: { termine: Termin[]; terminId?:
   const [belegKommt, setBelegKommt] = useState(false);
   const [fehler, setFehler] = useState('');
   const [laeuft, setLaeuft] = useState(false);
+  const formular = useRef<HTMLFormElement>(null);
   /** Was zuletzt nicht ankam. Vielleicht fehlte nur die Antwort, dann hat der Server es schon. */
   const gescheitert = useRef<{ id: string; inhalt: string; beleg?: Bilddatei }>(undefined);
 
@@ -108,12 +109,15 @@ function Formular({ termine, terminId: anfang }: { termine: Termin[]; terminId?:
       setLaeuft(false);
       return setFehler(`Die Ausgabe ist nicht eingetragen. ${SERVER_FEHLT}`);
     }
+    // Ein Beleg braucht bei schlechtem Netz lange. Wer inzwischen woanders ist, bleibt dort.
+    if (!formular.current) return;
     if (router.history.canGoBack()) router.history.back();
     else void router.navigate({ to: '/geld' });
   }
 
   return (
     <form
+      ref={formular}
       noValidate
       className="verlauf grid grid-cols-1 content-start gap-y-6 px-5 pt-3 pb-10 lg:grid-cols-2 lg:grid-rows-[auto_1fr] lg:gap-x-10 lg:px-10 xl:gap-x-16 xl:px-14"
       onSubmit={(e) => {

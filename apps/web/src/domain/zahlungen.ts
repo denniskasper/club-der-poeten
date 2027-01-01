@@ -34,6 +34,7 @@ async function alsZahlung(
   return {
     ...z,
     nachweis: bild?.nachweis,
+    nachweisUnlesbar: !!nachweis && !bild,
     artText: weg?.text,
     zeit: zeitIso(new Date(zeit)),
     wiederAb: wiederAb && zeitIso(new Date(wiederAb)),

@@ -73,6 +73,22 @@ function Kasten({
   );
 }
 
+/** Das Bild, oder wenigstens, dass es eins gibt. */
+function Nachweis({ z, className }: { z: Zahlung; className?: string }) {
+  if (z.nachweis)
+    return (
+      <div className={className}>
+        <BelegBild art="Nachweis" beleg={z.nachweis} />
+      </div>
+    );
+  if (!z.nachweisUnlesbar) return null;
+  return (
+    <p className={`text-[15px] text-soft ${className ?? ''}`}>
+      Dieses Gerät kann den Nachweis nicht lesen
+    </p>
+  );
+}
+
 /** Der Empfänger sagt, ob und wie viel angekommen ist. */
 function Frage({ z, spaeter }: { z: Zahlung; spaeter: () => void }) {
   const { laeuft, fehler: misslungen, tu } = useHandeln(z);
@@ -102,11 +118,7 @@ function Frage({ z, spaeter }: { z: Zahlung; spaeter: () => void }) {
         </>
       }
     >
-      {z.nachweis && (
-        <div className="mb-4">
-          <BelegBild art="Nachweis" beleg={z.nachweis} />
-        </div>
-      )}
+      <Nachweis z={z} className="mb-4" />
       {schritt === 'ja' && (
         <div className="flex flex-wrap gap-2">
           <button
@@ -253,8 +265,10 @@ function Widerspruch({ z }: { z: Zahlung }) {
   /** `undefined` heißt: wie bisher. `null`: ohne Bild. */
   const [nachweis, setNachweis] = useState<Bilddatei | null>();
   const [nachweisKommt, setNachweisKommt] = useState(false);
-  // Ohne Schlüssel lässt sich kein Bild verschlüsseln, fragen aber schon.
-  const schluessel = useZugriff().data?.schluessel;
+  // Ohne Schlüssel lässt sich kein Bild verschlüsseln, fragen aber schon. Ist noch nicht klar, ob er
+  // fehlt, geht die Frage nicht ungefragt ohne Nachweis hinaus.
+  const zugriff = useZugriff().data;
+  const ohneSchluessel = zugriff && !zugriff.schluessel;
   const [sicher, setSicher] = useState(false);
   const { laeuft, fehler, sende } = useSenden();
   const tu = (aktion: NeueAktion) => sende(() => handle(z.id, aktion));
@@ -316,7 +330,7 @@ function Widerspruch({ z }: { z: Zahlung }) {
           <button
             disabled={laeuft}
             className={teil ? neben : haupt}
-            onClick={() => (schluessel ? setFragt(true) : frageErneut())}
+            onClick={() => (ohneSchluessel ? frageErneut() : setFragt(true))}
           >
             {teil ? 'Nein, widersprechen' : 'Noch einmal fragen'}
           </button>
@@ -356,7 +370,8 @@ function InDenChat({ z }: { z: Zahlung }) {
   return (
     <div className="mt-4 border-t border-ink/10 pt-4">
       <p className="mb-3">
-        Alle sehen dann Betrag und Datum{z.nachweis && ' und das Bild vom Nachweis'}.
+        Alle sehen dann Betrag und Datum
+        {(z.nachweis || z.nachweisUnlesbar) && ' und das Bild vom Nachweis'}.
       </p>
       <div className="flex flex-wrap gap-2">
         <button
@@ -388,7 +403,9 @@ export function KlaerungKarte({ zahlungId, von }: { zahlungId: string; von: stri
       ? `Laut ${an} sind nur ${euroText(z.angekommen!)} angekommen.`
       : z.status === 'ungeklaert'
         ? `Laut ${an} ist nichts angekommen.`
-        : `${an} schaut noch einmal nach.`;
+        : z.wiederAb
+          ? `Bei ${an} ist das Geld noch nicht da.`
+          : `${an} schaut noch einmal nach.`;
   return (
     <section className="space-y-4 rounded-3xl border border-line p-5">
       <div>
@@ -402,7 +419,7 @@ export function KlaerungKarte({ zahlungId, von }: { zahlungId: string; von: stri
           Eingetragen {wegText(z)}, {verlaufTagText(z.zeit)}
         </p>
       </div>
-      {z.nachweis && <BelegBild art="Nachweis" beleg={z.nachweis} />}
+      <Nachweis z={z} />
       <p className="font-semibold">{stand}</p>
       {z.status && (z.von === ich || z.an === ich) && (
         <Link to="/geld" className="flex h-11 w-fit items-center font-semibold text-accent">

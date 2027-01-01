@@ -9,11 +9,14 @@ export interface Bilddatei {
 
 /**
  * Zeichnet das Bild kleiner und gedreht, wie es aufgenommen wurde, neu. Übrig bleiben nur die
- * Bildpunkte, Metadaten wie der Aufnahmeort fallen weg.
+ * Bildpunkte, Metadaten wie der Aufnahmeort fallen weg. Die lange Seite misst danach höchstens 1600
+ * Punkte. Mit `schmal` darf sie bis 8000 haben, damit die kurze nicht unter diesen Wert fällt.
  */
-export async function verkleinere(datei: Blob, maximal = 1600): Promise<Bilddatei> {
+export async function verkleinere(datei: Blob, schmal = 0): Promise<Bilddatei> {
   const bild = await createImageBitmap(datei);
-  const faktor = Math.min(1, maximal / Math.max(bild.width, bild.height));
+  const lang = Math.max(bild.width, bild.height);
+  const kurz = Math.min(bild.width, bild.height);
+  const faktor = Math.min(1, Math.max(1600 / lang, Math.min(schmal / kurz, 8000 / lang)));
   const leinwand = document.createElement('canvas');
   leinwand.width = Math.max(1, Math.round(bild.width * faktor));
   leinwand.height = Math.max(1, Math.round(bild.height * faktor));

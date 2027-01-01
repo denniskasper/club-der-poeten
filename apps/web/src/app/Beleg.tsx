@@ -7,6 +7,9 @@ import { Fehler } from './bausteine';
 
 type Art = 'Beleg' | 'Nachweis';
 
+/** So breit bleibt auch ein langer Kassenzettel, sonst wäre seine Schrift nicht mehr lesbar. */
+const LESBAR = 800;
+
 export function BelegWahl({
   art = 'Beleg',
   beleg,
@@ -31,7 +34,7 @@ export function BelegWahl({
     if (!gewaehlt) return;
     setKommt(true);
     try {
-      setBeleg(await verkleinere(gewaehlt));
+      setBeleg(await verkleinere(gewaehlt, LESBAR));
       setFehler('');
     } catch {
       setFehler(FOTO_FEHLER);

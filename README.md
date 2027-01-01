@@ -51,9 +51,9 @@ eine Änderung, lädt die App alles Geladene neu, denn auch weiter oben kann jem
 löschen. In Playwright legt `server.schreibeAls(…)` auch tausende auf einmal an.
 
 Eigene Nachrichten gehen über `src/chat/postausgang.ts` hinaus. Bis der Server sie bestätigt, liegen
-sie verschlüsselt auf dem Gerät, Fotos daneben in `src/geraet/fotoablage.ts`. Ausgaben und
-Terminkarten zählen beim Ungelesenen mit. Solange eine davon noch nicht geladen ist, gilt nichts als
-gelesen.
+sie verschlüsselt auf dem Gerät, Fotos daneben in `src/geraet/fotoablage.ts`. Ausgaben,
+Terminkarten und Zahlungen im Chat zählen beim Ungelesenen mit. Solange davon etwas noch nicht
+geladen ist, gilt nichts als gelesen.
 
 Zeitabhängiges im Server fragt `uhr.jetzt()`, nie `new Date()`. In Playwright stellt
 `server.stelleUhr(…)` diese Uhr, in Servertests `PUT /api/test/uhr`.

@@ -411,3 +411,38 @@ test('ein Beleg kommt verschlüsselt an, öffnet sich groß und verschwindet mit
   expect((await tarek!.request.get(geholt[0]!)).status()).toBe(404);
   await tarek!.context().close();
 });
+
+test('ein langer Beleg bleibt lesbar, und wer beim Hochladen weitergeht, bleibt dort', async ({
+  page,
+  browser,
+  server,
+}) => {
+  const [tarek] = await gruppe(page, browser, server, 'Tarek');
+  await page.goto('/');
+  await page.getByRole('navigation').getByRole('link', { name: 'Geld' }).click();
+  await page.getByRole('link', { name: 'Ausgabe eintragen' }).click();
+  await fuelleAus(page, '48,50', 'Großeinkauf');
+  await waehleBild(page, await bilddatei(page, 1000, 5000));
+  await knopf(page, 'Beleg groß ansehen').click();
+  const bild = page.getByRole('dialog', { name: 'Beleg' }).getByRole('img', { name: 'Beleg' });
+  await expect(bild).toBeVisible();
+  expect(await bild.evaluate((i: HTMLImageElement) => [i.naturalWidth, i.naturalHeight])).toEqual([
+    800, 4000,
+  ]);
+  await page.keyboard.press('Escape');
+
+  let gibFrei = () => {};
+  const frei = new Promise<void>((fertig) => (gibFrei = fertig));
+  await page.route('**/api/dateien/**', async (r) => {
+    await frei;
+    await r.continue();
+  });
+  await knopf(page, 'Eintragen').click();
+  await knopf(page, 'Zurück').click();
+  await expect(page).toHaveURL(/\/geld$/);
+  gibFrei();
+  await expect(ausgabe(page, 'Großeinkauf').getByLabel('mit Beleg')).toBeVisible();
+  await page.waitForTimeout(500);
+  await expect(page).toHaveURL(/\/geld$/);
+  await tarek!.context().close();
+});
