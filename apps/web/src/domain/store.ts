@@ -2,7 +2,6 @@ import { useSyncExternalStore } from 'react';
 import { zeitIso } from '@cdp/regeln/datum';
 import type { Schuld } from '@cdp/regeln/geld';
 import type {
-  Antwort,
   Ausgabe,
   Foto,
   MitgliedId,
@@ -17,6 +16,7 @@ import type {
 
 // Platzhalter für den Server: anfangs leer, und nach dem Neuladen ist alles weg. Jeder Bereich
 // ersetzt seinen Teil durch Anfragen an den Server, bevor er in `bereiche.ts` sichtbar wird.
+// Termine lädt schon `termine.ts`. Hier fehlen noch Abstimmung und Kommentare.
 interface Zustand {
   termine: Termin[];
   ausgaben: Ausgabe[];
@@ -58,10 +58,6 @@ function aendereTermin(id: string, aendere: (t: Termin) => Termin) {
   setze({ ...zustand, termine: zustand.termine.map((t) => (t.id === id ? aendere(t) : t)) });
 }
 
-export function antworte(terminId: string, ich: MitgliedId, antwort: Antwort) {
-  aendereTermin(terminId, (t) => ({ ...t, antworten: { ...t.antworten, [ich]: antwort } }));
-}
-
 export function stimmeAb(terminId: string, zeitraumId: string, ich: MitgliedId, stimme: Stimme) {
   aendereTermin(terminId, (t) => ({
     ...t,
@@ -89,10 +85,6 @@ export function legeFest(terminId: string, zeitraumId: string) {
   aendereTermin(terminId, (t) => ({ ...t, festgelegt: zeitraumId }));
 }
 
-export function sageAb(terminId: string) {
-  aendereTermin(terminId, (t) => ({ ...t, abgesagt: true }));
-}
-
 export function kommentiere(terminId: string, ich: MitgliedId, text: string) {
   aendereTermin(terminId, (t) => ({
     ...t,
@@ -101,36 +93,6 @@ export function kommentiere(terminId: string, ich: MitgliedId, text: string) {
       { id: crypto.randomUUID(), von: ich, text, zeit: zeitIso(new Date()) },
     ],
   }));
-}
-
-/** Legt den Termin an und stellt seine Karte in den Chat. */
-export function legeAn(
-  ich: MitgliedId,
-  neu: Pick<Termin, 'art' | 'titel' | 'ort' | 'kartenlink' | 'notiz'> & {
-    daten: NeuesDatum[];
-    fest: boolean;
-  },
-): string {
-  const { daten, fest, ...rest } = neu;
-  const zeitraeume = daten.map((d) => alsVorschlag(d, ich));
-  const id = crypto.randomUUID();
-  setze({
-    ...zustand,
-    termine: [
-      ...zustand.termine,
-      {
-        ...rest,
-        id,
-        organisator: ich,
-        zeitraeume,
-        festgelegt: fest ? zeitraeume[0]?.id : undefined,
-        antworten: {},
-        kommentare: [],
-      },
-    ],
-  });
-  sende(ich, { terminId: id });
-  return id;
 }
 
 /** Trägt die Ausgabe ein und meldet sie im Chat. */

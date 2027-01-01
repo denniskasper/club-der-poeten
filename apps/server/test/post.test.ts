@@ -51,7 +51,9 @@ it('schickt den Code im Betrieb per E-Mail und das Cookie nur über HTTPS', asyn
   await expect.poll(() => briefe.length).toBe(1);
   expect(briefe[0]).toMatch(/^From: club@example\.org$/m);
   expect(briefe[0]).toMatch(/^To: merle@example\.org$/m);
-  const code = briefe[0]!.match(/\d{4} \d{4}/)![0];
+  const code = briefe[0]!.match(/^Dein Code: (\d{4} \d{4})$/m)![1]!;
+  // Der Code steht schon im Betreff. Wegen des Umlauts ist der kodiert, mit `_` statt Leerzeichen.
+  expect(briefe[0]).toContain(`Subject: =?UTF-8?Q?${code.replace(' ', '_')}_ist_dein_Code_`);
   const antwort = await sende('POST', '/api/sitzung', { versuch, code });
   expect(antwort.status).toBe(200);
   expect(antwort.headers.get('set-cookie')).toMatch(/; Secure/);

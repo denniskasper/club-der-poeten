@@ -1,8 +1,9 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './hilfe';
 
-const erreichbar = (page: Page) =>
-  page.getByRole('heading', { name: 'Der Server ist erreichbar.' });
+const geladen = (page: Page) =>
+  page.getByRole('heading', { name: 'Nichts geplant. Leg das nächste Treffen an.' });
+const getrennt = (page: Page) => page.getByText('Der Server ist nicht erreichbar.');
 const laedtNeu = (page: Page) =>
   page.waitForResponse((a) => a.url().endsWith('/api/zustand') && a.ok(), { timeout: 5000 });
 
@@ -10,7 +11,7 @@ test('eine Änderung kommt sofort bei allen offenen Apps an', async ({ page, con
   const zweite = await context.newPage();
   for (const p of [page, zweite]) {
     await p.goto('/');
-    await expect(erreichbar(p)).toBeVisible();
+    await expect(geladen(p)).toBeVisible();
     await p.waitForLoadState('networkidle');
   }
   const beide = Promise.all([laedtNeu(page), laedtNeu(zweite)]);
@@ -23,17 +24,17 @@ test('nach einem Abbruch verbindet sich die App neu und lädt Verpasstes nach', 
   server,
 }) => {
   await page.goto('/');
-  await expect(erreichbar(page)).toBeVisible();
+  await expect(geladen(page)).toBeVisible();
 
   await server.stoppe();
-  await expect(
-    page.getByRole('heading', { name: 'Der Server ist nicht erreichbar.' }),
-  ).toBeVisible();
+  await expect(getrennt(page)).toBeVisible();
+  // Was schon geladen ist, bleibt stehen.
+  await expect(geladen(page)).toBeVisible();
 
-  const geladen = page.waitForResponse((a) => a.url().endsWith('/api/zustand') && a.ok());
+  const antwort = page.waitForResponse((a) => a.url().endsWith('/api/zustand') && a.ok());
   await server.starte();
-  await geladen;
-  await expect(erreichbar(page)).toBeVisible();
+  await antwort;
+  await expect(getrennt(page)).toHaveCount(0);
 
   // Auch die neue Verbindung meldet Änderungen.
   await page.waitForLoadState('networkidle');
@@ -44,13 +45,13 @@ test('nach einem Abbruch verbindet sich die App neu und lädt Verpasstes nach', 
 
 test('wechselt das Netz, verbindet sich die App sofort neu', async ({ page, context }) => {
   await page.goto('/');
-  await expect(erreichbar(page)).toBeVisible();
+  await expect(geladen(page)).toBeVisible();
   // Der alte WebSocket kann danach tot sein, ohne dass der Browser es meldet.
   const neu = page.waitForEvent('websocket', { timeout: 5000 });
   await context.setOffline(true);
   await context.setOffline(false);
   await neu;
-  await expect(erreichbar(page)).toBeVisible();
+  await expect(getrennt(page)).toHaveCount(0);
 });
 
 test('eine Änderung lädt nur den genannten Bereich neu', async ({ page }) => {
@@ -60,7 +61,7 @@ test('eine Änderung lädt nur den genannten Bereich neu', async ({ page }) => {
     melde = (bereich) => ws.send(JSON.stringify({ art: 'aenderung', bereich }));
   });
   await page.goto('/');
-  await expect(erreichbar(page)).toBeVisible();
+  await expect(geladen(page)).toBeVisible();
   await page.waitForLoadState('networkidle');
 
   let anfragen = 0;

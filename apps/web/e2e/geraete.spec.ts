@@ -161,6 +161,8 @@ test('wer die Gruppe verlässt, wird vorher gefragt und bleibt für die anderen 
   await tarek.getByRole('button', { name: 'Gruppe verlassen' }).click();
   await tarek.getByRole('button', { name: 'Ja, Gruppe verlassen' }).click();
   await expect(anmelden(tarek)).toBeVisible();
+  // Die App lädt danach von selbst neu. Ein Aufruf im selben Moment käme ihr in die Quere.
+  await expect(tarek).toHaveURL('/');
   await tarek.goto('/chat');
   await expect(anmelden(tarek)).toBeVisible();
 

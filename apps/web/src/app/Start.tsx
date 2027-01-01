@@ -1,6 +1,8 @@
 import { Link } from '@tanstack/react-router';
-import { nochTageText, tagIso, teile, wannText, zeitraumText } from '@cdp/regeln/datum';
-import { useZustand } from '@/domain/store';
+import { nochTageText, teile, wannText, zeitraumText } from '@cdp/regeln/datum';
+import { useMitglieder } from '@/domain/mitglieder';
+import { useTermine } from '@/domain/termine';
+import { SERVER_FEHLT } from '@/server/zugang';
 import type { Termin } from '@cdp/regeln/typen';
 import {
   antwortVon,
@@ -9,13 +11,15 @@ import {
   uebersicht,
 } from '@cdp/regeln/termine';
 import { Abstimmung, Antwortknoepfe, Ort, Profilbild, Rueckmeldung } from './bausteine';
+import { useHeute } from './heute';
 import { useIch } from './ich';
 import { InstallierenHinweis } from './Installieren';
+import { Verbindungshinweis } from './Verbindung';
 
 /** Was auf mich wartet, steht vor dem, was schon beantwortet ist. */
-function useUebersicht() {
+function useUebersicht(termine: Termin[]) {
   const ich = useIch();
-  const { naechster, weitere, inAbstimmung } = uebersicht(useZustand().termine, tagIso(new Date()));
+  const { naechster, weitere, inAbstimmung } = uebersicht(termine, useHeute());
   const abstimmungen = [...inAbstimmung].sort(
     (a, b) => Number(hatOffeneAntwort(b, ich)) - Number(hatOffeneAntwort(a, ich)),
   );
@@ -23,8 +27,7 @@ function useUebersicht() {
 }
 
 export function Start() {
-  const ich = useIch();
-  const { naechster, weitere, abstimmungen } = useUebersicht();
+  const { data: termine, isError } = useTermine();
   return (
     <div className="verlauf px-5 pb-10 lg:px-10 lg:pt-8 xl:px-14">
       <header className="flex h-16 items-center justify-between lg:hidden">
@@ -32,57 +35,75 @@ export function Start() {
         <Profilbild />
       </header>
       <InstallierenHinweis className="mt-2" />
+      <Verbindungshinweis className="mt-4" />
+      {termine ? <Uebersicht termine={termine} /> : isError && <Fehlt />}
+    </div>
+  );
+}
 
-      <div className="grid grid-cols-1 gap-y-14 lg:grid-cols-2 lg:grid-rows-[auto_1fr] lg:gap-x-10 xl:grid-cols-[minmax(0,1fr)_minmax(0,26rem)] xl:gap-x-16">
-        {naechster ? (
-          <section className="space-y-6 pt-6">
-            <Naechster
-              termin={naechster}
-              titelStil="text-[44px] leading-[1.02] tracking-[-0.035em] xl:text-[64px]"
-            />
-          </section>
-        ) : (
-          <h1 className="pt-6 text-4xl font-bold tracking-tight">
-            Nichts geplant. Leg das nächste Treffen an.
-          </h1>
-        )}
+const Fehlt = () => (
+  <p role="alert" className="pt-6 text-[17px] text-soft">
+    {SERVER_FEHLT}
+  </p>
+);
 
-        {abstimmungen.length > 0 && (
-          <div className="space-y-14 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:pt-6">
-            {abstimmungen.map((t) => {
-              const offen = hatOffeneAntwort(t, ich);
-              return (
-                <section key={t.id} className="space-y-5">
-                  <Link to="/termin/$id" params={{ id: t.id }} className="block">
-                    <h2 className="text-2xl font-bold tracking-tight">{t.titel}</h2>
-                    <span className="text-soft">
-                      {offen ? 'Wann kannst du?' : 'Du hast abgestimmt. Stand ansehen'}
-                    </span>
-                  </Link>
-                  {offen && <Abstimmung termin={t} nurOffene />}
-                </section>
-              );
-            })}
-          </div>
-        )}
+function Uebersicht({ termine }: { termine: Termin[] }) {
+  const ich = useIch();
+  // Kommt jemand dazu, fehlt eine Antwort mehr.
+  useMitglieder();
+  const { naechster, weitere, abstimmungen } = useUebersicht(termine);
+  return (
+    <div className="grid grid-cols-1 gap-y-14 lg:grid-cols-2 lg:grid-rows-[auto_1fr] lg:gap-x-10 xl:grid-cols-[minmax(0,1fr)_minmax(0,26rem)] xl:gap-x-16">
+      {naechster ? (
+        <section className="space-y-6 pt-6">
+          <Naechster
+            termin={naechster}
+            titelStil="text-[44px] leading-[1.02] tracking-[-0.035em] xl:text-[64px]"
+          />
+        </section>
+      ) : (
+        <h1 className="pt-6 text-4xl font-bold tracking-tight">
+          Nichts geplant. Leg das nächste Treffen an.
+        </h1>
+      )}
 
-        {weitere.length > 0 && (
-          <section>
-            <h2 className="mb-2 text-2xl font-bold tracking-tight">Danach</h2>
-            {weitere.map((t) => (
-              <TerminZeile key={t.id} termin={t} />
-            ))}
-          </section>
-        )}
-      </div>
+      {abstimmungen.length > 0 && (
+        <div className="space-y-14 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:pt-6">
+          {abstimmungen.map((t) => {
+            const offen = hatOffeneAntwort(t, ich);
+            return (
+              <section key={t.id} className="space-y-5">
+                <Link to="/termin/$id" params={{ id: t.id }} className="block">
+                  <h2 className="text-2xl font-bold tracking-tight">{t.titel}</h2>
+                  <span className="text-soft">
+                    {offen ? 'Wann kannst du?' : 'Du hast abgestimmt. Stand ansehen'}
+                  </span>
+                </Link>
+                {offen && <Abstimmung termin={t} nurOffene />}
+              </section>
+            );
+          })}
+        </div>
+      )}
+
+      {weitere.length > 0 && (
+        <section>
+          <h2 className="mb-2 text-2xl font-bold tracking-tight">Danach</h2>
+          {weitere.map((t) => (
+            <TerminZeile key={t.id} termin={t} />
+          ))}
+        </section>
+      )}
     </div>
   );
 }
 
 /** Die Termine neben dem Chat. Abgestimmt wird im Chat selbst oder auf der Terminseite. */
 export function TermineSpalte() {
-  const { naechster, weitere, abstimmungen } = useUebersicht();
+  const { data: termine, isError } = useTermine();
+  const { naechster, weitere, abstimmungen } = useUebersicht(termine ?? []);
   const ich = useIch();
+  useMitglieder();
   return (
     <aside
       aria-label="Termine"
@@ -125,7 +146,8 @@ export function TermineSpalte() {
             ))}
           </section>
         )}
-        {!naechster && !abstimmungen.length && (
+        {!termine && isError && <Fehlt />}
+        {termine && !naechster && !abstimmungen.length && (
           <p className="text-soft">Nichts geplant. Leg das nächste Treffen an.</p>
         )}
       </div>

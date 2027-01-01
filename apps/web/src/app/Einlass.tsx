@@ -5,9 +5,9 @@ import { useMitglieder } from '@/domain/mitglieder';
 import { abfragen } from '@/server/anfrage';
 import { starteVerbindung } from '@/server/verbindung';
 import { useAngemeldet } from '@/server/zugang';
-import { TEXTE } from './Anfang';
 import { IchKontext } from './ich';
 import { Rahmen } from './Rahmen';
+import { TEXTE } from './Verbindung';
 import { Tuer, Zugang } from './Zugang';
 
 /** Diese Seiten kann jeder öffnen. Sie zeigen nichts von der Gruppe. */

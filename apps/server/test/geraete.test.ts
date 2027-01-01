@@ -77,8 +77,8 @@ async function mitZugang(client: Client, start: Gruppenschluessel) {
 }
 
 const entziffere = ({ id, von, inhalt }: GesendeteNachricht, bekannte: Gruppenschluessel[]) => {
-  const passender = bekannte.find((s) => s.version === inhalt.version) ?? bekannte[0]!;
-  return entschluessle<{ text: string }>(passender, stelleImChat(id, von), inhalt).then(
+  const passender = bekannte.find((s) => s.version === inhalt!.version) ?? bekannte[0]!;
+  return entschluessle<{ text: string }>(passender, stelleImChat(id, von), inhalt!).then(
     ({ text }) => text,
     () => 'unlesbar',
   );
