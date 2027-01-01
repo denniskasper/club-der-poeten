@@ -1,4 +1,7 @@
 import { on, once } from 'node:events';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { neueTestdatenbank } from '@cdp/werkzeug/datenbank';
 import type {} from '@cdp/werkzeug/vitest';
 import { inject, onTestFinished } from 'vitest';
@@ -15,8 +18,15 @@ function neuerClient(adresse: string, cookie = '') {
     sende: (methode: string, pfad: string, inhalt?: unknown) =>
       fetch(adresse + pfad, {
         method: methode,
-        headers: { cookie, 'content-type': 'application/json' },
-        body: typeof inhalt === 'string' ? inhalt : JSON.stringify(inhalt),
+        headers: {
+          cookie,
+          'content-type':
+            inhalt instanceof Uint8Array ? 'application/octet-stream' : 'application/json',
+        },
+        body:
+          typeof inhalt === 'string' || inhalt instanceof Uint8Array
+            ? (inhalt as string | Uint8Array<ArrayBuffer>)
+            : JSON.stringify(inhalt),
       }),
     /** Öffnet eine WebSocket-Verbindung. Jeder Aufruf der Antwort wartet auf die nächste Nachricht. */
     async hoereZu() {
@@ -38,6 +48,13 @@ export type Client = ReturnType<typeof neuerClient>;
 export const cookieAus = (antwort: Response) =>
   antwort.headers.get('set-cookie')?.split(';')[0] ?? '';
 
+/** Ein leerer Ordner nur für diesen Test. */
+export async function ordner() {
+  const pfad = await mkdtemp(join(tmpdir(), 'cdp-server-'));
+  onTestFinished(() => rm(pfad, { recursive: true, force: true }));
+  return pfad;
+}
+
 /** Ein echter Server mit eigener, leerer Datenbank. Nach dem Test ist beides wieder weg. */
 export async function testserver(umgebung: Record<string, string> = {}) {
   const datenbank = await neueTestdatenbank(inject('postgres'));
@@ -48,6 +65,7 @@ export async function testserver(umgebung: Record<string, string> = {}) {
       PORT: '0',
       TESTUHR: 'an',
       TESTPOST: 'an',
+      DATEIEN: umgebung.DATEIEN ?? (await ordner()),
       ...umgebung,
     }),
   );

@@ -143,7 +143,6 @@ export function sende(
   ich: MitgliedId,
   inhalt: {
     text?: string;
-    foto?: Foto;
     sprache?: Sprache;
     antwortAuf?: string;
     terminId?: string;

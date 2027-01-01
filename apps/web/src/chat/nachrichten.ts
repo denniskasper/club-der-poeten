@@ -13,6 +13,8 @@ import { entschluessle, verschluessle, type Gruppenschluessel } from '@cdp/regel
 import { useQuery } from '@tanstack/react-query';
 import { schluesselspeicher } from '@/geraet/schluesselspeicher';
 import { abfragen, frage, sende } from '@/server/anfrage';
+import type { Bilddatei } from '@/foto';
+import { ladeHoch, vergissDatei } from '@/server/dateien';
 import { aktuellerSchluessel } from '@/server/schluessel';
 
 /** In dieser Reihenfolge stehen sie im Menü und unter jeder Nachricht. */
@@ -64,8 +66,12 @@ async function alsNachricht(
   if (terminId) return { ...n, terminId };
   if (!inhalt) {
     // Gelöschtes bleibt auch nicht im Speicher dieses Geräts.
-    for (const stelle of gelesen.keys())
-      if (stelle.startsWith(`chat/${id}/`)) gelesen.delete(stelle);
+    for (const [stelle, { klar }] of gelesen) {
+      if (!stelle.startsWith(`chat/${id}/`)) continue;
+      gelesen.delete(stelle);
+      const { foto } = klar as Partial<Nachrichteninhalt>;
+      if (foto) vergissDatei(foto.datei.id);
+    }
     return { ...n, geloescht: true, versteckt };
   }
   const stelle = stelleImChat(id, von, antwortAuf);
@@ -74,7 +80,7 @@ async function alsNachricht(
     ...n,
     antwortAuf,
     reaktionen: await liesReaktionen(schluessel, gesendet),
-    ...(klar ? { text: klar.text } : { unlesbar: true }),
+    ...(klar ? { text: klar.text || undefined, foto: klar.foto } : { unlesbar: true }),
   };
 }
 
@@ -114,11 +120,20 @@ export const ladeVerlauf = () =>
 const nachladen = () => void abfragen.invalidateQueries({ queryKey: ['chat'] });
 
 /** Mit derselben `id` noch einmal gesendet, kommt die Nachricht trotzdem nur einmal an. */
-export async function sendeText(ich: MitgliedId, id: string, text: string, antwortAuf?: string) {
-  const inhalt = await verschluessle(aktuellerSchluessel(), stelleImChat(id, ich, antwortAuf), {
+export async function sendeNachricht(
+  ich: MitgliedId,
+  id: string,
+  { text, foto, antwortAuf }: { text: string; foto?: Bilddatei; antwortAuf?: string },
+) {
+  // Das Foto trägt dieselbe Kennung. So gehört auch ein zweiter Versuch zur selben Nachricht.
+  const datei = foto && (await ladeHoch(id, foto.blob));
+  const klar: Nachrichteninhalt = {
     text,
-  } satisfies Nachrichteninhalt);
-  await sende('POST', '/nachrichten', { id, inhalt, antwortAuf });
+    ...(foto && datei && { foto: { datei, breite: foto.breite, hoehe: foto.hoehe } }),
+  };
+  const stelle = stelleImChat(id, ich, antwortAuf);
+  const inhalt = await verschluessle(aktuellerSchluessel(), stelle, klar);
+  await sende('POST', '/nachrichten', { id, inhalt, antwortAuf, datei: datei?.id });
   nachladen();
 }
 
