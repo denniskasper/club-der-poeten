@@ -1,19 +1,18 @@
-import { ArrowUp } from 'lucide-react';
 import { useState } from 'react';
-import { nochTageText, uhrzeit, verlaufTagText, wannText, zeitraumText } from '@cdp/regeln/datum';
+import { nochTageText, wannText, zeitraumText } from '@cdp/regeln/datum';
 import { MITGLIEDER, mitglied, useMitglieder } from '@/domain/mitglieder';
-import { kommentiere, schlageVor } from '@/domain/store';
-import { sageAb, useTermine } from '@/domain/termine';
+import { sageAb, schlageVor, useTermine } from '@/domain/termine';
 import { SERVER_FEHLT } from '@/server/zugang';
-import { festgelegterZeitraum, rueckmeldungen } from '@cdp/regeln/termine';
+import { festgelegterZeitraum, rueckmeldungen, stehtZurWahl } from '@cdp/regeln/termine';
 import type { Mitglied, Termin } from '@cdp/regeln/typen';
-import { Abstimmung, Antwortknoepfe, Bild, farbeVon, Fehler, Kopf, Ort } from './bausteine';
+import { Abstimmung, Antwortknoepfe, Bild, Fehler, Kopf, Ort, warumNicht } from './bausteine';
 import { pruefeDaten, type Eingabe } from '@cdp/regeln/kalender';
 import { IM_TERMIN, SICHTBAR } from './bereiche';
 import { Datumswahl } from './Datumswahl';
 import { TerminGeld } from './Geld';
 import { useHeute } from './heute';
 import { useIch } from './ich';
+import { Kommentare } from './Kommentare';
 
 export function TerminSeite({ id }: { id: string }) {
   const ich = useIch();
@@ -70,7 +69,7 @@ export function TerminSeite({ id }: { id: string }) {
           ) : (
             <section className="mt-10">
               <h2 className="mb-5 text-2xl font-bold tracking-tight">Wann kannst du?</h2>
-              <Abstimmung termin={termin} festlegen={organisiert}>
+              <Abstimmung termin={termin} festlegen>
                 <Vorschlag termin={termin} />
               </Abstimmung>
             </section>
@@ -78,7 +77,7 @@ export function TerminSeite({ id }: { id: string }) {
 
           {SICHTBAR.geld && <TerminGeld termin={termin} />}
         </div>
-        {IM_TERMIN.kommentare && <Kommentare termin={termin} />}
+        {IM_TERMIN.kommentare && <Kommentare key={termin.id} termin={termin.id} />}
         {organisiert && !termin.abgesagt && <Absagen id={termin.id} />}
       </div>
     </>
@@ -113,11 +112,31 @@ function Leute({ termin }: { termin: Termin }) {
 }
 
 function Vorschlag({ termin }: { termin: Termin }) {
-  const ich = useIch();
   const [offen, setOffen] = useState(false);
   const [daten, setDaten] = useState<Eingabe[]>([]);
   const [fehler, setFehler] = useState('');
+  const [laeuft, setLaeuft] = useState(false);
   const modus = termin.art === 'ausflug' ? 'zeitraeume' : 'tage';
+
+  async function vorschlagen() {
+    if (laeuft) return;
+    const ergebnis = pruefeDaten(daten, modus);
+    if (typeof ergebnis === 'string') return setFehler(ergebnis);
+    const doppelt = ergebnis.find((d) => stehtZurWahl(termin.zeitraeume, d));
+    if (doppelt) return setFehler(`${zeitraumText(doppelt)} steht schon zur Wahl.`);
+    setLaeuft(true);
+    setFehler('');
+    try {
+      await schlageVor(termin.id, ergebnis);
+      setDaten([]);
+      setOffen(false);
+    } catch (grund) {
+      setFehler(warumNicht(grund));
+    } finally {
+      setLaeuft(false);
+    }
+  }
+
   if (!offen)
     return (
       <button className="h-11 font-semibold text-accent" onClick={() => setOffen(true)}>
@@ -131,22 +150,16 @@ function Vorschlag({ termin }: { termin: Termin }) {
       className="space-y-4 rounded-3xl bg-surface p-5"
       onSubmit={(e) => {
         e.preventDefault();
-        const ergebnis = pruefeDaten(daten, modus);
-        if (typeof ergebnis === 'string') return setFehler(ergebnis);
-        const doppelt = ergebnis.find((d) =>
-          termin.zeitraeume.some((z) => zeitraumText(z) === zeitraumText(d)),
-        );
-        if (doppelt) return setFehler(`${zeitraumText(doppelt)} steht schon zur Wahl.`);
-        schlageVor(termin.id, ich, ergebnis);
-        setDaten([]);
-        setFehler('');
-        setOffen(false);
+        void vorschlagen();
       }}
     >
       <Datumswahl modus={modus} daten={daten} aendere={setDaten} />
       {fehler && <Fehler>{fehler}</Fehler>}
       <div className="flex gap-2">
-        <button className="h-12 flex-1 rounded-full bg-accent font-semibold text-on-accent">
+        <button
+          disabled={laeuft}
+          className="h-12 flex-1 rounded-full bg-accent font-semibold text-on-accent disabled:opacity-60"
+        >
           Vorschlagen
         </button>
         <button
@@ -158,63 +171,6 @@ function Vorschlag({ termin }: { termin: Termin }) {
         </button>
       </div>
     </form>
-  );
-}
-
-function Kommentare({ termin }: { termin: Termin }) {
-  const ich = useIch();
-  const [text, setText] = useState('');
-  return (
-    <section className="mt-14 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:mt-5">
-      <h2 className="mb-4 text-2xl font-bold tracking-tight">Kommentare</h2>
-      {termin.kommentare.length === 0 && (
-        <p className="text-soft">
-          Noch keine. Hier passt alles hin, was nur diesen Termin betrifft.
-        </p>
-      )}
-      <ul className="space-y-5">
-        {termin.kommentare.map((k) => (
-          <li key={k.id} className="flex gap-2.5">
-            <Bild m={mitglied(k.von)} />
-            <div className="min-w-0">
-              <p className="flex items-baseline gap-2 text-[15px]">
-                <span className="font-bold" style={{ color: farbeVon(k.von) }}>
-                  {mitglied(k.von).name}
-                </span>
-                <span className="text-[13px] text-soft">
-                  {verlaufTagText(k.zeit)}, {uhrzeit(k.zeit)}
-                </span>
-              </p>
-              <p className="text-[17px] leading-[1.45] wrap-anywhere">{k.text}</p>
-            </div>
-          </li>
-        ))}
-      </ul>
-      <form
-        className="mt-5 flex gap-2"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (!text.trim()) return;
-          kommentiere(termin.id, ich, text.trim());
-          setText('');
-        }}
-      >
-        <input
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          placeholder="Kommentar"
-          aria-label="Kommentar"
-          className="h-11 min-w-0 flex-1 rounded-full bg-surface px-4 placeholder:text-soft"
-        />
-        <button
-          disabled={!text.trim()}
-          aria-label="Kommentar senden"
-          className="grid size-11 shrink-0 place-items-center rounded-full bg-accent text-on-accent disabled:opacity-35"
-        >
-          <ArrowUp size={20} />
-        </button>
-      </form>
-    </section>
   );
 }
 

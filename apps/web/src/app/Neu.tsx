@@ -7,7 +7,6 @@ import { SERVER_FEHLT } from '@/server/zugang';
 import type { Termin } from '@cdp/regeln/typen';
 import { Fehler, feldStil, Kopf, Wahl } from './bausteine';
 import { pruefeDaten, type Eingabe } from '@cdp/regeln/kalender';
-import { IM_TERMIN } from './bereiche';
 import { Datumswahl } from './Datumswahl';
 
 export function Neu() {
@@ -46,21 +45,20 @@ export function Neu() {
     if (link.length > TERMIN_HOECHSTENS.kartenlink)
       return setFehler('Der Kartenlink ist zu lang. Kopiere ihn in Google Maps über „Teilen“.');
     const { von: tag, uhrzeit } = geprueft[0]!;
-    const treffen = {
+    const neu = {
       titel: titel.trim(),
-      tag,
-      uhrzeit: uhrzeit!,
+      ...(fest ? { tag, uhrzeit: uhrzeit! } : { art, zeitraeume: geprueft }),
       ort: ort.trim() || undefined,
       kartenlink: link || undefined,
       notiz: notiz.trim() || undefined,
     };
-    const inhalt = JSON.stringify(treffen);
+    const inhalt = JSON.stringify(neu);
     const id =
       gescheitert.current?.inhalt === inhalt ? gescheitert.current.id : crypto.randomUUID();
     setLaeuft(true);
     setFehler('');
     try {
-      await legeAn({ id, ...treffen });
+      await legeAn({ id, ...neu });
       await navigate({ to: '/termin/$id', params: { id }, replace: true });
     } catch {
       gescheitert.current = { id, inhalt };
@@ -83,17 +81,15 @@ export function Neu() {
         }}
       >
         <div className="space-y-6">
-          {IM_TERMIN.ausflug && (
-            <Wahl
-              name="Art des Termins"
-              wert={art}
-              waehle={setArt}
-              optionen={[
-                { wert: 'treffen', text: 'Treffen' },
-                { wert: 'ausflug', text: 'Ausflug' },
-              ]}
-            />
-          )}
+          <Wahl
+            name="Art des Termins"
+            wert={art}
+            waehle={setArt}
+            optionen={[
+              { wert: 'treffen', text: 'Treffen' },
+              { wert: 'ausflug', text: 'Ausflug' },
+            ]}
+          />
           <label className="block">
             <span className={beschriftung}>Titel</span>
             <input
@@ -106,7 +102,7 @@ export function Neu() {
           </label>
         </div>
         <div className="space-y-6 lg:col-start-2 lg:row-span-2 lg:row-start-1">
-          {IM_TERMIN.abstimmen && art === 'treffen' && (
+          {art === 'treffen' && (
             <Wahl
               name="Datum"
               className="h-11 text-[15px]"

@@ -1,4 +1,12 @@
-import type { Antwort, Mitglied, MitgliedId, Stimme, Termin, Zeitraum } from './typen.ts';
+import type {
+  Antwort,
+  Mitglied,
+  MitgliedId,
+  NeuesDatum,
+  Stimme,
+  Termin,
+  Zeitraum,
+} from './typen.ts';
 
 export function zaehle(zeitraum: Zeitraum, mitglieder: Mitglied[]) {
   const mit = (stimme: Stimme) => mitglieder.filter((m) => zeitraum.stimmen[m.id] === stimme);
@@ -22,6 +30,22 @@ export function besterZeitraum(termin: Termin, mitglieder: Mitglied[]): Zeitraum
 
 export function festgelegterZeitraum(termin: Termin): Zeitraum | undefined {
   return termin.zeitraeume.find((z) => z.id === termin.festgelegt);
+}
+
+const WOCHE_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** Der Organisator jederzeit, alle anderen ab einer Woche nach Beginn der Abstimmung. */
+export function darfFestlegen(
+  { organisator, abstimmungSeit }: Pick<Termin, 'organisator' | 'abstimmungSeit'>,
+  id: MitgliedId,
+  jetzt: Date,
+): boolean {
+  if (organisator === id) return true;
+  return !!abstimmungSeit && jetzt.getTime() - Date.parse(abstimmungSeit) >= WOCHE_MS;
+}
+
+export function stehtZurWahl(zeitraeume: NeuesDatum[], { von, bis, uhrzeit }: NeuesDatum): boolean {
+  return zeitraeume.some((z) => z.von === von && z.bis === bis && z.uhrzeit === uhrzeit);
 }
 
 const beginn = (z?: Zeitraum) => (z ? `${z.von}T${z.uhrzeit ?? '00:00'}` : '');

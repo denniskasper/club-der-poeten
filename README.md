@@ -66,9 +66,9 @@ Inhalte und E-Mail-Adressen enthalten.
 
 ## Verschlüsseln
 
-Texte, Fotos und Reaktionen im Chat kann der Server nicht lesen. Der Schlüssel entsteht in der App des
-ersten Mitglieds, liegt in `src/geraet/schluesselspeicher.ts` und wandert als QR-Code auf andere
-Geräte. Der Server kennt davon Version und Kennung.
+Texte, Fotos und Reaktionen im Chat sowie Kommentare kann der Server nicht lesen. Der Schlüssel
+entsteht in der App des ersten Mitglieds, liegt in `src/geraet/schluesselspeicher.ts` und wandert als
+QR-Code auf andere Geräte. Der Server kennt davon Version und Kennung.
 
 Für jedes Mitglied bewahrt der Server außerdem den Schlüssel auf, verschlüsselt mit dessen
 Wiederherstellungscode. Den Code erzeugt und prüft `@cdp/regeln/wiederherstellung` auf dem Gerät, der

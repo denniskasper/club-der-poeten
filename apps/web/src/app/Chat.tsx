@@ -287,7 +287,7 @@ function Karte({ termin, von }: { termin: Termin; von: string }) {
       : 'Du bist nicht dabei'
     : `Deine Stimmen: ${termin.zeitraeume.map((z) => STIMME_TEXT[z.stimmen[ich] ?? 'nein']).join(', ')}`;
   const link = { to: '/termin/$id', params: { id: termin.id } } as const;
-  const kommentare = termin.kommentare.length;
+  const kommentare = termin.kommentare;
   return (
     <section className="space-y-4 rounded-3xl border border-line p-5">
       <Link {...link} className="block">

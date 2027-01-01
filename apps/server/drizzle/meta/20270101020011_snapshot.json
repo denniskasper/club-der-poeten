@@ -1,5 +1,5 @@
 {
-  "id": "b560f00f-bf91-4bfa-8210-dfa85d0c66da",
+  "id": "bd68b42c-5067-4d9b-be29-25d34df706d6",
   "prevId": "ed46fcfa-1824-425f-aaee-084d90081619",
   "version": "7",
   "dialect": "postgresql",
@@ -130,77 +130,6 @@
           ],
           "columnsTo": [
             "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.dateien": {
-      "name": "dateien",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "von": {
-          "name": "von",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "version": {
-          "name": "version",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "zeit": {
-          "name": "zeit",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "benutzt": {
-          "name": "benutzt",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "dateien_von_mitglieder_id_fk": {
-          "name": "dateien_von_mitglieder_id_fk",
-          "tableFrom": "dateien",
-          "tableTo": "mitglieder",
-          "columnsFrom": [
-            "von"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "dateien_version_schluessel_version_fk": {
-          "name": "dateien_version_schluessel_version_fk",
-          "tableFrom": "dateien",
-          "tableTo": "schluessel",
-          "columnsFrom": [
-            "version"
-          ],
-          "columnsTo": [
-            "version"
           ],
           "onDelete": "no action",
           "onUpdate": "no action"
@@ -387,12 +316,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "datei": {
-          "name": "datei",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
         "termin": {
           "name": "termin",
           "type": "uuid",
@@ -441,19 +364,6 @@
           "onDelete": "no action",
           "onUpdate": "no action"
         },
-        "nachrichten_datei_dateien_id_fk": {
-          "name": "nachrichten_datei_dateien_id_fk",
-          "tableFrom": "nachrichten",
-          "tableTo": "dateien",
-          "columnsFrom": [
-            "datei"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
         "nachrichten_termin_termine_id_fk": {
           "name": "nachrichten_termin_termine_id_fk",
           "tableFrom": "nachrichten",
@@ -475,13 +385,6 @@
           "nullsNotDistinct": false,
           "columns": [
             "nummer"
-          ]
-        },
-        "nachrichten_datei_unique": {
-          "name": "nachrichten_datei_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "datei"
           ]
         }
       },
@@ -689,6 +592,72 @@
           ]
         }
       },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.stimmen": {
+      "name": "stimmen",
+      "schema": "",
+      "columns": {
+        "zeitraum": {
+          "name": "zeitraum",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "mitglied": {
+          "name": "mitglied",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "stimme": {
+          "name": "stimme",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "stimmen_zeitraum_zeitraeume_id_fk": {
+          "name": "stimmen_zeitraum_zeitraeume_id_fk",
+          "tableFrom": "stimmen",
+          "tableTo": "zeitraeume",
+          "columnsFrom": [
+            "zeitraum"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "stimmen_mitglied_mitglieder_id_fk": {
+          "name": "stimmen_mitglied_mitglieder_id_fk",
+          "tableFrom": "stimmen",
+          "tableTo": "mitglieder",
+          "columnsFrom": [
+            "mitglied"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "stimmen_zeitraum_mitglied_pk": {
+          "name": "stimmen_zeitraum_mitglied_pk",
+          "columns": [
+            "zeitraum",
+            "mitglied"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false

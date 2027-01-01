@@ -1,5 +1,5 @@
 // Was App und Server einander schicken.
-import type { Mitglied, MitgliedId, Termin } from './typen.ts';
+import type { Mitglied, MitgliedId, NeuesDatum, Termin } from './typen.ts';
 
 /** Jeder Bereich der App lädt seine Daten für sich. */
 export type Bereich =
@@ -148,7 +148,24 @@ export function alsReaktion(emojis: string[]): Reaktionsinhalt {
   return { emojis, fuellung: ' '.repeat(Math.max(0, 200 - bytes)) };
 }
 
-/** So lang darf der Text einer Nachricht höchstens sein, in UTF-16-Einheiten. */
+/** Ein Kommentar, wie der Server ihn kennt. Verschlüsselt ist ein `Kommentarinhalt`. */
+export interface GesendeterKommentar {
+  id: string;
+  von: MitgliedId;
+  /** ISO 8601 in UTC. */
+  zeit: string;
+  inhalt: Verschluesselt;
+}
+
+export interface Kommentarinhalt {
+  text: string;
+}
+
+/** Die Stelle, an die ein Kommentar beim Verschlüsseln gebunden wird. */
+export const stelleAmTermin = (termin: string, id: string, von: MitgliedId) =>
+  `kommentar/${termin}/${id}/${von}`;
+
+/** So lang darf der Text einer Nachricht oder eines Kommentars höchstens sein, in UTF-16-Einheiten. */
 export const TEXT_HOECHSTENS = 10_000;
 
 /** Ein Treffen mit feststehendem Datum, für `POST /api/termine`. */
@@ -159,6 +176,16 @@ export interface NeuesTreffen extends Pick<Termin, 'titel' | 'ort' | 'kartenlink
   tag: string;
   /** Eine aus `UHRZEITEN`. */
   uhrzeit: string;
+}
+
+/** Ein Termin, dessen Datum die Gruppe durch Stimmen findet, auch für `POST /api/termine`. */
+export interface NeueAbstimmung extends Pick<
+  Termin,
+  'art' | 'titel' | 'ort' | 'kartenlink' | 'notiz'
+> {
+  id: string;
+  /** Beim Treffen mindestens zwei einzelne Tage, beim Ausflug ohne Uhrzeit. */
+  zeitraeume: NeuesDatum[];
 }
 
 /** So lang dürfen die Angaben zu einem Termin höchstens sein, in UTF-16-Einheiten. */
