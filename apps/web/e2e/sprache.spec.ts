@@ -270,12 +270,33 @@ test('es läuft immer nur eine Sprachnachricht, und beim Aufnehmen keine', async
   await expect.poll(() => laufende(page)).toEqual([false, true]);
   await mikrofon(page).click();
   await expect.poll(() => laufende(page)).toEqual([false, false]);
+  // Solange das Mikrofon an ist, lässt sich auch nichts starten.
+  await expect(leiste(page)).toBeVisible();
+  for (const knopf of await abspielen(page).all()) await expect(knopf).toBeDisabled();
+  await verwerfen(page).click();
+  for (const knopf of await abspielen(page).all()) await expect(knopf).toBeEnabled();
+
+  // Was während der Frage nach dem Mikrofon startet, hört mit der Aufnahme auf.
+  await page.evaluate(() => {
+    const bisher = navigator.mediaDevices.getUserMedia;
+    const frei = new Promise((fertig) => window.addEventListener('erlaubt', fertig));
+    navigator.mediaDevices.getUserMedia = async (was) => {
+      await frei;
+      return bisher(was);
+    };
+  });
+  await mikrofon(page).click();
+  await abspielen(page).first().click();
+  await expect.poll(() => laufende(page)).toEqual([true, false]);
+  await page.evaluate(() => window.dispatchEvent(new Event('erlaubt')));
+  await expect(leiste(page)).toBeVisible();
+  await expect.poll(() => laufende(page)).toEqual([false, false]);
   await verwerfen(page).click();
 
   // Lädt die erste noch, und inzwischen läuft die zweite, bleibt es dabei.
-  const ids = new Map<string, () => void>();
+  const freigaben = new Map<string, () => void>();
   await page.route('**/api/dateien/*', async (r) => {
-    await new Promise<void>((frei) => ids.set(r.request().url(), frei));
+    await new Promise<void>((frei) => freigaben.set(r.request().url(), frei));
     await r.continue();
   });
   const reihenfolge: string[] = [];
@@ -284,15 +305,26 @@ test('es läuft immer nur eine Sprachnachricht, und beim Aufnehmen keine', async
   });
   await page.reload();
   await expect(abspielen(page)).toHaveCount(2);
-  await expect.poll(() => ids.size).toBe(2);
+  await expect.poll(() => freigaben.size).toBe(2);
   await abspielen(page).first().click();
   await expect(abspielen(page).first()).toHaveAttribute('aria-busy', 'true');
   await abspielen(page).last().click();
-  ids.get(reihenfolge[1]!)!();
+  freigaben.get(reihenfolge[1]!)!();
   await expect.poll(() => laufende(page)).toEqual([false, true]);
-  ids.get(reihenfolge[0]!)!();
+  freigaben.get(reihenfolge[0]!)!();
   await expect(abspielen(page)).toHaveAttribute('aria-busy', 'false');
   expect(await laufende(page)).toEqual([false, true]);
+
+  // Wer es sich beim Laden anders überlegt und wieder die erste antippt, hört die erste.
+  freigaben.clear();
+  reihenfolge.length = 0;
+  await page.reload();
+  await expect.poll(() => freigaben.size).toBe(2);
+  await abspielen(page).first().click();
+  await abspielen(page).last().click();
+  await abspielen(page).first().click();
+  for (const url of reihenfolge) freigaben.get(url)!();
+  await expect.poll(() => laufende(page)).toEqual([true, false]);
 });
 
 test('scheitert das Senden, bleibt die Aufnahme da und kommt beim zweiten Mal nur einmal an', async ({

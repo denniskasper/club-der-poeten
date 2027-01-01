@@ -17,6 +17,7 @@ export function useChat(ich: MitgliedId, nachrichten: Nachricht[]) {
   const [aktiv, setAktiv] = useState<string>();
   const [antwortAuf, setAntwortAuf] = useState<string>();
   const [fehler, setFehler] = useState('');
+  const [nimmtAuf, setNimmtAuf] = useState(false);
   /** Dorthin geht es, sobald die Nachricht im Verlauf steht. */
   const [ziel, setZiel] = useState<string>();
 
@@ -126,6 +127,9 @@ export function useChat(ich: MitgliedId, nachrichten: Nachricht[]) {
     /** Immer auf dem neuesten Stand, auch wenn sie inzwischen jemand gelöscht hat. */
     antwortAuf: finde(antwortAuf),
     setAntwortAuf,
+    /** Das Mikrofon ist an. Solange spielt nichts ab, sonst wäre es mit auf der Aufnahme. */
+    nimmtAuf,
+    setNimmtAuf,
     fehler,
     versuche,
     vergissFehler: () => setFehler(''),

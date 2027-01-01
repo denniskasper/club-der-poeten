@@ -35,10 +35,12 @@ export function halteAlleAn() {
 /** Der runde Knopf spielt ab, der Rest öffnet wie bei jeder Nachricht das Menü. */
 export function Abspieler({
   sprache,
+  gesperrt,
   offen,
   umschalten,
 }: {
   sprache: Sprachinhalt;
+  gesperrt: boolean;
   offen: boolean;
   umschalten: () => void;
 }) {
@@ -70,8 +72,9 @@ export function Abspieler({
   function schalte() {
     const el = ton.current!;
     if (!el.paused) return el.pause();
+    const wartetNoch = laedt && dran === el;
     halteAlleAn();
-    if (laedt) return setWartet(false);
+    if (wartetNoch) return setWartet(false);
     dran = el;
     if (src) void spiele();
     else setWartet(true);
@@ -96,7 +99,8 @@ export function Abspieler({
           type="button"
           aria-label={laeuft ? 'Pause' : 'Sprachnachricht abspielen'}
           aria-busy={laedt}
-          className="m-2 mr-0 grid size-11 shrink-0 place-items-center rounded-full bg-accent text-on-accent active:scale-95"
+          disabled={gesperrt}
+          className="m-2 mr-0 grid size-11 shrink-0 place-items-center rounded-full bg-accent text-on-accent active:scale-95 disabled:opacity-40"
           onClick={schalte}
         >
           {laeuft ? (

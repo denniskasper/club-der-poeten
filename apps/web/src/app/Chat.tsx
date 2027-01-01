@@ -182,6 +182,7 @@ function Gespraech({ nachrichten, termine }: { nachrichten: Nachricht[]; termine
                   {n.sprache ? (
                     <Abspieler
                       sprache={n.sprache}
+                      gesperrt={chat.nimmtAuf}
                       offen={chat.aktiv === n.id}
                       umschalten={() => chat.umschalten(n.id)}
                     />

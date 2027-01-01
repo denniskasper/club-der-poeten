@@ -305,6 +305,13 @@ export function Eingabe({
       mikrofon.current?.focus({ preventScroll: true });
     nahmAuf.current = nimmtAuf;
   }, [nimmtAuf]);
+  const mikrofonAn = nimmtAuf && !aufnahme.stand?.ende;
+  const { setNimmtAuf } = chat;
+  useEffect(() => {
+    // Während der Frage nach dem Mikrofon ließ sich noch etwas abspielen.
+    if (mikrofonAn) halteAlleAn();
+    setNimmtAuf(mikrofonAn);
+  }, [mikrofonAn, setNimmtAuf]);
   const hinweis = fehler || aufnahme.fehler || chat.fehler;
 
   const [laeuft, setLaeuft] = useState(false);
