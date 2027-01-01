@@ -425,9 +425,18 @@ it('fragt den Empfänger zwei Tage nach „Noch nicht da“ einmal wieder', asyn
       fuer,
     }),
   );
-  const id = randomUUID();
-  const zahlung = { id, von: vonTarek, an: vonMerle, betrag: 1000, art: 'bar' };
-  await klappt(tarek.sende('POST', '/api/zahlungen', zahlung));
+  let id = randomUUID();
+  const zahle = () =>
+    klappt(
+      tarek.sende('POST', '/api/zahlungen', {
+        id,
+        von: vonTarek,
+        an: vonMerle,
+        betrag: 1000,
+        art: 'bar',
+      }),
+    );
+  await zahle();
   const tu = (client: Client, aktion: string) =>
     klappt(client.sende('POST', `/api/zahlungen/${id}/aktion`, { aktion }));
   const frage = [
@@ -459,6 +468,11 @@ it('fragt den Empfänger zwei Tage nach „Noch nicht da“ einmal wieder', asyn
   await tu(tarek, 'nochEinmalFragen');
   await neu();
   await tu(merle, 'nochNichtDa');
-  await tu(merle, 'bestaetigen');
+  await tu(tarek, 'zurueckziehen');
   expect(await um('2031-05-17T12:00:00+02:00')).toEqual({});
+  id = randomUUID();
+  await zahle();
+  await tu(merle, 'nochNichtDa');
+  await tu(merle, 'bestaetigen');
+  expect(await um('2031-05-20T12:00:00+02:00')).toEqual({});
 });
