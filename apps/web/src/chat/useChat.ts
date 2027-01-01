@@ -25,6 +25,12 @@ export type Eintrag =
 
 const minuten = (a: string, b: string) => (Date.parse(b) - Date.parse(a)) / 60_000;
 
+/** Scrollt so, dass über der Trennlinie noch etwas Gelesenes zu sehen ist. */
+function zeigeLinie(verlauf: Element, linie: Element) {
+  const abstand = linie.getBoundingClientRect().top - verlauf.getBoundingClientRect().top;
+  verlauf.scrollTop += abstand - 72;
+}
+
 /** `frisch`: Der Verlauf ist auf dem Stand des Servers, und das Laden ist weder nötig noch gescheitert. */
 export function useChat(ich: MitgliedId, daten: Verlauf, frisch: boolean) {
   const { nachrichten, ungelesen } = daten;
@@ -125,8 +131,7 @@ export function useChat(ich: MitgliedId, daten: Verlauf, frisch: boolean) {
     const fest = anker.current && findeElement(anker.current.id);
     if (linie || eigeneNeu) sprung.current.bis = 0;
     const sprungziel = springtZu();
-    if (linie)
-      el.scrollTop += linie.getBoundingClientRect().top - el.getBoundingClientRect().top - 72;
+    if (linie) zeigeLinie(el, linie);
     // Kommt während des Sprungs etwas dazu, geht es sofort ans Ziel. Sonst käme er woanders an.
     else if (sprungziel) sprungziel.scrollIntoView({ block: 'center' });
     else if (amEnde.current || eigeneNeu) el.scrollTop = el.scrollHeight;
@@ -161,8 +166,7 @@ export function useChat(ich: MitgliedId, daten: Verlauf, frisch: boolean) {
     if (!angetippt || !el) return;
     sprung.current.bis = 0;
     const linie = ungelesen.anzahl ? el.querySelector('[data-neu]') : null;
-    if (linie)
-      el.scrollTop += linie.getBoundingClientRect().top - el.getBoundingClientRect().top - 72;
+    if (linie) zeigeLinie(el, linie);
     else el.scrollTop = el.scrollHeight;
     merkeStelle();
     lies();

@@ -317,8 +317,8 @@ export interface Pushstand {
 }
 
 /**
- * Was eine Push-Nachricht sagt. Sie steht auch auf dem Sperrbildschirm und nennt deshalb nur
- * Mitglied und Anlass. Verschlüsselte Inhalte kennt der Server ohnehin nicht.
+ * Was eine Push-Nachricht sagt. Sie steht auch auf dem Sperrbildschirm: Mitglied und Anlass, bei
+ * einem Termin auch Titel und Datum, die der Server lesen darf. Nie etwas Verschlüsseltes.
  */
 export interface Pushnachricht {
   titel: string;

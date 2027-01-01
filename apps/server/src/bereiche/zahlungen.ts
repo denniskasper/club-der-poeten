@@ -6,7 +6,7 @@ import { Router, type Response } from 'express';
 import { z } from 'zod';
 import { ausgaben, mitglieder, schluessel, zahlungen as tabelle } from '../db/schema.ts';
 import type { Dienste } from '../dienste.ts';
-import { zurZahlung } from '../push/anlaesse.ts';
+import { zurZahlung, type Schritt } from '../push/anlaesse.ts';
 import { sitzung } from '../zugang/sitzung.ts';
 import { Verschluesselt } from '../zugang/verschluesselt.ts';
 import { FUER } from './geld.ts';
@@ -102,7 +102,7 @@ export function zahlungen({ db, uhr, aenderungen, push }: Dienste) {
   };
 
   /** Sagt dem anderen Mitglied Bescheid, falls es jetzt am Zug ist. */
-  const sagBescheid = (res: Response, z: Pick<Zeile, 'id' | 'von' | 'an'>, schritt: string) => {
+  const sagBescheid = (res: Response, z: Pick<Zeile, 'id' | 'von' | 'an'>, schritt: Schritt) => {
     const { ich } = sitzung(res);
     const nachricht = zurZahlung(schritt, ich, z.id);
     if (nachricht) push.sendeAn(ich.id === z.von ? z.an : z.von, nachricht);
