@@ -60,6 +60,26 @@ export const sitzungen = pgTable('sitzungen', {
   seit: timestamp({ withTimezone: true }).notNull(),
 });
 
+/** Wo ein Gerät Push-Nachrichten bekommt. Endet seine Sitzung, verschwindet auch das. */
+export const pushempfaenger = pgTable('pushempfaenger', {
+  sitzung: uuid()
+    .primaryKey()
+    .references(() => sitzungen.id, { onDelete: 'cascade' }),
+  endpunkt: text().notNull().unique(),
+  p256dh: text().notNull(),
+  auth: text().notNull(),
+});
+
+/**
+ * Womit sich der Server bei den Pushdiensten ausweist, höchstens eine Zeile. Er erzeugt es beim
+ * ersten Start selbst. Ginge es verloren, müssten alle Push noch einmal einschalten.
+ */
+export const pushschluessel = pgTable('pushschluessel', {
+  id: integer().primaryKey().default(1),
+  oeffentlich: text().notNull(),
+  geheim: text().notNull(),
+});
+
 /** Welche Schlüssel es gibt. Die Schlüssel selbst liegen nur auf den Geräten der Mitglieder. */
 export const schluessel = pgTable('schluessel', {
   version: integer().primaryKey(),

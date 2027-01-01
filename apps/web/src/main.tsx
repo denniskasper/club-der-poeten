@@ -132,6 +132,11 @@ declare module '@tanstack/react-router' {
 
 if (import.meta.env.PROD) router.subscribe('onResolved', starteVersionswechsel());
 
+// Der Service Worker sagt, welche Push-Nachricht jemand angetippt hat.
+navigator.serviceWorker?.addEventListener('message', ({ data }: MessageEvent) => {
+  if (typeof data?.oeffne === 'string') router.history.push(data.oeffne);
+});
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <QueryClientProvider client={abfragen}>

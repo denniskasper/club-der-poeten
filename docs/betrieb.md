@@ -99,6 +99,10 @@ Von Hand geht es jederzeit:
 sudo ls sicherungen
 ```
 
+Auch der Schlüssel, mit dem sich der Server bei den Pushdiensten ausweist, liegt in der Datenbank und
+damit in der Sicherung. Der Server erzeugt ihn beim ersten Start selbst. Ohne ihn müssten alle
+Mitglieder Push noch einmal einschalten.
+
 Sieh ab und zu nach, ob die letzte Sicherung frisch ist. Warum eine fehlt, steht in
 `docker compose logs sicherung`.
 

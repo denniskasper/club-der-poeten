@@ -1,3 +1,4 @@
+import { useRouterState } from '@tanstack/react-router';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { tagIso, verlaufTagText } from '@cdp/regeln/datum';
 import { letzteLuecke } from '@/server/verbindung';
@@ -148,6 +149,24 @@ export function useChat(ich: MitgliedId, daten: Verlauf, frisch: boolean) {
     document.addEventListener('visibilitychange', lies);
     return () => document.removeEventListener('visibilitychange', lies);
   });
+
+  // Jemand hat eine Push-Nachricht angetippt, während der Chat schon offen ist. Dann geht es zum
+  // Neuen, egal wo er gerade steht. Beim Öffnen beginnt er ohnehin dort.
+  const angetippt = useRouterState({ select: (s) => s.location.hash });
+  const zuletztAngetippt = useRef(angetippt);
+  useEffect(() => {
+    if (zuletztAngetippt.current === angetippt) return;
+    zuletztAngetippt.current = angetippt;
+    const el = verlauf.current;
+    if (!angetippt || !el) return;
+    sprung.current.bis = 0;
+    const linie = ungelesen.anzahl ? el.querySelector('[data-neu]') : null;
+    if (linie)
+      el.scrollTop += linie.getBoundingClientRect().top - el.getBoundingClientRect().top - 72;
+    else el.scrollTop = el.scrollHeight;
+    merkeStelle();
+    lies();
+  }, [angetippt]);
 
   useEffect(() => {
     setzeImChat(true);

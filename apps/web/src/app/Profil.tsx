@@ -7,6 +7,7 @@ import { meldeAb, SERVER_FEHLT, useAngemeldet } from '@/server/zugang';
 import { Bild, Fehler, Kopf } from './bausteine';
 import { SICHTBAR } from './bereiche';
 import { useIch } from './ich';
+import { PushZeile } from './Push';
 
 export function Profil() {
   const m = mitglied(useIch());
@@ -47,6 +48,7 @@ export function Profil() {
               <ChevronRight size={20} className="text-soft" />
             </Link>
           )}
+          <PushZeile />
           <button
             className={zeile}
             onClick={() => void meldeAb().catch(() => setFehler(SERVER_FEHLT))}

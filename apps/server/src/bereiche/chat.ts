@@ -17,6 +17,7 @@ import {
   versteckte,
 } from '../db/schema.ts';
 import type { Dienste } from '../dienste.ts';
+import { neueNachricht } from '../push/anlaesse.ts';
 import { sitzung } from '../zugang/sitzung.ts';
 import { Verschluesselt } from '../zugang/verschluesselt.ts';
 
@@ -35,7 +36,7 @@ const Gelesen = z.strictObject({ bis: z.uuid() });
 const Reaktion = z.strictObject({ inhalt: Verschluesselt(1000) });
 
 /** Speichert und verteilt Nachrichten, ohne sie lesen zu können. */
-export function chat({ db, uhr, aenderungen, dateien }: Dienste) {
+export function chat({ db, uhr, aenderungen, push, dateien }: Dienste) {
   const router = Router();
 
   const kennt = async (version: number) =>
@@ -184,7 +185,8 @@ export function chat({ db, uhr, aenderungen, dateien }: Dienste) {
 
   router.post('/nachrichten', async (req, res) => {
     const { id, inhalt, antwortAuf, datei } = Neu.parse(req.body);
-    const von = sitzung(res).ich.id;
+    const { ich } = sitzung(res);
+    const von = ich.id;
     if (!(await kennt(inhalt.version)))
       return void res.status(409).json({ fehler: 'Diesen Schlüssel gibt es nicht' });
     if (antwortAuf && !(await db.$count(tabelle, eq(tabelle.id, antwortAuf))))
@@ -206,7 +208,10 @@ export function chat({ db, uhr, aenderungen, dateien }: Dienste) {
     });
     if (stand === 'ohne Datei')
       return void res.status(409).json({ fehler: 'Diese Datei gibt es nicht' });
-    if (stand === 'neu') aenderungen.melde('chat');
+    if (stand === 'neu') {
+      aenderungen.melde('chat');
+      push.sendeAnAlleAusser(von, neueNachricht(ich, id));
+    }
     // Kam die Antwort beim ersten Mal nicht an, schickt das Gerät dieselbe Nachricht noch einmal.
     const [gespeichert] = await fuer(von).where(eq(tabelle.id, id));
     if (gespeichert?.von !== von)

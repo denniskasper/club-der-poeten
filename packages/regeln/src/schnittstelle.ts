@@ -299,6 +299,36 @@ export function alsZahlungsweg(text: string): Zahlungsweg {
 export const stelleDerZahlung = (id: string, eingetragenVon: MitgliedId) =>
   `zahlung/${id}/${eingetragenVon}`;
 
+/** Wohin eine Push-Nachricht an ein Gerät geht, für `PUT /api/push`. Der Browser vergibt alles drei. */
+export interface Pushempfaenger {
+  /** Die Adresse beim Pushdienst des Browsers. Nur dieses Gerät hat sie. */
+  endpunkt: string;
+  /** Damit verschlüsselt der Server für dieses Gerät, base64url. */
+  p256dh: string;
+  auth: string;
+}
+
+/** Antwort auf `GET /api/push`. */
+export interface Pushstand {
+  /** Damit erkennt der Pushdienst diesen Server. Der Browser braucht ihn beim Einschalten. */
+  schluessel: string;
+  /** An welche Adresse der Server für dieses Gerät schickt. Fehlt sie, ist Push hier aus. */
+  endpunkt: string | null;
+}
+
+/**
+ * Was eine Push-Nachricht sagt. Sie steht auch auf dem Sperrbildschirm und nennt deshalb nur
+ * Mitglied und Anlass. Verschlüsselte Inhalte kennt der Server ohnehin nicht.
+ */
+export interface Pushnachricht {
+  titel: string;
+  text?: string;
+  /** Die Seite der App, die sich beim Antippen öffnet. */
+  pfad: string;
+  /** Auf dem Gerät ersetzt eine neue die vorige derselben Gruppe. */
+  gruppe: string;
+}
+
 /**
  * Was der Server über den WebSocket schickt. Eine Änderung nennt nur den Bereich, nie den Inhalt:
  * Die App lädt ihn über HTTP nach, und dort wird geprüft, wer ihn sehen darf.
