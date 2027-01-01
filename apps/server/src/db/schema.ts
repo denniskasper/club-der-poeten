@@ -177,6 +177,8 @@ export const termine = pgTable('termine', {
   angelegtAm: timestamp('angelegt_am', { withTimezone: true }).notNull(),
   /** Wann der Organisator die Abstimmung zuletzt wieder geöffnet hat. */
   geoeffnetAm: timestamp('geoeffnet_am', { withTimezone: true }),
+  /** Seit wann das jetzige Datum feststeht. Fehlt bei Terminen von vor den Erinnerungen. */
+  feststehtSeit: timestamp('feststeht_seit', { withTimezone: true }),
   abgesagtAm: timestamp('abgesagt_am', { withTimezone: true }),
 });
 
@@ -193,6 +195,8 @@ export const zeitraeume = pgTable(
     /** HH:mm in der Zeit der Gruppe, nur bei Treffen. */
     uhrzeit: text(),
     festgelegt: boolean().notNull().default(false),
+    /** Seit wann Stimmen dafür fehlen können. Fehlt bei Terminen von vor den Erinnerungen. */
+    vorgeschlagenAm: timestamp('vorgeschlagen_am', { withTimezone: true }),
   },
   (t) => [
     uniqueIndex('zeitraeume_ein_festgelegter')
@@ -229,6 +233,26 @@ export const antworten = pgTable(
     antwort: text({ enum: ['dabei', 'nichtDabei'] }).notNull(),
   },
   (t) => [primaryKey({ columns: [t.termin, t.mitglied] })],
+);
+
+/** Welche Erinnerungen schon verschickt sind. Was noch aussteht, ergibt sich aus allem anderen. */
+export const erinnerungen = pgTable(
+  'erinnerungen',
+  {
+    anlass: text({ enum: ['stimme', 'antwort', 'vortag', 'festlegen', 'zahlung'] }).notNull(),
+    /** Der Termin oder die Zahlung. */
+    bezug: uuid().notNull(),
+    mitglied: uuid()
+      .notNull()
+      .references(() => mitglieder.id),
+    /**
+     * Woran erinnert wurde: der Beginn der Abstimmung, seit wann das Datum feststeht oder wann der
+     * Empfänger wieder gefragt wird. Beginnt das neu, darf es wieder eine Erinnerung geben.
+     */
+    seit: timestamp({ withTimezone: true }).notNull(),
+    verschicktAm: timestamp('verschickt_am', { withTimezone: true }).notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.anlass, t.bezug, t.mitglied, t.seit] })],
 );
 
 export const ausgaben = pgTable('ausgaben', {

@@ -78,6 +78,11 @@ Anlass, nie etwas Verschlüsseltes. Hinaus gehen sie nur im Betrieb, über `Push
 `src/push/versand.ts`. In Tests holt `GET /api/test/push` sie ab, in Playwright `server.pushAn(…)`. In
 der App liegt alles zum Gerät in `src/geraet/push.ts`, und der Service Worker zeigt sie an.
 
+Erinnerungen verschickt `src/erinnerungen.ts` jede Minute, von 9 bis 21 Uhr in der Zeit der Gruppe. Was
+aussteht, liest der Server dabei jedes Mal neu aus der Datenbank. In `erinnerungen` steht nur, was
+schon verschickt ist, damit nichts doppelt kommt. Stellt ein Test die Uhr, ist danach alles
+verschickt, was bis dahin fällig war.
+
 Den Service Worker gibt es nur in der gebauten App, nicht mit `pnpm dev`. Er speichert allein die
 Dateien der App, nie eine Antwort des Servers. Für eine neue Version lädt die Seite von selbst
 neu, beim Verlassen der App oder beim Wechsel der Seite, aber nur, wenn nichts offen ist. Was beim

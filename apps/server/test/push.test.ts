@@ -1,5 +1,5 @@
-import { createECDH, randomBytes, randomUUID } from 'node:crypto';
-import type { Ich, Pushempfaenger, Pushstand } from '@cdp/regeln/schnittstelle';
+import { randomUUID } from 'node:crypto';
+import type { Ich, Pushstand } from '@cdp/regeln/schnittstelle';
 import {
   alsReaktion,
   stelleAmTermin,
@@ -10,19 +10,9 @@ import {
 import type { Termin } from '@cdp/regeln/typen';
 import { neuerSchluessel, verschluessle } from '@cdp/regeln/verschluesselung';
 import { expect, it } from 'vitest';
-import { testserver, type Client } from './hilfe.ts';
+import { geraet, testserver, type Client } from './hilfe.ts';
 
 const json = async <T>(antwort: Promise<Response>) => (await (await antwort).json()) as T;
-
-/** So meldet der Browser ein Gerät an. */
-function geraet(): Pushempfaenger {
-  const paar = createECDH('prime256v1');
-  return {
-    endpunkt: `https://fcm.googleapis.com/fcm/send/${randomUUID()}`,
-    p256dh: paar.generateKeys('base64url'),
-    auth: randomBytes(16).toString('base64url'),
-  };
-}
 
 /** Merle, Tarek und Ida. Alle drei haben Push eingeschaltet, Merle auf zwei Geräten. */
 async function gruppe() {
@@ -151,6 +141,8 @@ it('meldet, wenn ein Zeitraum feststeht, sich das Datum ändert oder der Termin 
 
   // Nach einer Woche darf auch Tarek festlegen. Dann erfährt es Merle, obwohl sie organisiert.
   await stelleUhr('2031-05-09T10:00:00Z');
+  // Die Erinnerungen an fehlende Stimmen prüft `erinnerungen.test.ts`.
+  for (const wer of ['merle', 'tarek', 'ida']) await neuBei(wer);
   for (let i = 0; i < 2; i++)
     await tarek.sende('POST', `/api/termine/${id}/festlegung`, { zeitraum: juni });
   await erwarte('tarek', {

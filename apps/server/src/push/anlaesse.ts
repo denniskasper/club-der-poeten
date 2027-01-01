@@ -36,6 +36,37 @@ export const zumTermin = (
   gruppe: `termin/${id}`,
 });
 
+/** `datum` nur, wenn es feststeht. Sonst fehlt noch eine Stimme. */
+export const antwortFehlt = (
+  { id, titel }: Pick<Termin, 'id' | 'titel'>,
+  datum?: NeuesDatum,
+): Pushnachricht => ({
+  titel: 'Deine Antwort fehlt noch',
+  text: datum ? `${titel}: ${zeitraumText(datum)}` : titel,
+  pfad: `/termin/${id}`,
+  gruppe: `termin/${id}`,
+});
+
+/** Nur für den Organisator. */
+export const festzulegen = ({
+  id,
+  art,
+  titel,
+}: Pick<Termin, 'id' | 'art' | 'titel'>): Pushnachricht => ({
+  titel: 'Alle haben abgestimmt',
+  text: `${titel}: Leg jetzt ${art === 'treffen' ? 'ein Datum' : 'einen Zeitraum'} fest.`,
+  pfad: `/termin/${id}`,
+  gruppe: `termin/${id}`,
+});
+
+/** Nach „Noch nicht da“. */
+export const nochmalZurZahlung = (zahler: string, id: string): Pushnachricht => ({
+  titel: `Zahlung von ${zahler}`,
+  text: 'Ist das Geld inzwischen da?',
+  pfad: `/geld#${id}`,
+  gruppe: `zahlung/${id}`,
+});
+
 export type Schritt = NeueAktion['aktion'] | 'eintragen';
 /** Nur Schritte, nach denen das andere Mitglied am Zug ist. */
 const ZUR_ZAHLUNG: Partial<Record<Schritt, readonly [was: string, text: string]>> = {

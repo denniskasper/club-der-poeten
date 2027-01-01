@@ -25,7 +25,7 @@ Ein von einem **Mitglied** vorgeschlagenes Datum für einen **Termin**: mehrere 
 _Vermeiden_: Terminvorschlag, Option
 
 **Festgelegter Zeitraum**:
-Der eine **Zeitraum**, an dem der **Termin** stattfindet, ausgewählt vom **Organisator**. Reagiert er nicht, darf es nach einer Woche jedes **Mitglied**. Der Organisator kann ihn ändern oder die Abstimmung wieder öffnen. Mit dem Öffnen beginnt die Woche neu.
+Der eine **Zeitraum**, an dem der **Termin** stattfindet, ausgewählt vom **Organisator**. Reagiert er nicht, darf es jedes **Mitglied**: drei Tage nach der **Erinnerung**, dass alle abgestimmt haben, spätestens nach einer Woche. Der Organisator kann ihn ändern oder die Abstimmung wieder öffnen. Mit dem Öffnen beginnen beide Fristen neu.
 _Vermeiden_: Finaler Termin
 
 **Bester Zeitraum**:
@@ -121,6 +121,10 @@ _Vermeiden_: Sprachmemo, Audio
 **Push-Nachricht**:
 Was ein Gerät auch bei geschlossener App anzeigt, wenn es etwas Neues gibt. Sie nennt **Mitglied** und Anlass. Jedes Gerät schaltet sie für sich ein.
 _Vermeiden_: Benachrichtigung, Notification
+
+**Erinnerung**:
+Eine **Push-Nachricht** zu etwas, das liegen geblieben ist: eine **Offene Antwort**, das Festlegen oder eine unbestätigte **Zahlung**. Sie kommt nie nachts und entfällt, wenn es sich vorher erledigt.
+_Vermeiden_: Mahnung, Reminder
 
 **Terminkarte**:
 Die Darstellung eines **Termins** im Verlauf des **Chats**, auf der man direkt antworten kann.

@@ -12,6 +12,9 @@ export async function oeffneDatenbank(url: string) {
   const pool = new Pool({ connectionString: url, connectionTimeoutMillis: 5000 });
   // Bricht eine ruhende Verbindung ab, öffnet der Pool die nächste. Der Server läuft weiter.
   pool.on('error', (fehler) => console.error(`Datenbank: ${beschreibe(fehler)}`));
+  // Bricht eine ab, die gerade gebraucht wird, scheitert schon ihre Abfrage. Das meldet, wer sie
+  // gestellt hat. Ohne Empfänger bräche Node den ganzen Server ab.
+  pool.on('connect', (verbindung) => void verbindung.on('error', () => {}));
   const db = drizzle(pool, { schema });
   try {
     await migrate(db, { migrationsFolder: MIGRATIONEN });

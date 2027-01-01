@@ -1,7 +1,9 @@
+import { createECDH, randomBytes, randomUUID } from 'node:crypto';
 import { on, once } from 'node:events';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { Pushempfaenger } from '@cdp/regeln/schnittstelle';
 import { neueTestdatenbank } from '@cdp/werkzeug/datenbank';
 import type {} from '@cdp/werkzeug/vitest';
 import { inject, onTestFinished } from 'vitest';
@@ -47,6 +49,16 @@ export type Client = ReturnType<typeof neuerClient>;
 /** Das Cookie aus einer Antwort, so wie der Browser es zurückschickt. */
 export const cookieAus = (antwort: Response) =>
   antwort.headers.get('set-cookie')?.split(';')[0] ?? '';
+
+/** So meldet der Browser ein Gerät an. */
+export function geraet(): Pushempfaenger {
+  const paar = createECDH('prime256v1');
+  return {
+    endpunkt: `https://fcm.googleapis.com/fcm/send/${randomUUID()}`,
+    p256dh: paar.generateKeys('base64url'),
+    auth: randomBytes(16).toString('base64url'),
+  };
+}
 
 /** Ein leerer Ordner nur für diesen Test. */
 export async function ordner() {

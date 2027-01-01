@@ -186,6 +186,35 @@ test('nach einer Woche dürfen alle festlegen, und die Stimme gilt als Antwort',
   for (const p of [tarek!, ida!]) await p.context().close();
 });
 
+test('haben alle abgestimmt, dürfen drei Tage nach der Erinnerung alle festlegen', async ({
+  page,
+  browser,
+  server,
+}) => {
+  const [tarek] = await gruppe(page, browser, server, 'Tarek');
+  await legeAusflugAn(page, 1);
+  await tarek!.goto(page.url());
+  await stimme(tarek!, ERSTES, 'Ja').click();
+  await expect(page.getByText('Alle können.')).toBeVisible();
+  // Jetzt erinnert der Server Merle.
+  await server.stelleUhr('2031-05-04T11:00:00+02:00');
+
+  const kurzVorher = '2031-05-07T10:59:00+02:00';
+  await server.stelleUhr(kurzVorher);
+  await tarek!.clock.setFixedTime(kurzVorher);
+  await tarek!.reload();
+  await expect(stimme(tarek!, ERSTES, 'Ja')).toHaveAttribute('aria-pressed', 'true');
+  await expect(festlegen(tarek!)).toHaveCount(0);
+
+  const danach = '2031-05-07T11:01:00+02:00';
+  await server.stelleUhr(danach);
+  await tarek!.clock.setFixedTime(danach);
+  await tarek!.reload();
+  await knopf(tarek!, `Zeitraum festlegen: ${ERSTES}`).click();
+  await expect(page.getByRole('heading', { name: 'Dabei 2', exact: true })).toBeVisible();
+  await tarek!.context().close();
+});
+
 test('kommt eine Stimme nicht an, gilt weiter die alte', async ({ page, browser, server }) => {
   await gruppe(page, browser, server);
   await legeAusflugAn(page, 1);
