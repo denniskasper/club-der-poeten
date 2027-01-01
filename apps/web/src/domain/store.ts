@@ -1,22 +1,19 @@
 import { useSyncExternalStore } from 'react';
 import { zeitIso } from '@cdp/regeln/datum';
-import type { Schuld } from '@cdp/regeln/geld';
-import type { Foto, MitgliedId, Nachricht, Termin, Zahlung, Sprache } from '@cdp/regeln/typen';
+import type { MitgliedId, Nachricht, Termin, Sprache } from '@cdp/regeln/typen';
 
 // Platzhalter für den Server: anfangs leer, und nach dem Neuladen ist alles weg. Jeder Bereich
 // ersetzt seinen Teil durch Anfragen an den Server, bevor er in `bereiche.ts` sichtbar wird.
-// Termine lädt schon `termine.ts`, ihre Kommentare `kommentare.ts` und Ausgaben `ausgaben.ts`. Hier
-// fehlen noch Zahlungen.
+// Termine lädt schon `termine.ts`, ihre Kommentare `kommentare.ts`, Ausgaben `ausgaben.ts` und
+// Zahlungen `zahlungen.ts`.
 interface Zustand {
   termine: Termin[];
-  zahlungen: Zahlung[];
   nachrichten: Nachricht[];
   gelesenBis: Record<MitgliedId, string>;
 }
 
 let zustand: Zustand = {
   termine: [],
-  zahlungen: [],
   nachrichten: [],
   gelesenBis: {},
 };
@@ -39,80 +36,8 @@ export function useZustand(): Zustand {
 
 export const leseZustand = () => zustand;
 
-export function begleiche(
-  ich: MitgliedId,
-  { von, an, betrag }: Schuld,
-  wie: Pick<Zahlung, 'art' | 'artText'>,
-) {
-  const id = crypto.randomUUID();
-  // Wer das Geld bekommen hat, bestätigt es schon durch das Eintragen.
-  const status = ich === an ? undefined : ('offen' as const);
-  const zahlung = {
-    id,
-    ...wie,
-    status,
-    von,
-    an,
-    betrag,
-    eingetragenVon: ich,
-    zeit: zeitIso(new Date()),
-  };
-  setze({ ...zustand, zahlungen: [...zustand.zahlungen, zahlung] });
-}
-
-function aendereZahlung(id: string, aendere: (z: Zahlung) => Partial<Zahlung>) {
-  setze({
-    ...zustand,
-    zahlungen: zustand.zahlungen.map((z) => (z.id === id ? { ...z, ...aendere(z) } : z)),
-  });
-}
-
-/** Ohne Betrag gilt alles, sonst der Teilbetrag, auf den sich beide geeinigt haben. */
-export function bestaetige(id: string, betrag?: number) {
-  aendereZahlung(id, (z) => ({
-    status: undefined,
-    wiederAb: undefined,
-    angekommen: undefined,
-    betrag: betrag ?? z.betrag,
-    eingetragen: betrag && betrag !== z.betrag ? z.betrag : undefined,
-  }));
-}
-
-export function frageSpaeter(id: string, dochJetzt = false) {
-  const inZweiTagen = new Date();
-  inZweiTagen.setDate(inZweiTagen.getDate() + 2);
-  aendereZahlung(id, () => ({ wiederAb: dochJetzt ? undefined : zeitIso(inZweiTagen) }));
-}
-
-export function meldeNichts(id: string) {
-  aendereZahlung(id, (z) => ({
-    status: 'ungeklaert',
-    wiederAb: undefined,
-    ablehnungen: (z.ablehnungen ?? 0) + 1,
-  }));
-}
-
-export function meldeTeilbetrag(id: string, angekommen: number) {
-  aendereZahlung(id, (z) => ({
-    status: 'teilbetrag',
-    wiederAb: undefined,
-    angekommen,
-    ablehnungen: (z.ablehnungen ?? 0) + 1,
-  }));
-}
-
-export function frageErneut(id: string, nachweis?: Foto) {
-  aendereZahlung(id, () => ({ status: 'offen', angekommen: undefined, nachweis }));
-}
-
-export function stelleInChat(ich: MitgliedId, id: string) {
-  aendereZahlung(id, () => ({ imChat: true }));
-  sende(ich, { zahlungId: id });
-}
-
-export function nimmZahlungZurueck(id: string) {
-  setze({ ...zustand, zahlungen: zustand.zahlungen.filter((z) => z.id !== id) });
-}
+/** Kann der Server noch nicht, siehe `IM_GELD`. */
+export const stelleInChat = (ich: MitgliedId, id: string) => sende(ich, { zahlungId: id });
 
 export function sende(
   ich: MitgliedId,

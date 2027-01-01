@@ -1,4 +1,4 @@
-import { tagIso } from '@cdp/regeln/datum';
+import { tagIso, zeitIso } from '@cdp/regeln/datum';
 import { darfFestlegen } from '@cdp/regeln/termine';
 import type { Termin } from '@cdp/regeln/typen';
 import { useSyncExternalStore } from 'react';
@@ -18,6 +18,10 @@ function imTakt(melde: () => void) {
 
 /** Mit einem neuen Tag stimmen „Morgen“ und „noch 3 Tage“ nicht mehr. */
 export const useHeute = () => useSyncExternalStore(imTakt, heute);
+
+const jetzt = () => zeitIso(new Date());
+/** Auf die Minute genau, in Ortszeit wie alle Zeiten der App. */
+export const useJetzt = () => useSyncExternalStore(imTakt, jetzt);
 
 export function useDarfFestlegen(termin: Termin) {
   const ich = useIch();

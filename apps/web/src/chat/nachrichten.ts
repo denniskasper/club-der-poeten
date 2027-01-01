@@ -43,7 +43,7 @@ export async function lies<T>(
 }
 
 /** Gelöschtes bleibt auch nicht im Speicher dieses Geräts, ebenso wenig ein Foto darin. */
-function vergiss(anfang: string) {
+export function vergiss(anfang: string) {
   for (const [stelle, { klar }] of gelesen) {
     if (!stelle.startsWith(anfang)) continue;
     gelesen.delete(stelle);
