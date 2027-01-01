@@ -8,6 +8,7 @@
 //   pnpm tickets --plan   zeigt nur, was starten würde
 //   pnpm tickets          startet; Strg+C beendet, der nächste Start macht dort weiter
 //   pnpm tickets 7 22     nur diese Tickets
+//   pnpm tickets --klein  für einen kleinen Rechner, auf dem noch anderes läuft
 //
 // Der Container bekommt nur den Claude-Zugang. GitHub und Push bleiben auf dem Rechner.
 
@@ -20,16 +21,23 @@ import { docker } from '@ai-hero/sandcastle/sandboxes/docker';
 
 const SPEZIFIKATION = 5;
 const LABEL = 'ready-for-agent';
-// Jeder Container bekommt 4 Kerne und 6 GB. Mehr davon bremsen einander aus, und Tests laufen ab.
-const HOECHSTENS_GLEICHZEITIG = 4;
+const KLEIN = process.argv.includes('--klein');
+// Mehr Container bremsen einander aus, und Tests laufen ab.
+const HOECHSTENS_GLEICHZEITIG = KLEIN ? 1 : 4;
+const KERNE = KLEIN ? 3 : 4;
+const SPEICHER = KLEIN ? '4g' : '6g';
 /** So oft bessert ein Agent nach, wenn die Prüfungen am Ende scheitern. */
 const NACHBESSERN = 2;
 const MODELL = 'opus';
 /** Das Prüfen findet sonst zu wenig. Bei den anderen Rollen genügt die Voreinstellung. */
 const GRUENDLICH = new Set(['pruefen']);
 const PRUEFUNGEN =
-  'pnpm typecheck && pnpm format:check && pnpm test && pnpm run --if-present test:e2e';
-/** Alles hat der Agent gerade laufen lassen, und GitHub tut es gleich noch einmal. */
+  'pnpm typecheck && pnpm format:check && pnpm test' + (KLEIN ? '' : ' && pnpm test:e2e');
+/** Alle Browsertests brauchen die meiste Kraft. Ein kleiner Rechner überlässt sie GitHub. */
+const BROWSERTESTS = KLEIN
+  ? 'This machine is too small for all browser tests. Run only the spec files your changes can affect, one file at a time: `pnpm test:e2e <file>`. They must pass. GitHub runs all of them after the push.'
+  : 'Run all browser tests before you finish.';
+/** Die Tests hat der Agent gerade laufen lassen, und GitHub lässt gleich alle laufen. */
 const VOR_DEM_PUSH = 'pnpm typecheck && pnpm format:check';
 /** Ein PR mit diesem Label ist beim Lösen von Konflikten zuerst dran. */
 const ZUERST = 'naechster-merge';
@@ -126,7 +134,7 @@ async function agent(sandbox: Sandbox, ticket: Ticket, rolle: string, versuche: 
     name: `${rolle}-${ticket.nummer}`,
     agent: claudeCode(MODELL, GRUENDLICH.has(rolle) ? { effort: 'high' } : {}),
     promptFile: `./.sandcastle/${rolle}.md`,
-    promptArgs: { NUMMER: ticket.nummer, TITEL: ticket.titel, PRUEFUNGEN },
+    promptArgs: { NUMMER: ticket.nummer, TITEL: ticket.titel, PRUEFUNGEN, KERNE, BROWSERTESTS },
     maxIterations: versuche,
     idleTimeoutSeconds: 1800,
     logging: { type: 'file', path: logPfad(ticket.nummer, rolle), timestamps: true },
@@ -201,7 +209,7 @@ async function bearbeite(ticket: Ticket, spezifikation: string, pr?: Pr) {
   const sandbox = await createSandbox({
     branch,
     baseBranch: BASIS,
-    sandbox: docker({ cpus: 4, memory: '6g', pidsLimit: 2048 }),
+    sandbox: docker({ cpus: KERNE, memory: SPEICHER, pidsLimit: 2048 }),
     hooks: {
       sandbox: {
         onSandboxReady: [
@@ -329,9 +337,9 @@ async function raeumeAuf(laufend: ReadonlyMap<number, unknown>) {
 
 const argumente = process.argv.slice(2);
 const nurPlan = argumente.includes('--plan');
-const auswahl = argumente.filter((a) => a !== '--plan').map(Number);
+const auswahl = argumente.filter((a) => !['--plan', '--klein'].includes(a)).map(Number);
 if (auswahl.some((n) => !Number.isInteger(n)))
-  throw new Error('Aufruf: pnpm tickets [--plan] [Nummern]');
+  throw new Error('Aufruf: pnpm tickets [--plan] [--klein] [Nummern]');
 if (!nurPlan && !existsSync('.sandcastle/.env')) {
   throw new Error('.sandcastle/.env fehlt. Vorlage: .sandcastle/.env.example');
 }
