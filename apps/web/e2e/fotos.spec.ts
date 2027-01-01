@@ -4,6 +4,8 @@ import { expect, test } from './hilfe';
 
 // Zwei Geräte spielen mit, und das zweite meldet sich erst an.
 test.describe.configure({ timeout: 60_000 });
+// Was eine Seite über den Service Worker holt, sieht `page.route` nicht immer.
+test.use({ serviceWorkers: 'block' });
 
 const verlauf = (page: Page) => page.getByRole('log', { name: 'Chat' });
 const textfeld = (page: Page) => page.getByRole('textbox', { name: 'Nachricht' });
