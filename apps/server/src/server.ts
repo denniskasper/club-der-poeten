@@ -24,6 +24,7 @@ import { neueDateien } from './dateien.ts';
 import { oeffneDatenbank } from './db/datenbank.ts';
 import type { Dienste } from './dienste.ts';
 import type { Einstellungen } from './einstellungen.ts';
+import { neueErinnerungen } from './erinnerungen.ts';
 import { neuePost } from './post.ts';
 import { beschreibe } from './protokoll.ts';
 import { neuerPush } from './push/push.ts';
@@ -63,11 +64,12 @@ export async function starteServer(einstellungen: Einstellungen) {
   const aenderungen = neueAenderungen(http, (anfrage) => sitzungVon(db, anfrage));
   const post = neuePost(einstellungen);
   const dienste: Dienste = { db, uhr, aenderungen, post, push: versand, dateien: ablage };
+  const erinnerungen = neueErinnerungen(dienste);
 
   const api = express.Router();
   api.use(express.json());
   api.use(zustand(dienste, einstellungen.FASSUNG));
-  if (einstellungen.TESTUHR === 'an') api.use(testuhr(dienste));
+  if (einstellungen.TESTUHR === 'an') api.use(testuhr(dienste, erinnerungen));
   if (einstellungen.TESTPOST === 'an') api.use(testpost(dienste));
   const sicher = einstellungen.NODE_ENV === 'production';
   api.use(anmeldung(dienste, sicher));
@@ -97,6 +99,7 @@ export async function starteServer(einstellungen: Einstellungen) {
       http.closeAllConnections();
       await zu;
     }
+    await erinnerungen.stoppe();
     await versand.fertig();
     await schliesse();
   };

@@ -48,6 +48,8 @@ export interface Termin {
   festgelegt?: string;
   /** Wann die Abstimmung begann, ISO 8601 in UTC. Nur, solange nichts festgelegt ist. */
   abstimmungSeit?: string;
+  /** Wann der Organisator in dieser Abstimmung ans Festlegen erinnert wurde, ISO 8601 in UTC. */
+  erinnertAm?: string;
   /** Ausdrücklich gegebene Zu- und Absagen. */
   antworten: Partial<Record<MitgliedId, Antwort>>;
   /** Wie viele es sind. Die Kommentare selbst lädt die Terminseite. */

@@ -120,6 +120,18 @@ describe('Festlegen', () => {
     // Ist der Organisator gegangen, muss niemand warten.
     expect(darfFestlegen(termin, { id: 'a', ausgeschieden: true }, 'b', beginn)).toBe(true);
   });
+
+  it('dürfen alle schon drei Tage nach der Erinnerung, dass alle abgestimmt haben', () => {
+    const erinnert = { ...termin, erinnertAm: '2027-05-02T12:00:00.000Z' };
+    expect(darfFestlegen(erinnert, { id: 'a' }, 'b', new Date('2027-05-05T11:59:59Z'))).toBe(false);
+    expect(darfFestlegen(erinnert, { id: 'a' }, 'b', new Date('2027-05-05T12:00:00Z'))).toBe(true);
+  });
+
+  it('dürfen alle nach einer Woche, auch wenn die Erinnerung noch keine drei Tage her ist', () => {
+    const spaet = { ...termin, erinnertAm: '2027-05-07T12:00:00.000Z' };
+    expect(darfFestlegen(spaet, { id: 'a' }, 'b', new Date('2027-05-08T09:59:59Z'))).toBe(false);
+    expect(darfFestlegen(spaet, { id: 'a' }, 'b', new Date('2027-05-08T10:00:00Z'))).toBe(true);
+  });
 });
 
 describe('Steht schon zur Wahl', () => {

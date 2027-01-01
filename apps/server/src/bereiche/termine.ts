@@ -15,6 +15,7 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import {
   antworten,
+  erinnerungen,
   kommentare,
   mitglieder,
   nachrichten,
@@ -108,20 +109,33 @@ async function sperre(tx: Vorgang, id: string, art: 'share' | 'update') {
   };
 }
 
-const alsDatum = ({ von, bis, uhrzeit }: typeof zeitraeume.$inferSelect): NeuesDatum => ({
+export const alsDatum = ({ von, bis, uhrzeit }: typeof zeitraeume.$inferSelect): NeuesDatum => ({
   von,
   bis,
   uhrzeit: uhrzeit ?? undefined,
 });
 
-const abstimmungSeit = (termin: Pick<typeof tabelle.$inferSelect, 'geoeffnetAm' | 'angelegtAm'>) =>
-  (termin.geoeffnetAm ?? termin.angelegtAm).toISOString();
+type Zeile = Pick<typeof tabelle.$inferSelect, 'id' | 'geoeffnetAm' | 'angelegtAm'>;
+/** Mit jedem Öffnen beginnt sie neu. */
+export const abstimmungBegann = ({ geoeffnetAm, angelegtAm }: Zeile) => geoeffnetAm ?? angelegtAm;
+const abstimmungSeit = (termin: Zeile) => abstimmungBegann(termin).toISOString();
+/** Nur, was zur laufenden Abstimmung gehört. Nach dem Öffnen zählt die alte Erinnerung nicht mehr. */
+const erinnertAm = (termin: Zeile, verschickte: (typeof erinnerungen.$inferSelect)[]) =>
+  verschickte
+    .find((e) => e.bezug === termin.id && +e.seit === +abstimmungBegann(termin))
+    ?.verschicktAm.toISOString();
 
 /** Wer etwas vorschlägt, kann dann auch. */
-async function stelleZurWahl(tx: Vorgang, termin: string, mitglied: string, daten: NeuesDatum[]) {
+async function stelleZurWahl(
+  tx: Vorgang,
+  termin: string,
+  mitglied: string,
+  daten: NeuesDatum[],
+  vorgeschlagenAm: Date,
+) {
   const neu = await tx
     .insert(zeitraeume)
-    .values(daten.map((d) => ({ ...d, termin })))
+    .values(daten.map((d) => ({ ...d, termin, vorgeschlagenAm })))
     .returning();
   await tx
     .insert(stimmen)
@@ -138,6 +152,7 @@ async function verschiebe(
   termin: string,
   daten: (typeof zeitraeume.$inferSelect)[],
   neu: NeuesDatum,
+  feststehtSeit: Date,
 ) {
   const alt = daten.find((d) => d.festgelegt)!;
   await tx.delete(antworten).where(eq(antworten.termin, termin));
@@ -146,6 +161,7 @@ async function verschiebe(
     await tx.update(zeitraeume).set({ festgelegt: false }).where(eq(zeitraeume.id, alt.id));
   else await tx.delete(zeitraeume).where(eq(zeitraeume.id, alt.id));
   await tx.insert(zeitraeume).values({ ...neu, termin, festgelegt: true });
+  await tx.update(tabelle).set({ feststehtSeit }).where(eq(tabelle.id, termin));
 }
 
 export function termine({ db, uhr, aenderungen, push }: Dienste) {
@@ -167,7 +183,7 @@ export function termine({ db, uhr, aenderungen, push }: Dienste) {
 
   router.get('/termine', async (_req, res) => {
     // Alle Abfragen sehen denselben Stand.
-    const [alle, daten, gegeben, abgestimmt, anzahlen] = await db.transaction(
+    const [alle, daten, gegeben, abgestimmt, anzahlen, verschickte] = await db.transaction(
       async (tx) => [
         await tx.select().from(tabelle).orderBy(asc(tabelle.angelegtAm), asc(tabelle.id)),
         await tx
@@ -185,6 +201,7 @@ export function termine({ db, uhr, aenderungen, push }: Dienste) {
           .select({ termin: kommentare.termin, anzahl: count() })
           .from(kommentare)
           .groupBy(kommentare.termin),
+        await tx.select().from(erinnerungen).where(eq(erinnerungen.anlass, 'festlegen')),
       ],
       { isolationLevel: 'repeatable read', accessMode: 'read only' },
     );
@@ -211,6 +228,7 @@ export function termine({ db, uhr, aenderungen, push }: Dienste) {
           })),
           festgelegt,
           abstimmungSeit: festgelegt ? undefined : abstimmungSeit(t),
+          erinnertAm: festgelegt ? undefined : erinnertAm(t, verschickte),
           antworten: Object.fromEntries(
             gegeben.filter((a) => a.termin === t.id).map((a) => [a.mitglied, a.antwort]),
           ),
@@ -231,11 +249,21 @@ export function termine({ db, uhr, aenderungen, push }: Dienste) {
     const angelegt = await db.transaction(async (tx) => {
       const neu = await tx
         .insert(tabelle)
-        .values({ id, art, titel, ort, kartenlink, notiz, organisator: ich, angelegtAm: jetzt })
+        .values({
+          id,
+          art,
+          titel,
+          ort,
+          kartenlink,
+          notiz,
+          organisator: ich,
+          angelegtAm: jetzt,
+          feststehtSeit: 'tag' in neuer ? jetzt : undefined,
+        })
         .onConflictDoNothing()
         .returning();
       if (!neu.length) return false;
-      if ('zeitraeume' in neuer) await stelleZurWahl(tx, id, ich, neuer.zeitraeume);
+      if ('zeitraeume' in neuer) await stelleZurWahl(tx, id, ich, neuer.zeitraeume, jetzt);
       else {
         const { tag, uhrzeit } = neuer;
         await tx
@@ -276,7 +304,7 @@ export function termine({ db, uhr, aenderungen, push }: Dienste) {
         const bisher = termin.daten.find((d) => d.festgelegt);
         if (!bisher) return [409, 'Über das Datum wird noch abgestimmt'] as const;
         verschoben = !stehtZurWahl([alsDatum(bisher)], datum);
-        if (verschoben) await verschiebe(tx, id, termin.daten, datum);
+        if (verschoben) await verschiebe(tx, id, termin.daten, datum, uhr.jetzt());
       }
       // Ohne eine einzige Spalte wirft `set`.
       if (Object.keys(angaben).length)
@@ -376,7 +404,7 @@ export function termine({ db, uhr, aenderungen, push }: Dienste) {
       const bisher = termin.daten.map(alsDatum);
       if (neu.some((d) => stehtZurWahl(bisher, d)))
         return [409, 'Dieser Zeitraum steht schon zur Wahl'] as const;
-      await stelleZurWahl(tx, id, ich, neu);
+      await stelleZurWahl(tx, id, ich, neu, uhr.jetzt());
       return [201] as const;
     });
     beende(res, stand);
@@ -390,8 +418,16 @@ export function termine({ db, uhr, aenderungen, push }: Dienste) {
     const stand = await db.transaction(async (tx) => {
       const termin = await sperre(tx, id, 'update');
       if (!termin) return FEHLT;
-      const seit = { abstimmungSeit: abstimmungSeit(termin) };
-      if (!darfFestlegen(seit, termin.organisator, ich, uhr.jetzt()))
+      const verschickte = await tx
+        .select()
+        .from(erinnerungen)
+        .where(and(eq(erinnerungen.anlass, 'festlegen'), eq(erinnerungen.bezug, id)));
+      const fristen = {
+        abstimmungSeit: abstimmungSeit(termin),
+        erinnertAm: erinnertAm(termin, verschickte),
+      };
+      const jetzt = uhr.jetzt();
+      if (!darfFestlegen(fristen, termin.organisator, ich, jetzt))
         return [403, 'Das darf noch nur der Organisator'] as const;
       const datum = termin.daten.find((d) => d.id === zeitraum);
       if (!datum) return FEHLT_ZEITRAUM;
@@ -399,6 +435,7 @@ export function termine({ db, uhr, aenderungen, push }: Dienste) {
       if (termin.festgelegt === zeitraum && !termin.abgesagtAm) return [204] as const;
       if (!termin.inAbstimmung) return VORBEI;
       await tx.update(zeitraeume).set({ festgelegt: true }).where(eq(zeitraeume.id, zeitraum));
+      await tx.update(tabelle).set({ feststehtSeit: jetzt }).where(eq(tabelle.id, id));
       const nachricht = zumTermin('festgelegt', sitzung(res).ich, termin, alsDatum(datum));
       return [204, undefined, nachricht] as const;
     });

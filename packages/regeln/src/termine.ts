@@ -30,11 +30,13 @@ export function besterZeitraum(termin: Termin, mitglieder: Mitglied[]): Zeitraum
     )[0]?.zeitraum;
 }
 
-export function festgelegterZeitraum(termin: Termin): Zeitraum | undefined {
+export function festgelegterZeitraum(
+  termin: Pick<Termin, 'zeitraeume' | 'festgelegt'>,
+): Zeitraum | undefined {
   return termin.zeitraeume.find((z) => z.id === termin.festgelegt);
 }
 
-const WOCHE_MS = 7 * 24 * 60 * 60 * 1000;
+const TAG_MS = 24 * 60 * 60 * 1000;
 
 /**
  * Ob jemand den Termin ändern, absagen und seine Abstimmung öffnen darf: der Organisator, und wenn er
@@ -45,15 +47,20 @@ export const darfOrganisieren = (
   id: MitgliedId,
 ): boolean => organisator.id === id || !!organisator.ausgeschieden;
 
-/** Wer organisieren darf, jederzeit, alle anderen ab einer Woche nach Beginn der Abstimmung. */
+/**
+ * Wer organisieren darf, jederzeit. Alle anderen drei Tage nachdem der Organisator erinnert wurde,
+ * dass alle abgestimmt haben, spätestens eine Woche nach Beginn der Abstimmung.
+ */
 export function darfFestlegen(
-  { abstimmungSeit }: Pick<Termin, 'abstimmungSeit'>,
+  { abstimmungSeit, erinnertAm }: Pick<Termin, 'abstimmungSeit' | 'erinnertAm'>,
   organisator: Pick<Mitglied, 'id' | 'ausgeschieden'>,
   id: MitgliedId,
   jetzt: Date,
 ): boolean {
   if (darfOrganisieren(organisator, id)) return true;
-  return !!abstimmungSeit && jetzt.getTime() - Date.parse(abstimmungSeit) >= WOCHE_MS;
+  const her = (tage: number, seit?: string) =>
+    !!seit && jetzt.getTime() - Date.parse(seit) >= tage * TAG_MS;
+  return her(7, abstimmungSeit) || her(3, erinnertAm);
 }
 
 export function stehtZurWahl(zeitraeume: NeuesDatum[], { von, bis, uhrzeit }: NeuesDatum): boolean {
@@ -62,8 +69,10 @@ export function stehtZurWahl(zeitraeume: NeuesDatum[], { von, bis, uhrzeit }: Ne
 
 const beginn = (z?: Zeitraum) => (z ? `${z.von}T${z.uhrzeit ?? '00:00'}` : '');
 
+type Antworten = Pick<Termin, 'zeitraeume' | 'festgelegt' | 'antworten' | 'abgesagt'>;
+
 /** Nach dem Festlegen gilt die Stimme als Antwort, bis jemand sie ändert. */
-export function antwortVon(termin: Termin, id: MitgliedId): Antwort | undefined {
+export function antwortVon(termin: Antworten, id: MitgliedId): Antwort | undefined {
   const gegeben = termin.antworten[id];
   if (gegeben) return gegeben;
   const stimme = festgelegterZeitraum(termin)?.stimmen[id];
@@ -71,7 +80,7 @@ export function antwortVon(termin: Termin, id: MitgliedId): Antwort | undefined 
   return stimme === 'nein' ? 'nichtDabei' : 'dabei';
 }
 
-export function hatOffeneAntwort(termin: Termin, id: MitgliedId): boolean {
+export function hatOffeneAntwort(termin: Antworten, id: MitgliedId): boolean {
   if (termin.abgesagt) return false;
   if (termin.festgelegt) return !antwortVon(termin, id);
   return termin.zeitraeume.some((z) => !z.stimmen[id]);
