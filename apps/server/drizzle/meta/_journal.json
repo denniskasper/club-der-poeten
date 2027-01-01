@@ -85,6 +85,13 @@
       "when": 1798785115000,
       "tag": "20270101063154_keen_king_cobra",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1798786650501,
+      "tag": "20270101065730_glorious_mad_thinker",
+      "breakpoints": true
     }
   ]
 }

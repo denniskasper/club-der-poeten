@@ -1,4 +1,4 @@
-import type { NeueAbstimmung, NeuesTreffen } from '@cdp/regeln/schnittstelle';
+import type { GeaenderterTermin, NeueAbstimmung, NeuesTreffen } from '@cdp/regeln/schnittstelle';
 import type { Antwort, NeuesDatum, Stimme, Termin } from '@cdp/regeln/typen';
 import { useQuery } from '@tanstack/react-query';
 import { abfragen, frage, sende } from '@/server/anfrage';
@@ -18,12 +18,16 @@ export async function legeAn(neu: NeuesTreffen | NeueAbstimmung) {
   void abfragen.invalidateQueries({ queryKey: ['chat'] });
 }
 
-export async function antworte(id: string, antwort: Antwort) {
-  await sende('PUT', `/termine/${id}/antwort`, { antwort });
-  await ladeNeu();
-}
-
 // Lehnt der Server ab, war jemand anders schneller. Auch dann zeigt die App gleich den neuen Stand.
+
+/** Die Antwort gilt für das Datum, das gerade auf dem Bildschirm steht. */
+export const antworte = (id: string, antwort: Antwort, zeitraum?: string) =>
+  sende('PUT', `/termine/${id}/antwort`, { antwort, zeitraum }).finally(ladeNeu);
+
+export const aendere = (id: string, neu: GeaenderterTermin) =>
+  sende('PUT', `/termine/${id}`, neu).finally(ladeNeu);
+
+export const oeffne = (id: string) => sende('POST', `/termine/${id}/oeffnung`).finally(ladeNeu);
 
 export const stimmeAb = (id: string, zeitraum: string, stimme: Stimme) =>
   sende('PUT', `/termine/${id}/zeitraeume/${zeitraum}/stimme`, { stimme }).finally(ladeNeu);

@@ -212,6 +212,19 @@ export interface NeueAbstimmung extends Pick<
   zeitraeume: NeuesDatum[];
 }
 
+/**
+ * Was sich an einem Termin ändert, für `PUT /api/termine/:id`. Was fehlt, bleibt, wie es ist. So
+ * überschreibt ein Gerät nichts, was inzwischen jemand geändert hat. `null` leert eine Angabe.
+ */
+export interface GeaenderterTermin {
+  titel?: string;
+  ort?: string | null;
+  kartenlink?: string | null;
+  notiz?: string | null;
+  /** Nur bei feststehendem Datum. Ist es ein anderes als bisher, verfallen alle Antworten. */
+  datum?: NeuesDatum;
+}
+
 /** So lang dürfen die Angaben zu einem Termin höchstens sein, in UTF-16-Einheiten. */
 export const TERMIN_HOECHSTENS = { titel: 100, ort: 200, kartenlink: 2000, notiz: 2000 };
 

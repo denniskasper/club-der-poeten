@@ -1,0 +1,1 @@
+ALTER TABLE "termine" ADD COLUMN "geoeffnet_am" timestamp with time zone;
