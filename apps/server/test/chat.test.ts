@@ -3,6 +3,7 @@ import { connect, createServer, type AddressInfo } from 'node:net';
 import { once } from 'node:events';
 import {
   alsReaktion,
+  stelleAmTermin,
   stelleDerReaktion,
   stelleImChat,
   type GesendeteNachricht,
@@ -185,6 +186,19 @@ it('bekommt weder Text noch Schlüssel zu sehen: nicht in der Leitung, in Adress
   expect(gesendet.status).toBe(201);
   const { id } = await json<GesendeteNachricht>(Promise.resolve(gesendet));
   expect((await reagiere(ueberLeitung, schluessel, id, ['😮'])).status).toBe(204);
+  const termin = randomUUID();
+  const treffen = { id: termin, titel: 'Zelten', tag: '2031-05-10', uhrzeit: '18:00' };
+  expect((await merle.sende('POST', '/api/termine', treffen)).status).toBe(201);
+  const kommentar = 'Der Schatz liegt unterm Ahornbaum';
+  const kommentiere = async () => {
+    const id = randomUUID();
+    const ich = await json<Ich>(merle.hole('/api/ich'));
+    const stelle = stelleAmTermin(termin, id, ich.id);
+    const inhalt = await verschluessle(schluessel, stelle, { text: kommentar });
+    return ueberLeitung.sende('POST', `/api/termine/${termin}/kommentare`, { id, inhalt });
+  };
+  expect((await kommentiere()).status).toBe(201);
+  const angekommen = Buffer.concat(leitung).toString('latin1');
 
   const pg = new Pg({ connectionString: datenbank.url });
   await pg.connect();
@@ -200,20 +214,31 @@ it('bekommt weder Text noch Schlüssel zu sehen: nicht in der Leitung, in Adress
   // Auch wenn das Speichern scheitert, steht nichts im Protokoll.
   await pg.query('ALTER TABLE nachrichten RENAME TO weg');
   expect((await schreibe(ueberLeitung, schluessel, text)).status).toBe(500);
+  await pg.query('ALTER TABLE kommentare RENAME TO auch_weg');
+  expect((await kommentiere()).status).toBe(500);
 
   const gesehen = {
     leitung: Buffer.concat(leitung).toString('latin1'),
     datenbank: gespeichert.join('\n'),
     protokoll: protokoll.join('\n'),
   };
-  // Die Probe greift: Verschlüsselt ist die Nachricht überall angekommen, und es gab ein Protokoll.
-  const [, daten] = gesehen.leitung.match(/"daten":"([\w-]+)"/)!;
-  expect(gesehen.datenbank).toContain(daten);
+  // Die Probe greift: Verschlüsselt ist alles überall angekommen, und es gab ein Protokoll.
+  const verschluesselt = [...angekommen.matchAll(/"daten":"([\w-]+)"/g)];
+  expect(verschluesselt).toHaveLength(3);
+  for (const [, daten] of verschluesselt) expect(gesehen.datenbank).toContain(daten);
   expect(gesehen.protokoll).toContain('42P01');
   expect(gesehen.protokoll).toMatch(/chat\.ts:\d+/);
+  expect(gesehen.protokoll).toMatch(/kommentare\.ts:\d+/);
 
   const bytes = Buffer.from(schluessel.geheimnis, 'base64url');
-  const verraeter = [text, 'Leuchtturm', '😮', schluessel.geheimnis].flatMap((wort) => [
+  const verraeter = [
+    text,
+    'Leuchtturm',
+    '😮',
+    kommentar,
+    'Ahornbaum',
+    schluessel.geheimnis,
+  ].flatMap((wort) => [
     wort,
     Buffer.from(wort).toString('latin1'),
     Buffer.from(wort).toString('base64url').slice(0, -2),

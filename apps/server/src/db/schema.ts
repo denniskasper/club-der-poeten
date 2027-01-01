@@ -186,6 +186,26 @@ export const antworten = pgTable(
   (t) => [primaryKey({ columns: [t.termin, t.mitglied] })],
 );
 
+/** Was zu einem Termin gesagt wird. Im Chat erscheint davon nur die Anzahl. */
+export const kommentare = pgTable('kommentare', {
+  /** Vergibt das Gerät. Sie ist mit verschlüsselt, und doppelt Gesendetes fällt daran auf. */
+  id: uuid().primaryKey(),
+  /** Die Reihenfolge am Termin. */
+  nummer: bigint({ mode: 'number' }).generatedAlwaysAsIdentity().notNull().unique(),
+  termin: uuid()
+    .notNull()
+    .references(() => termine.id),
+  von: uuid()
+    .notNull()
+    .references(() => mitglieder.id),
+  zeit: timestamp({ withTimezone: true }).notNull(),
+  version: integer()
+    .notNull()
+    .references(() => schluessel.version),
+  /** Verschlüsselt, siehe `Verschluesselt`. */
+  daten: text().notNull(),
+});
+
 /** Höchstens eine je Mitglied. Ein neuer Wiederherstellungscode ersetzt sie. */
 export const wiederherstellungen = pgTable('wiederherstellungen', {
   mitglied: uuid()
