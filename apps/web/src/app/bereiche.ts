@@ -31,6 +31,6 @@ export const IM_TERMIN: Record<'ausflug' | 'abstimmen' | 'kommentare', boolean> 
 
 /** Was der Chat schon kann. Der Rest folgt dem Prototyp, ist aber noch nicht mit dem Server verbunden. */
 export const IM_CHAT: Record<'fotos' | 'sprache', boolean> = {
-  fotos: false,
+  fotos: true,
   sprache: false,
 };

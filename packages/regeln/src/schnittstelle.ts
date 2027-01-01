@@ -98,8 +98,32 @@ export interface GesendeteReaktion {
 }
 
 export interface Nachrichteninhalt {
+  /** Leer, wenn ein Foto allein steht. */
   text: string;
+  foto?: Fotoinhalt;
 }
+
+/**
+ * Zeigt auf eine verschlüsselte Datei auf dem Server. Er steht immer selbst in etwas
+ * Verschlüsseltem. So kann der Server keine Datei gegen eine andere tauschen.
+ */
+export interface Dateiverweis {
+  id: string;
+  /** Die Version des Schlüssels, mit dem sie sich lesen lässt. */
+  version: number;
+  /** MIME-Typ des entschlüsselten Inhalts. */
+  typ: string;
+}
+
+/** Mit Maßen, damit der Platz schon vor dem Laden feststeht. */
+export interface Fotoinhalt {
+  datei: Dateiverweis;
+  breite: number;
+  hoehe: number;
+}
+
+/** So viele Bytes darf eine verschlüsselte Datei höchstens haben. */
+export const DATEI_HOECHSTENS = 5_000_000;
 
 /**
  * Die Stelle, an die eine Nachricht beim Verschlüsseln gebunden wird. Eine Antwort gilt nur für die

@@ -1,4 +1,6 @@
 // Die Begriffe stehen in GLOSSARY.md.
+import type { Fotoinhalt } from './schnittstelle.ts';
+
 export type MitgliedId = string;
 
 export interface Mitglied {
@@ -67,7 +69,7 @@ export interface Nachricht {
   von: MitgliedId;
   zeit: string;
   text?: string;
-  foto?: Foto;
+  foto?: Fotoinhalt;
   sprache?: Sprache;
   /** Gesetzt, wenn die Nachricht eine Terminkarte ist. */
   terminId?: string;

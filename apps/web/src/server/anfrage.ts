@@ -12,8 +12,7 @@ export class Ablehnung extends Error {
   }
 }
 
-/** Fragt den Server und liest seine Antwort als JSON. Bei jedem Fehler wirft es. */
-export async function frage<T>(pfad: string, init?: RequestInit): Promise<T> {
+async function hole(pfad: string, init?: RequestInit): Promise<Response> {
   const antwort = await fetch(`/api${pfad}`, init);
   if (!antwort.ok) {
     // Die Sitzung ist zu Ende. Dann zeigt die App wieder die Anmeldung.
@@ -21,24 +20,35 @@ export async function frage<T>(pfad: string, init?: RequestInit): Promise<T> {
       void abfragen.invalidateQueries({ queryKey: ['ich'] });
     throw new Ablehnung(pfad, antwort.status, await antwort.json().catch(() => ({})));
   }
+  return antwort;
+}
+
+/** Fragt den Server und liest seine Antwort als JSON. Bei jedem Fehler wirft es. */
+export async function frage<T>(pfad: string, init?: RequestInit): Promise<T> {
+  const antwort = await hole(pfad, init);
   return (antwort.status === 204 ? undefined : await antwort.json()) as T;
 }
+
+/** Wie `frage`, für Dateien. */
+export const frageBytes = async (pfad: string) =>
+  new Uint8Array(await (await hole(pfad)).arrayBuffer());
 
 let unterwegs = 0;
 /** Ein Neuladen könnte jetzt verlieren, was gerade zum Server geht. */
 export const sendetGerade = () => unterwegs > 0;
 
-/** Schickt dem Server etwas, sonst wie `frage`. */
+/** Schickt dem Server etwas, Bytes unverändert und alles andere als JSON, sonst wie `frage`. */
 export const sende = <T = void>(
   methode: 'POST' | 'PUT' | 'DELETE',
   pfad: string,
   inhalt?: unknown,
 ) => {
   unterwegs++;
+  const bytes = inhalt instanceof Uint8Array;
   return frage<T>(pfad, {
     method: methode,
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify(inhalt),
+    headers: { 'content-type': bytes ? 'application/octet-stream' : 'application/json' },
+    body: bytes ? (inhalt as Uint8Array<ArrayBuffer>) : JSON.stringify(inhalt),
   }).finally(() => unterwegs--);
 };
 

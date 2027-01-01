@@ -11,14 +11,15 @@ import { TEXT_HOECHSTENS } from '@cdp/regeln/schnittstelle';
 import { IM_CHAT } from '@/app/bereiche';
 import { mitglied } from '@/domain/mitglieder';
 import { sende } from '@/domain/store';
-import type { Foto, Nachricht } from '@cdp/regeln/typen';
-import { FOTO_FEHLER, liesFoto } from '@/foto';
+import type { Nachricht } from '@cdp/regeln/typen';
+import { FOTO_FEHLER, verkleinere, type Bilddatei } from '@/foto';
+import { Vorschau } from './Foto';
 import {
   EMOJIS,
   loescheFuerAlle,
   loescheFuerMich,
   reagiere,
-  sendeText,
+  sendeNachricht,
   useZitierte,
 } from './nachrichten';
 import { Aufnahmeleiste } from './Sprache';
@@ -285,7 +286,7 @@ export function Eingabe({
   sendenInhalt?: ReactNode;
 }) {
   const [text, setText] = useState('');
-  const [foto, setFoto] = useState<Foto>();
+  const [foto, setFoto] = useState<Bilddatei>();
   const [fehler, setFehler] = useState('');
   const datei = useRef<HTMLInputElement>(null);
   const kamera = useRef<HTMLInputElement>(null);
@@ -295,15 +296,22 @@ export function Eingabe({
   const hinweis = fehler || aufnahme.fehler || chat.fehler;
 
   const [laeuft, setLaeuft] = useState(false);
+  const fotoLaeuft = laeuft && !!foto;
   /** Was zuletzt nicht ankam. Vielleicht fehlte nur die Antwort, dann hat der Server es schon. */
-  const gescheitert = useRef<{ id: string; text: string; antwortAuf?: string }>(undefined);
+  const gescheitert = useRef<{
+    id: string;
+    text: string;
+    foto?: Bilddatei;
+    antwortAuf?: string;
+  }>(undefined);
 
   async function abschicken() {
     if (!bereit || laeuft) return;
     const neu = text.trim();
     const antwortAuf = chat.antwortAuf?.id;
     const alt = gescheitert.current;
-    const id = alt?.text === neu && alt.antwortAuf === antwortAuf ? alt.id : crypto.randomUUID();
+    const dasselbe = alt?.text === neu && alt.foto === foto && alt.antwortAuf === antwortAuf;
+    const id = dasselbe ? alt.id : crypto.randomUUID();
     setLaeuft(true);
     setFehler('');
     chat.vergissFehler();
@@ -311,14 +319,16 @@ export function Eingabe({
     chat.setAntwortAuf(undefined);
     textfeld.current?.focus();
     try {
-      await sendeText(chat.ich, id, neu, antwortAuf);
+      await sendeNachricht(chat.ich, id, { text: neu, foto, antwortAuf });
       gescheitert.current = undefined;
+      setFoto((f) => (f === foto ? undefined : f));
     } catch {
-      gescheitert.current = { id, text: neu, antwortAuf };
+      gescheitert.current = { id, text: neu, foto, antwortAuf };
       chat.setAntwortAuf((a) => a ?? antwortAuf);
       // Inzwischen Getipptes bleibt darunter stehen.
-      setText((t) => (t ? `${neu}\n${t}` : neu));
-      setFehler('Die Nachricht wurde nicht gesendet. Versuche es gleich noch einmal.');
+      setText((t) => [neu, t].filter(Boolean).join('\n'));
+      const was = foto ? 'Das Foto' : 'Die Nachricht';
+      setFehler(`${was} wurde nicht gesendet. Versuche es gleich noch einmal.`);
     } finally {
       setLaeuft(false);
     }
@@ -337,8 +347,10 @@ export function Eingabe({
     e.target.value = '';
     if (!gewaehlt) return;
     try {
-      setFoto(await liesFoto(gewaehlt, 'Gesendetes Foto'));
+      setFoto(await verkleinere(gewaehlt));
       setFehler('');
+      // Mit Tastatur geht es beim Text weiter. Am Handy verdeckte sie sonst die Vorschau.
+      if (matchMedia('(pointer: fine)').matches) textfeld.current?.focus();
     } catch {
       setFehler(FOTO_FEHLER);
     }
@@ -373,17 +385,14 @@ export function Eingabe({
         </div>
       )}
       {foto && (
-        <div className="relative mb-2 w-fit">
-          <img src={foto.src} alt="Ausgewähltes Foto" className="h-24 rounded-md" />
-          <button
-            type="button"
-            className="absolute top-1 right-1 grid size-8 place-items-center rounded-full bg-black/70 text-white"
-            aria-label="Foto entfernen"
-            onClick={() => setFoto(undefined)}
-          >
-            <X size={16} />
-          </button>
-        </div>
+        <Vorschau
+          foto={foto}
+          sendet={laeuft}
+          entferne={() => {
+            setFoto(undefined);
+            textfeld.current?.focus();
+          }}
+        />
       )}
       {hinweis && (
         <p role="alert" className="pb-2 text-sm">
@@ -409,6 +418,7 @@ export function Eingabe({
               type="button"
               className={`grid size-11 shrink-0 place-items-center pointer-fine:hidden ${knopf}`}
               aria-label="Foto aufnehmen"
+              disabled={laeuft}
               onClick={() => kamera.current?.click()}
             >
               <Camera size={22} />
@@ -417,6 +427,7 @@ export function Eingabe({
               type="button"
               className={`grid size-11 shrink-0 place-items-center ${knopf}`}
               aria-label="Foto auswählen"
+              disabled={laeuft}
               onClick={() => datei.current?.click()}
             >
               <ImagePlus size={22} />
@@ -458,7 +469,7 @@ export function Eingabe({
             key="senden"
             type="submit"
             aria-label="Senden"
-            disabled={!bereit}
+            disabled={!bereit || fotoLaeuft}
             className={`grid h-11 min-w-11 shrink-0 place-items-center disabled:opacity-40 ${senden}`}
           >
             {sendenInhalt}

@@ -1,4 +1,5 @@
-import { readFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { neueTestdatenbank } from '@cdp/werkzeug/datenbank';
 import {
@@ -35,6 +36,7 @@ export const GAST = { storageState: { cookies: [], origins: [] } };
 export const test = basis.extend<{ server: Server; stapel: { server: Server; adresse: string } }>({
   stapel: async ({}, benutze) => {
     const datenbank = await neueTestdatenbank(process.env.DATABASE_URL!);
+    const dateien = await mkdtemp(join(tmpdir(), 'cdp-e2e-'));
     const port = await freierPort();
     const direkt = `http://127.0.0.1:${port}/api`;
     let prozess: ReturnType<typeof starteServerprozess> | undefined;
@@ -54,6 +56,7 @@ export const test = basis.extend<{ server: Server; stapel: { server: Server; adr
           PORT: String(port),
           TESTUHR: 'an',
           TESTPOST: 'an',
+          DATEIEN: dateien,
           // Der Build der App setzt hier sonst `production`.
           NODE_ENV: 'test',
         });
@@ -119,6 +122,7 @@ export const test = basis.extend<{ server: Server; stapel: { server: Server; adr
       await server.stoppe();
       await app.close();
       await datenbank.loesche();
+      await rm(dateien, { recursive: true });
     }
   },
   storageState: async ({ stapel: { server, adresse } }, benutze) => {

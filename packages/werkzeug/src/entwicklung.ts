@@ -1,3 +1,4 @@
+import { join } from 'node:path';
 import { createServer } from 'vite';
 import { entwicklungsdatenbank, kennung } from './datenbank.ts';
 import { APP, freierPort, starteServerprozess, weiterleitung } from './server.ts';
@@ -20,7 +21,13 @@ export async function starteEntwicklung({ zugang, ordner }: { zugang: string; or
   });
   await app.listen();
   const server = starteServerprozess(
-    { DATABASE_URL: datenbank, HOST: '127.0.0.1', PORT: String(port), NODE_ENV: 'development' },
+    {
+      DATABASE_URL: datenbank,
+      HOST: '127.0.0.1',
+      PORT: String(port),
+      NODE_ENV: 'development',
+      DATEIEN: join(ordner, 'apps/server/dateien'),
+    },
     '--watch',
     '--watch-preserve-output',
   );

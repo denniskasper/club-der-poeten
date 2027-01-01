@@ -8,6 +8,7 @@ playwright-report/
 .env.*
 !.env.example
 packages/betrieb/sicherungen/
+apps/server/dateien/
 
 .claude/settings.local.json
 .DS_Store
