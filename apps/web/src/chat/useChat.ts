@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { tagIso, verlaufTagText } from '@cdp/regeln/datum';
-import { allesGelesen, leseZustand, ungelesene, useZustand } from '@/domain/store';
+import { allesGelesen, leseZustand, ungelesene } from '@/domain/store';
 import type { MitgliedId, Nachricht } from '@cdp/regeln/typen';
+import { ladeVerlauf } from './nachrichten';
 
 export type Eintrag =
   | { typ: 'tag'; id: string; text: string }
@@ -12,10 +13,12 @@ export type Eintrag =
 const minuten = (a: string, b: string) => (Date.parse(b) - Date.parse(a)) / 60_000;
 
 export function useChat(ich: MitgliedId, nachrichten: Nachricht[]) {
-  const { versteckt } = useZustand();
   const verlauf = useRef<HTMLDivElement>(null);
   const [aktiv, setAktiv] = useState<string>();
-  const [antwortAuf, setAntwortAuf] = useState<Nachricht>();
+  const [antwortAuf, setAntwortAuf] = useState<string>();
+  const [fehler, setFehler] = useState('');
+  /** Dorthin geht es, sobald die Nachricht im Verlauf steht. */
+  const [ziel, setZiel] = useState<string>();
 
   // Die Trennlinie bleibt stehen, obwohl beim Öffnen alles als gelesen gilt.
   const [neu] = useState(() => {
@@ -44,20 +47,50 @@ export function useChat(ich: MitgliedId, nachrichten: Nachricht[]) {
 
   // Mit Tastatur oder Navigation wird der Verlauf niedriger. Wer unten war, bleibt unten.
   const hoehe = useRef(0);
+  const springt = useRef(0);
   useEffect(() => {
     const el = verlauf.current!;
     const beobachter = new ResizeObserver(() => {
       hoehe.current = el.clientHeight;
-      if (amEnde.current) el.scrollTop = el.scrollHeight;
+      // Beim Sprung zu einem Zitat schließt sich die Tastatur. Das darf ihn nicht abbrechen.
+      if (amEnde.current && performance.now() > springt.current) el.scrollTop = el.scrollHeight;
     });
     beobachter.observe(el);
     return () => beobachter.disconnect();
   }, []);
 
+  // Eine Reaktion unter der letzten Nachricht soll nicht unter dem Rand verschwinden.
+  const vorige = useRef(nachrichten);
+  useLayoutEffect(() => {
+    const el = verlauf.current;
+    const gleichViele = vorige.current.length === nachrichten.length;
+    if (el && vorige.current !== nachrichten && gleichViele && amEnde.current)
+      el.scrollTop = el.scrollHeight;
+    vorige.current = nachrichten;
+  }, [nachrichten]);
+
+  useEffect(() => {
+    const el = ziel && verlauf.current?.querySelector(`[data-nachricht="${ziel}"]`);
+    if (!el) return;
+    setZiel(undefined);
+    springt.current = performance.now() + 1000;
+    const ruhig = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    // Mit Tastatur und Screenreader geht es dort weiter.
+    el.querySelector<HTMLElement>('[aria-haspopup]')?.focus({ preventScroll: true });
+    el.scrollIntoView({ block: 'center', behavior: ruhig ? 'auto' : 'smooth' });
+  }, [ziel, nachrichten]);
+
+  /** Sagt im Chat Bescheid, wenn der Server nicht erreichbar war oder abgelehnt hat. */
+  const versuche = (aktion: Promise<unknown>) => {
+    setFehler('');
+    aktion.catch(() => setFehler('Das hat nicht geklappt. Versuche es gleich noch einmal.'));
+  };
+  const finde = (id?: string) => nachrichten.find((n) => n.id === id);
+
   const eintraege: Eintrag[] = [];
   let vorher: Nachricht | undefined;
   for (const n of nachrichten) {
-    if (versteckt[ich]?.includes(n.id)) continue;
+    if (n.versteckt) continue;
     const tag = n.zeit.slice(0, 10);
     const neuerTag = vorher?.zeit.slice(0, 10) !== tag;
     if (neuerTag) eintraege.push({ typ: 'tag', id: `tag-${tag}`, text: verlaufTagText(tag) });
@@ -90,13 +123,21 @@ export function useChat(ich: MitgliedId, nachrichten: Nachricht[]) {
     aktiv,
     umschalten: (id: string) => setAktiv((a) => (a === id ? undefined : id)),
     schliessen: () => setAktiv(undefined),
-    antwortAuf,
+    /** Immer auf dem neuesten Stand, auch wenn sie inzwischen jemand gelöscht hat. */
+    antwortAuf: finde(antwortAuf),
     setAntwortAuf,
-    finde: (id?: string) => nachrichten.find((n) => n.id === id),
-    springeZu: (id: string) =>
-      verlauf.current
-        ?.querySelector(`[data-nachricht="${id}"]`)
-        ?.scrollIntoView({ block: 'center', behavior: 'smooth' }),
+    fehler,
+    versuche,
+    vergissFehler: () => setFehler(''),
+    finde,
+    springeZu: (id: string) => {
+      setZiel(id);
+      if (finde(id)) return;
+      const geladen = ladeVerlauf();
+      versuche(geladen);
+      // Sonst spränge der Chat irgendwann später von selbst.
+      geladen.catch(() => setZiel(undefined));
+    },
   };
 }
 
