@@ -250,6 +250,9 @@ function Gespraech({
                   {n.sprache ? (
                     <Abspieler
                       sprache={n.sprache}
+                      inhalt={e.datei}
+                      gesperrt={chat.nimmtAuf}
+                      fest={!!e.ungesendet}
                       offen={chat.aktiv === n.id}
                       umschalten={() => chat.umschalten(n.id)}
                     />
@@ -268,7 +271,7 @@ function Gespraech({
                         </span>
                       )}
                       {n.foto && (
-                        <Fotobild foto={n.foto} inhalt={e.bild} name={`Foto von ${m.name}`} />
+                        <Fotobild foto={n.foto} inhalt={e.datei} name={`Foto von ${m.name}`} />
                       )}
                       {n.text && (
                         // Unter einem Foto wird der Text nie breiter als das Foto.
@@ -282,9 +285,9 @@ function Gespraech({
                   )}
                 </div>
                 {e.ungesendet === 'unterwegs' &&
-                  (n.foto ? (
+                  (n.foto || n.sprache ? (
                     <p role="status" className="px-1 pt-1 text-sm text-soft">
-                      Foto wird gesendet …
+                      {n.foto ? 'Foto' : 'Sprachnachricht'} wird gesendet …
                     </p>
                   ) : (
                     <span className="sr-only">Wird gesendet</span>

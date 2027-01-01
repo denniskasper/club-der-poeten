@@ -1,5 +1,5 @@
 // Die Begriffe stehen in GLOSSARY.md.
-import type { Fotoinhalt } from './schnittstelle.ts';
+import type { Fotoinhalt, Sprachinhalt } from './schnittstelle.ts';
 
 export type MitgliedId = string;
 
@@ -7,6 +7,8 @@ export interface Mitglied {
   id: MitgliedId;
   name: string;
   kuerzel: string;
+  /** Hat die Gruppe verlassen. Name und Einträge bleiben, neue kommen nicht dazu. */
+  ausgeschieden?: true;
 }
 
 export type Stimme = 'ja' | 'zurNot' | 'nein';
@@ -53,21 +55,13 @@ export interface Termin {
   abgesagt?: boolean;
 }
 
-export interface Sprache {
-  src: string;
-  /** In Sekunden. */
-  dauer: number;
-  /** Lautstärke über die Zeit, von 0 bis 100. */
-  pegel: number[];
-}
-
 export interface Nachricht {
   id: string;
   von: MitgliedId;
   zeit: string;
   text?: string;
   foto?: Fotoinhalt;
-  sprache?: Sprache;
+  sprache?: Sprachinhalt;
   /** Gesetzt, wenn die Nachricht eine Terminkarte ist. */
   terminId?: string;
   /** Gesetzt, wenn die Nachricht eine neue Ausgabe meldet. */

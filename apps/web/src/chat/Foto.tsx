@@ -4,21 +4,9 @@ import { useEffect, useRef, useState } from 'react';
 import type { Bilddatei } from '@/foto';
 import { useAdresse, useDatei } from '@/server/dateien';
 
-/**
- * Ein Foto im Verlauf. Sein Platz steht durch die Maße schon vor dem Laden fest, und geladen wird
- * erst, was in die Nähe des Sichtbaren kommt.
- */
-export function Fotobild({
-  foto,
-  inhalt,
-  name,
-}: {
-  foto: Fotoinhalt;
-  /** Gesetzt, solange es nur auf diesem Gerät liegt. */
-  inhalt?: Blob;
-  name: string;
-}) {
-  const platz = useRef<HTMLSpanElement>(null);
+/** Ob der Platz im Verlauf schon einmal in der Nähe des Sichtbaren war. Erst dann lohnt das Laden. */
+export function useNah<T extends HTMLElement>() {
+  const platz = useRef<T>(null);
   const [nah, setNah] = useState(false);
   useEffect(() => {
     const el = platz.current!;
@@ -33,6 +21,24 @@ export function Fotobild({
     beobachter.observe(el);
     return () => beobachter.disconnect();
   }, []);
+  return [platz, nah] as const;
+}
+
+/**
+ * Ein Foto im Verlauf. Sein Platz steht durch die Maße schon vor dem Laden fest, und geladen wird
+ * erst, was in die Nähe des Sichtbaren kommt.
+ */
+export function Fotobild({
+  foto,
+  inhalt,
+  name,
+}: {
+  foto: Fotoinhalt;
+  /** Gesetzt, solange es nur auf diesem Gerät liegt. */
+  inhalt?: Blob;
+  name: string;
+}) {
+  const [platz, nah] = useNah<HTMLSpanElement>();
   const { data, isError, failureCount } = useDatei(foto.datei, nah && !inhalt);
   const adresse = useAdresse(inhalt ?? data);
 

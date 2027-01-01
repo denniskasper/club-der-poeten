@@ -20,9 +20,9 @@ export function Datumswahl({
 
   const hinweis = angefangen
     ? `Ab ${zeitraumText({ von: angefangen.von, bis: angefangen.von })}. Wähle jetzt den letzten Tag.`
-    : modus === 'zeitraeume'
+    : modus === 'zeitraum' || modus === 'zeitraeume'
       ? liste.length
-        ? 'Für einen weiteren Zeitraum wähle wieder den ersten Tag.'
+        ? `Für einen ${modus === 'zeitraum' ? 'anderen' : 'weiteren'} Zeitraum wähle wieder den ersten Tag.`
         : 'Wähle den ersten und dann den letzten Tag.'
       : modus === 'tage'
         ? 'Wähle alle Tage, die infrage kommen.'
@@ -52,7 +52,7 @@ export function Datumswahl({
           return (
             <li key={d.id} className="flex min-h-14 items-center gap-1">
               <span className="min-w-0 flex-1 font-semibold">{name}</span>
-              {modus !== 'zeitraeume' && (
+              {(modus === 'ein' || modus === 'tage') && (
                 <Uhrzeit
                   name={`Uhrzeit am ${name}`}
                   wert={d.uhrzeit}
@@ -75,7 +75,7 @@ export function Datumswahl({
                   <Plus size={20} />
                 </button>
               )}
-              {modus !== 'ein' && (
+              {(modus === 'tage' || modus === 'zeitraeume') && (
                 <button
                   type="button"
                   className="-mr-2 grid h-11 w-10 place-items-center text-soft"

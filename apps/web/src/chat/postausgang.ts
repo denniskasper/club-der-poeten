@@ -5,6 +5,7 @@ import {
   type Fotoinhalt,
   type GesendeteNachricht,
   type Nachrichteninhalt,
+  type Sprachinhalt,
   type Verschluesselt,
 } from '@cdp/regeln/schnittstelle';
 import type { MitgliedId, Nachricht } from '@cdp/regeln/typen';
@@ -16,12 +17,13 @@ import {
 } from '@cdp/regeln/verschluesselung';
 import { useEffect, useSyncExternalStore } from 'react';
 import type { Bilddatei } from '@/foto';
-import { fotoablage } from '@/geraet/fotoablage';
+import { dateiablage } from '@/geraet/dateiablage';
 import { schluesselspeicher } from '@/geraet/schluesselspeicher';
 import { sende, zeitgrenze } from '@/server/anfrage';
 import { ladeHoch, packe } from '@/server/dateien';
-import { aktuellerSchluessel } from '@/server/schluessel';
+import { aktuellerSchluessel, mitSchluessel } from '@/server/schluessel';
 import { nimmAuf } from './nachrichten';
+import type { Tondatei } from './useAufnahme';
 
 // Eigene Nachrichten, die der Server noch nicht bestätigt hat. Sie überstehen auch das Schließen der
 // App. Auf dem Gerät liegen sie verschlüsselt, so wie sie der Server bekommt.
@@ -29,14 +31,15 @@ import { nimmAuf } from './nachrichten';
 export interface Ungesendet {
   nachricht: Nachricht;
   foto?: Bilddatei;
+  ton?: Tondatei;
   /** Wann sie geschrieben wurde, in Millisekunden. */
   um: number;
   gescheitert: boolean;
 }
 
 /**
- * So liegt sie auf dem Gerät, ihr Foto daneben in der `fotoablage`. Der Inhalt lässt sich nur
- * zusammen mit `antwortAuf` entschlüsseln.
+ * So liegt sie auf dem Gerät, Foto oder Aufnahme daneben in der `dateiablage`. Der Inhalt
+ * lässt sich nur zusammen mit `antwortAuf` entschlüsseln.
  */
 interface Abgelegt {
   um: number;
@@ -57,21 +60,21 @@ function setze(neu: Ungesendet[]) {
 
 const fach = (ich: MitgliedId, id = '') => `ungesendet/${ich}/${id}`;
 
-/** Foto und Nachricht gehören zusammen. So räumt kein anderer Tab dazwischen auf. */
+/** Datei und Nachricht gehören zusammen. So räumt kein anderer Tab dazwischen auf. */
 const gesperrt = <T>(tu: () => Promise<T>) => navigator.locks.request('ungesendet', tu);
 
-async function bewahre(ich: MitgliedId, id: string, abgelegt: Abgelegt, foto?: Uint8Array) {
-  // Zuerst das Foto: Liegt die Nachricht da, ist sie vollständig.
-  if (foto) await fotoablage.bewahre(id, foto);
+async function bewahre(ich: MitgliedId, id: string, abgelegt: Abgelegt, datei?: Uint8Array) {
+  // Zuerst die Datei: Liegt die Nachricht da, ist sie vollständig.
+  if (datei) await dateiablage.bewahre(id, datei);
   localStorage.setItem(fach(ich, id), JSON.stringify(abgelegt));
 }
 
-/** Entfernt Fotos, zu denen keine Nachricht mehr da ist, auch nach einem Absturz. */
-const raeumeFotosAuf = () =>
+/** Entfernt Dateien, zu denen keine Nachricht mehr da ist, auch nach einem Absturz. */
+const raeumeDateienAuf = () =>
   gesperrt(async () => {
-    const namen = Object.keys(localStorage).filter((name) => name.startsWith('ungesendet/'));
-    for (const id of await fotoablage.kennungen())
-      if (!namen.some((name) => name.endsWith(`/${id}`))) await fotoablage.vergiss(id);
+    const namen = abgelegte();
+    for (const id of await dateiablage.kennungen())
+      if (!namen.some((name) => name.endsWith(`/${id}`))) await dateiablage.vergiss(id);
   }).catch(() => {});
 
 function vergiss(ids: string[]) {
@@ -79,7 +82,7 @@ function vergiss(ids: string[]) {
   if (!weg.length) return;
   for (const { nachricht } of weg) localStorage.removeItem(fach(nachricht.von, nachricht.id));
   setze(liste.filter((u) => !weg.includes(u)));
-  if (weg.some((u) => u.foto)) void raeumeFotosAuf();
+  if (weg.some((u) => u.foto ?? u.ton)) void raeumeDateienAuf();
 }
 
 const setzeGescheitert = (id: string, gescheitert: boolean) =>
@@ -88,26 +91,30 @@ const setzeGescheitert = (id: string, gescheitert: boolean) =>
 /** Eine nach der anderen, damit die Reihenfolge stimmt. */
 let schlange: Promise<void> = Promise.resolve();
 
-async function versuche({ nachricht, foto, um }: Ungesendet) {
+async function versuche({ nachricht, foto, ton, um }: Ungesendet) {
   const { id, von, text = '', antwortAuf } = nachricht;
-  const verschluesselt = async () => {
-    const paket = foto && (await packe(id, foto.blob));
+  const blob = (foto ?? ton)?.blob;
+  const verschluesselt = async (schluessel: Gruppenschluessel) => {
+    const paket = blob && (await packe(schluessel, id, blob));
     const klar: Nachrichteninhalt = {
       text,
       ...(foto && paket && { foto: alsFotoinhalt(foto, paket.datei) }),
+      ...(ton && paket && { sprache: alsSprachinhalt(ton, paket.datei) }),
     };
     const stelle = stelleImChat(id, von, antwortAuf);
-    const inhalt = await verschluessle(aktuellerSchluessel(), stelle, klar);
+    const inhalt = await verschluessle(schluessel, stelle, klar);
     // Ohne Platz übersteht sie nur das Schließen der App nicht.
     await gesperrt(() => bewahre(von, id, { um, inhalt, antwortAuf }, paket?.geheim)).catch(
       () => {},
     );
     return { inhalt, paket };
   };
-  // Verschlüsselt und aufbewahrt wird sofort, auch wenn davor noch andere warten.
-  const bereit = Promise.all([verschluesselt(), schlange]);
-  const gesendet = bereit.then(async ([{ inhalt, paket }]) => {
-    if (foto && paket) await ladeHoch(paket, foto.blob);
+  const davor = schlange;
+  // Wechselt der Schlüssel, auch zwischen Datei und Nachricht, geht beides mit dem neuen noch einmal los.
+  const gesendet = mitSchluessel(async (schluessel) => {
+    // Verschlüsselt und aufbewahrt wird sofort, auch wenn davor noch andere warten.
+    const [{ inhalt, paket }] = await Promise.all([verschluesselt(schluessel), davor]);
+    if (blob && paket) await ladeHoch(paket, blob);
     // Mit derselben `id` kommt sie nur einmal an, auch wenn beim ersten Mal die Antwort fehlte.
     return sende<GesendeteNachricht>(
       'POST',
@@ -125,7 +132,7 @@ async function versuche({ nachricht, foto, um }: Ungesendet) {
     vergiss([id]);
     // Stand sie schon vorher im Verlauf, ist sie aus der Liste verschwunden, aber neu abgelegt.
     localStorage.removeItem(fach(von, id));
-    if (foto) void raeumeFotosAuf();
+    if (blob) void raeumeDateienAuf();
   } catch {
     setzeGescheitert(id, true);
   }
@@ -137,25 +144,43 @@ const alsFotoinhalt = ({ breite, hoehe }: Bilddatei, datei: Dateiverweis): Fotoi
   hoehe,
 });
 
-/** Das Foto trägt dieselbe Kennung wie die Nachricht. So gehört auch ein zweiter Versuch dazu. */
+const alsSprachinhalt = ({ dauer, pegel }: Tondatei, datei: Dateiverweis): Sprachinhalt => ({
+  datei,
+  dauer,
+  pegel,
+});
+
+/**
+ * Foto oder Aufnahme tragen dieselbe Kennung wie die Nachricht. So gehört auch ein zweiter Versuch
+ * dazu.
+ */
 export function sendeNachricht(
   ich: MitgliedId,
-  { text, foto, antwortAuf }: { text: string; foto?: Bilddatei; antwortAuf?: string },
+  {
+    text,
+    foto,
+    ton,
+    antwortAuf,
+  }: { text?: string; foto?: Bilddatei; ton?: Tondatei; antwortAuf?: string },
 ) {
   const um = Date.now();
   const id = crypto.randomUUID();
+  const verweis = (blob: Blob): Dateiverweis => ({
+    id,
+    version: aktuellerSchluessel().version,
+    typ: blob.type,
+  });
   const nachricht: Nachricht = {
     id,
     von: ich,
     zeit: zeitIso(new Date(um)),
     text: text || undefined,
-    foto:
-      foto &&
-      alsFotoinhalt(foto, { id, version: aktuellerSchluessel().version, typ: foto.blob.type }),
+    foto: foto && alsFotoinhalt(foto, verweis(foto.blob)),
+    sprache: ton && alsSprachinhalt(ton, verweis(ton.blob)),
     antwortAuf,
     reaktionen: {},
   };
-  const neu = { nachricht, foto, um, gescheitert: false };
+  const neu = { nachricht, foto, ton, um, gescheitert: false };
   zuletzt = id;
   setze([...liste, neu]);
   void versuche(neu);
@@ -174,14 +199,25 @@ export const nichtAufbewahrt = () =>
 
 export const verwirf = (id: string) => vergiss([id]);
 
-async function liesFoto(
-  schluessel: Gruppenschluessel[],
-  { datei, breite, hoehe }: Fotoinhalt,
-): Promise<Bilddatei> {
+const abgelegte = () => Object.keys(localStorage).filter((name) => name.startsWith('ungesendet/'));
+
+/** Wie viele Nachrichten auf diesem Gerät warten, auch solche, für die kein Platz war. */
+export const anzahlUngesendet = () =>
+  new Set([...abgelegte(), ...liste.map(({ nachricht: { id, von } }) => fach(von, id))]).size;
+
+/** Nach dem Abmelden bleibt nichts davon auf dem Gerät, auch keine Fotos und Aufnahmen. */
+export const verwirfAlle = () =>
+  gesperrt(async () => {
+    for (const name of abgelegte()) localStorage.removeItem(name);
+    setze([]);
+    await dateiablage.leere();
+  }).catch(() => {});
+
+async function liesDatei(schluessel: Gruppenschluessel[], datei: Dateiverweis): Promise<Blob> {
   const passender = schluessel.find((s) => s.version === datei.version)!;
-  const geheim = (await fotoablage.lies(datei.id))!;
+  const geheim = (await dateiablage.lies(datei.id))!;
   const klar = await entschluessleDatei(passender, datei.id, geheim);
-  return { blob: new Blob([klar], { type: datei.typ }), breite, hoehe };
+  return new Blob([klar], { type: datei.typ });
 }
 
 /** Holt, was beim letzten Mal liegen blieb. */
@@ -204,11 +240,20 @@ async function ladeLiegengebliebene(ich: MitgliedId) {
           zeit: zeitIso(new Date(um)),
           text: klar.text || undefined,
           foto: klar.foto,
+          sprache: klar.sprache,
           antwortAuf,
           reaktionen: {},
         };
-        const foto = klar.foto && (await liesFoto(schluessel, klar.foto));
-        return { nachricht, foto, um, gescheitert: true };
+        const { foto, sprache } = klar;
+        const verweis = (foto ?? sprache)?.datei;
+        const blob = verweis && (await liesDatei(schluessel, verweis));
+        return {
+          nachricht,
+          foto: foto && blob && { ...foto, blob },
+          ton: sprache && blob && { ...sprache, blob },
+          um,
+          gescheitert: true,
+        };
       } catch {
         return undefined;
       }
@@ -231,7 +276,7 @@ export function useUngesendete(ich: MitgliedId, nachrichten: Nachricht[]): Unges
   );
   useEffect(() => {
     void ladeLiegengebliebene(ich);
-    void raeumeFotosAuf();
+    void raeumeDateienAuf();
     // In einem anderen Tab gesendet oder verworfen.
     const beiAenderung = ({ key, newValue }: StorageEvent) => {
       if (key?.startsWith(fach(ich)) && newValue === null) vergiss([key.slice(fach(ich).length)]);

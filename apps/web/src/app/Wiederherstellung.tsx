@@ -61,7 +61,7 @@ export function CodeHinweis() {
   );
 }
 
-function Codekarte({ kennung, code }: GemerkterCode) {
+export function Codekarte({ kennung, code, ersetzt }: GemerkterCode) {
   const ich = useIch();
   const [kopiert, setKopiert] = useState(false);
   const [fehler, setFehler] = useState(false);
@@ -79,11 +79,12 @@ function Codekarte({ kennung, code }: GemerkterCode) {
   return (
     <section aria-label={TITEL} className="max-w-[32rem] rounded-3xl bg-eigene p-5">
       <h2 className="text-lg leading-snug font-bold text-balance">
-        Bewahre deinen Wiederherstellungscode auf
+        Bewahre deinen {ersetzt && 'neuen '}Wiederherstellungscode auf
       </h2>
       <p className="mt-1 text-[15px] leading-snug">
         Damit liest du alle Nachrichten wieder, auch wenn du kein Gerät mehr hast. Schreib ihn auf
         oder leg ihn in deinen Passwortmanager, nicht nur auf dieses Gerät.
+        {ersetzt && ' Der alte gilt nicht mehr.'}
       </p>
       <p
         data-testid="code"

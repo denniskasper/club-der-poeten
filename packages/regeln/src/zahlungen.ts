@@ -20,15 +20,35 @@ const AKTIONEN = {
 
 export type Zahlungsaktion = keyof typeof AKTIONEN;
 
-/** Ob die Aktion diesem Mitglied überhaupt zusteht, egal in welchem Stand. */
-export const stehtZu = (
+/** Was das verbliebene Mitglied allein entscheidet, wenn die andere Person die Gruppe verlassen hat. */
+const ALLEIN: Zahlungsaktion[] = ['bestaetigen', 'zurueckziehen', 'rueckgaengig'];
+/**
+ * Darauf müsste die andere Person antworten. Auch um Hilfe bittet niemand mehr, denn das verbliebene
+ * Mitglied entscheidet ja selbst. Was schon im Chat steht, bleibt dort.
+ */
+const NUR_ZU_ZWEIT: Zahlungsaktion[] = [
+  'nochNichtDa',
+  'nichtsBekommen',
+  'teilbetrag',
+  'nochEinmalFragen',
+  'inDenChat',
+];
+
+/**
+ * Ob die Aktion diesem Mitglied überhaupt zusteht, egal in welchem Stand. `allein`, wenn die andere
+ * Person die Gruppe verlassen hat.
+ */
+export function stehtZu(
   z: Pick<Zahlung, 'von' | 'an'>,
   ich: string,
   aktion: Zahlungsaktion,
-): boolean => {
+  allein = false,
+): boolean {
+  if (allein && NUR_ZU_ZWEIT.includes(aktion)) return false;
   const { wer } = AKTIONEN[aktion];
-  return wer === 'beide' ? z.von === ich || z.an === ich : z[wer] === ich;
-};
+  if (wer === 'beide' || (allein && ALLEIN.includes(aktion))) return z.von === ich || z.an === ich;
+  return z[wer] === ich;
+}
 
 /** Ob die Aktion im jetzigen Stand der Zahlung vorgesehen ist. */
 export const gehtJetzt = (

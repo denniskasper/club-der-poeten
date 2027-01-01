@@ -3,8 +3,8 @@
 import type { Verschluesselt } from './schnittstelle.ts';
 
 /**
- * Verlässt die Geräte der Mitglieder nur als QR-Code oder verschlüsselt mit dem
- * Wiederherstellungscode. In der Oberfläche heißt er nie so.
+ * Verlässt die Geräte der Mitglieder nur als QR-Code oder verschlüsselt: mit dem
+ * Wiederherstellungscode oder bei einem Wechsel für jedes Gerät einzeln. In der Oberfläche heißt er nie so.
  */
 export interface Gruppenschluessel {
   version: number;
@@ -21,7 +21,7 @@ export const alsText = (bytes: Uint8Array) => {
   for (const b of bytes) binaer += String.fromCharCode(b);
   return btoa(binaer).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
 };
-const alsBytes = (text: string) =>
+export const alsBytes = (text: string) =>
   Uint8Array.from(atob(text.replaceAll('-', '+').replaceAll('_', '/')), (z) => z.charCodeAt(0));
 
 export const neuerSchluessel = (version: number): Gruppenschluessel => ({

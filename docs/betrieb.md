@@ -70,6 +70,9 @@ Hat sich in `compose.yaml` das Netz geändert und meldet Docker dazu einen Fehle
 
 Alte Images bleiben liegen. `docker image prune` räumt sie weg, aber für alles auf diesem Rechner.
 
+Hier baut der Server die App ohne die Geschichte des Repos. In der Seitenleiste und im Profil fehlt
+deshalb die Version.
+
 ## Prüfen, ob alles läuft
 
 `https://<DOMAIN>/api/zustand` ist ohne Anmeldung erreichbar, nennt die laufende Fassung und
@@ -99,6 +102,10 @@ Von Hand geht es jederzeit:
 sudo ls sicherungen
 ```
 
+Auch der Schlüssel, mit dem sich der Server bei den Pushdiensten ausweist, liegt in der Datenbank und
+damit in der Sicherung. Der Server erzeugt ihn beim ersten Start selbst. Ohne ihn müssten alle
+Mitglieder Push noch einmal einschalten.
+
 Sieh ab und zu nach, ob die letzte Sicherung frisch ist. Warum eine fehlt, steht in
 `docker compose logs sicherung`.
 
@@ -122,8 +129,9 @@ Sicherung stattdessen nach `sicherungen/<SICHERUNG>` und stelle sie wieder her. 
 denn auch kopierte Sicherungen werden nach 14 Tagen gelöscht.
 
 Danach gilt der Stand von damals. Was später kam, fehlt, und was später beendet wurde, gilt wieder:
-Geräte, die sich seitdem abgemeldet haben, sind wieder angemeldet, und zurückgezogene Einladungslinks
-sind wieder offen. Melde solche Geräte noch einmal ab und zieh die Links noch einmal zurück.
+Seitdem abgemeldete Geräte sind wieder angemeldet, wer die Gruppe verlassen hat, ist wieder Mitglied,
+und zurückgezogene Einladungslinks sind wieder offen. Melde solche Geräte noch einmal ab, zieh die Links
+noch einmal zurück und bitte Ausgeschiedene, die Gruppe noch einmal zu verlassen.
 
 ## Proben
 

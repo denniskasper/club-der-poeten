@@ -19,7 +19,7 @@ import { useQuery } from '@tanstack/react-query';
 import { schluesselspeicher } from '@/geraet/schluesselspeicher';
 import { abfragen, frage, sende, zeitgrenze } from '@/server/anfrage';
 import { vergissDatei } from '@/server/dateien';
-import { aktuellerSchluessel } from '@/server/schluessel';
+import { mitSchluessel, schluesselFuer } from '@/server/schluessel';
 
 /** Der geladene Teil des Verlaufs. Er reicht immer bis zur neuesten Nachricht. */
 export interface Verlauf {
@@ -57,15 +57,16 @@ export async function lies<T>(
   }
 }
 
-/** Gelöschtes bleibt auch nicht im Speicher dieses Geräts, ebenso wenig ein Bild darin. */
+/** Gelöschtes bleibt auch nicht im Speicher dieses Geräts, ebenso wenig Bild oder Aufnahme darin. */
 export function vergiss(anfang: string) {
   for (const [stelle, { klar }] of gelesen) {
     if (!stelle.startsWith(anfang)) continue;
     gelesen.delete(stelle);
-    const { foto, beleg, nachweis } = klar as Partial<
+    const { foto, sprache, beleg, nachweis } = klar as Partial<
       Nachrichteninhalt & Ausgabeninhalt & Nachweisinhalt
     >;
-    for (const bild of [foto, beleg, nachweis]) if (bild) vergissDatei(bild.datei.id);
+    for (const mitDatei of [foto, sprache, beleg, nachweis])
+      if (mitDatei) vergissDatei(mitDatei.datei.id);
   }
 }
 
@@ -106,24 +107,25 @@ async function alsNachricht(
     ...n,
     antwortAuf,
     reaktionen: await liesReaktionen(schluessel, gesendet),
-    ...(klar ? { text: klar.text || undefined, foto: klar.foto } : { unlesbar: true }),
+    ...(klar
+      ? { text: klar.text || undefined, foto: klar.foto, sprache: klar.sprache }
+      : { unlesbar: true }),
   };
 }
 
+/** Alle Schlüssel, die es für diese Nachrichten und ihre Reaktionen braucht. */
+const schluesselZu = (alle: GesendeteNachricht[]) =>
+  schluesselFuer(alle.flatMap((n) => [n.inhalt, ...n.reaktionen.map((r) => r.inhalt)]));
+
 async function hole(suche = '', abbruch?: AbortSignal): Promise<Nachricht[]> {
-  const [alle, schluessel] = await Promise.all([
-    frage<GesendeteNachricht[]>(`/nachrichten${suche}`, { signal: abbruch }),
-    schluesselspeicher.alle(),
-  ]);
+  const alle = await frage<GesendeteNachricht[]>(`/nachrichten${suche}`, { signal: abbruch });
+  const schluessel = await schluesselZu(alle);
   return Promise.all(alle.map((n) => alsNachricht(schluessel, n)));
 }
 
 async function ladeEine(id: string): Promise<Nachricht> {
-  const [n, schluessel] = await Promise.all([
-    frage<GesendeteNachricht>(`/nachrichten/${id}`),
-    schluesselspeicher.alle(),
-  ]);
-  return alsNachricht(schluessel, n);
+  const n = await frage<GesendeteNachricht>(`/nachrichten/${id}`);
+  return alsNachricht(await schluesselZu([n]), n);
 }
 
 const geladener = () => abfragen.getQueryData<Verlauf>(VERLAUF);
@@ -255,11 +257,13 @@ export function reagiere(ich: MitgliedId, id: string, emoji: string, an: boolean
     const { reaktionen } = await ladeEine(id);
     const emojis = EMOJIS.filter((e) => (e === emoji ? an : reaktionen[e]?.includes(ich)));
     const pfad = `/nachrichten/${id}/reaktion`;
-    if (emojis.length) {
-      const stelle = stelleDerReaktion(id, ich);
-      const inhalt = await verschluessle(aktuellerSchluessel(), stelle, alsReaktion(emojis));
-      await sende('PUT', pfad, { inhalt });
-    } else await sende('DELETE', pfad);
+    if (emojis.length)
+      await mitSchluessel(async (schluessel) => {
+        const stelle = stelleDerReaktion(id, ich);
+        const inhalt = await verschluessle(schluessel, stelle, alsReaktion(emojis));
+        await sende('PUT', pfad, { inhalt });
+      });
+    else await sende('DELETE', pfad);
     nachladen();
   };
   // Nacheinander, sonst überschreibt bei schnellem Tippen eine Reaktion die andere.

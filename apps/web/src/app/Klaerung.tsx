@@ -27,6 +27,7 @@ export function Klaerung({ zahlung: z }: { zahlung: Zahlung }) {
   /** Der Empfänger will doch schon vor der nächsten Nachfrage antworten. */
   const [dochJetzt, setDochJetzt] = useState(false);
   const empfaenger = z.an === ich;
+  if (mitglied(empfaenger ? z.von : z.an).ausgeschieden) return <Allein z={z} />;
   // Wartet nur die Bestätigung, reicht dem Zahler der Hinweis bei der Schuld.
   if (z.status === 'offen' && !empfaenger) return null;
   if (z.status === 'offen')
@@ -60,6 +61,7 @@ function Kasten({
   const andere = mitglied(z.an === useIch() ? z.von : z.an);
   return (
     <section
+      id={z.id}
       className={`mt-6 rounded-2xl p-4 ${ruhig ? 'bg-surface' : 'bg-eigene'}`}
       aria-label={`Zahlung ${z.an === andere.id ? 'an' : 'von'} ${andere.name}`}
     >
@@ -86,6 +88,61 @@ function Nachweis({ z, className }: { z: Zahlung; className?: string }) {
     <p className={`text-[15px] text-soft ${className ?? ''}`}>
       Dieses Gerät kann den Nachweis nicht lesen
     </p>
+  );
+}
+
+/** Die andere Person hat die Gruppe verlassen und kann nicht mehr antworten. */
+function Allein({ z }: { z: Zahlung }) {
+  const { laeuft, fehler, tu } = useHandeln(z);
+  const empfaenger = z.an === useIch();
+  const andere = mitglied(empfaenger ? z.von : z.an).name;
+  return (
+    <Kasten
+      z={z}
+      fehler={fehler}
+      text={
+        <>
+          {empfaenger ? `${andere} hat dir` : `Du hast ${andere}`} laut Eintrag{' '}
+          <strong className="font-semibold">{euroText(z.betrag)}</strong> {wegText(z)} gegeben.
+          {z.status === 'teilbetrag' &&
+            ` Angekommen sind laut ${empfaenger ? 'dir' : andere} nur ${euroText(z.angekommen!)}.`}
+          {z.status === 'ungeklaert' &&
+            ` Laut ${empfaenger ? 'dir' : andere} ist nichts angekommen.`}
+          <span className="block text-[15px]">
+            {andere} ist nicht mehr dabei. Du kannst die Zahlung selbst bestätigen oder
+            zurückziehen.
+          </span>
+        </>
+      }
+    >
+      <Nachweis z={z} className="mb-4" />
+      <div className="flex flex-wrap gap-2">
+        {z.status === 'teilbetrag' && !empfaenger && (
+          <button
+            disabled={laeuft}
+            className={haupt}
+            onClick={() => void tu({ aktion: 'zustimmen', betrag: z.angekommen! })}
+          >
+            {euroText(z.angekommen!)} bestätigen
+          </button>
+        )}
+        <button
+          disabled={laeuft}
+          className={z.status === 'teilbetrag' && !empfaenger ? neben : haupt}
+          onClick={() => void tu({ aktion: 'bestaetigen' })}
+        >
+          {z.status === 'teilbetrag' ? `${euroText(z.betrag)} bestätigen` : 'Ja, bestätigen'}
+        </button>
+        <button
+          disabled={laeuft}
+          className={neben}
+          onClick={() => void tu({ aktion: 'zurueckziehen' })}
+        >
+          Zurückziehen
+        </button>
+      </div>
+      {z.imChat && <StehtImChat />}
+    </Kasten>
   );
 }
 
@@ -350,16 +407,17 @@ function Widerspruch({ z }: { z: Zahlung }) {
   );
 }
 
+const StehtImChat = () => (
+  <Link to="/chat" className="mt-1 flex h-11 w-fit items-center font-semibold text-accent">
+    Steht im Chat
+  </Link>
+);
+
 /** Erst nach dem zweiten Nein, und nur wenn es jemand von beiden will. */
 function InDenChat({ z }: { z: Zahlung }) {
   const [sicher, setSicher] = useState(false);
   const { laeuft, fehler, sende } = useSenden();
-  if (z.imChat)
-    return (
-      <Link to="/chat" className="mt-1 flex h-11 w-fit items-center font-semibold text-accent">
-        Steht im Chat
-      </Link>
-    );
+  if (z.imChat) return <StehtImChat />;
   if (!gehtJetzt(z, 'inDenChat')) return null;
   if (!sicher)
     return (
@@ -396,16 +454,19 @@ export function KlaerungKarte({ zahlungId, von }: { zahlungId: string; von: stri
   const z = useZahlungen().data?.find((x) => x.id === zahlungId);
   if (!z) return <p className="text-center text-[15px] text-soft">Zahlung zurückgezogen</p>;
   const zahler = mitglied(z.von).name;
-  const an = mitglied(z.an).name;
+  const { name: an, ausgeschieden: anWeg } = mitglied(z.an);
+  // Ist der Empfänger nicht mehr dabei, hat vielleicht der Zahler selbst bestätigt.
   const stand = !z.status
-    ? `Geklärt: ${euroText(z.betrag)} sind angekommen.`
+    ? `Geklärt: ${euroText(z.betrag)} sind ${anWeg ? 'beglichen' : 'angekommen'}.`
     : z.status === 'teilbetrag'
       ? `Laut ${an} sind nur ${euroText(z.angekommen!)} angekommen.`
       : z.status === 'ungeklaert'
         ? `Laut ${an} ist nichts angekommen.`
-        : z.wiederAb
-          ? `Bei ${an} ist das Geld noch nicht da.`
-          : `${an} schaut noch einmal nach.`;
+        : anWeg
+          ? `${an} ist nicht mehr dabei, noch nicht bestätigt.`
+          : z.wiederAb
+            ? `Bei ${an} ist das Geld noch nicht da.`
+            : `${an} schaut noch einmal nach.`;
   return (
     <section className="space-y-4 rounded-3xl border border-line p-5">
       <div>

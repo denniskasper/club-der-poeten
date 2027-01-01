@@ -10,10 +10,9 @@ import { verschluessle, type Gruppenschluessel } from '@cdp/regeln/verschluessel
 import { useQuery } from '@tanstack/react-query';
 import { lies, vergiss } from '@/chat/nachrichten';
 import type { Bilddatei } from '@/foto';
-import { schluesselspeicher } from '@/geraet/schluesselspeicher';
 import { abfragen, frage, sende } from '@/server/anfrage';
 import { ladeHoch, packeBild } from '@/server/dateien';
-import { aktuellerSchluessel } from '@/server/schluessel';
+import { mitSchluessel, schluesselFuer } from '@/server/schluessel';
 
 const AUSGABEN = ['geld', 'ausgaben'];
 
@@ -31,10 +30,8 @@ async function alsAusgabe(
 }
 
 async function lade(): Promise<Ausgabe[]> {
-  const [alle, schluessel] = await Promise.all([
-    frage<GesendeteAusgabe[]>('/ausgaben'),
-    schluesselspeicher.alle(),
-  ]);
+  const alle = await frage<GesendeteAusgabe[]>('/ausgaben');
+  const schluessel = await schluesselFuer(alle.map((a) => a.inhalt));
   for (const { id } of abfragen.getQueryData<Ausgabe[]>(AUSGABEN) ?? [])
     if (!alle.some((a) => a.id === id)) vergiss(`geld/${id}/`);
   return Promise.all(alle.map((a) => alsAusgabe(schluessel, a)));
@@ -61,13 +58,16 @@ export async function trageEin(
     ...angaben
   }: Omit<NeueAusgabe, 'inhalt' | 'datei'> & { titel: string; beleg?: Bilddatei },
 ) {
-  const bild = beleg && (await packeBild(angaben.id, beleg));
-  const klar: Ausgabeninhalt = { titel, ...(bild && { beleg: bild.foto }) };
   const stelle = stelleDerAusgabe(angaben.id, ich);
-  const inhalt = await verschluessle(aktuellerSchluessel(), stelle, klar);
-  if (bild) await ladeHoch(bild.paket, beleg.blob);
-  const neu: NeueAusgabe = { ...angaben, inhalt, datei: bild?.paket.datei.id };
-  await sende('POST', '/ausgaben', neu);
+  // Wechselt der Schlüssel, auch zwischen Beleg und Ausgabe, geht beides mit dem neuen noch einmal los.
+  await mitSchluessel(async (schluessel) => {
+    const bild = beleg && (await packeBild(schluessel, angaben.id, beleg));
+    const klar: Ausgabeninhalt = { titel, ...(bild && { beleg: bild.foto }) };
+    const inhalt = await verschluessle(schluessel, stelle, klar);
+    if (bild) await ladeHoch(bild.paket, beleg.blob);
+    const neu: NeueAusgabe = { ...angaben, inhalt, datei: bild?.paket.datei.id };
+    await sende('POST', '/ausgaben', neu);
+  });
   void ladeNeu();
 }
 

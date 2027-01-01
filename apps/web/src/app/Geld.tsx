@@ -1,9 +1,10 @@
-import { Link } from '@tanstack/react-router';
+import { Link, useRouterState } from '@tanstack/react-router';
 import { ChevronDown, ReceiptText } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { aufzaehlung, verlaufTagText } from '@cdp/regeln/datum';
 import { ZAHLUNGSWEG_HOECHSTENS } from '@cdp/regeln/schnittstelle';
 import { anteile, euroText, schulden, wegText, type Schuld } from '@cdp/regeln/geld';
+import { stehtZu } from '@cdp/regeln/zahlungen';
 import { loesche, useAusgaben } from '@/domain/ausgaben';
 import { MITGLIEDER, mitglied, useMitglieder } from '@/domain/mitglieder';
 import { begleiche, handle, useZahlungen } from '@/domain/zahlungen';
@@ -46,9 +47,10 @@ const Fehlt = () => (
 function Uebersicht({ ausgaben, zahlungen }: { ausgaben: Ausgabe[]; zahlungen: Zahlung[] }) {
   const ich = useIch();
   const { data: termine } = useTermine();
-  // Kommt jemand dazu, gilt „für alle“ nicht mehr. Um Mitternacht wird aus „Heute“ „Gestern“.
+  // Kommt oder geht jemand, gilt „für alle“ für andere. Um Mitternacht wird aus „Heute“ „Gestern“.
   useMitglieder();
   useHeute();
+  useAngetippte(zahlungen);
   const alle = schulden(ausgaben, zahlungen);
   const schulde = alle.filter((s) => s.von === ich);
   const bekomme = alle.filter((s) => s.an === ich);
@@ -132,6 +134,22 @@ function Uebersicht({ ausgaben, zahlungen }: { ausgaben: Ausgabe[]; zahlungen: Z
   );
 }
 
+/**
+ * Führt zu der Zahlung, deren Push-Nachricht jemand angetippt hat, auch wenn sie erst danach lädt.
+ * Der Router sucht sie nur ein einziges Mal, gleich nach dem Wechsel der Seite.
+ */
+function useAngetippte(zahlungen: Zahlung[]) {
+  const { hash, state } = useRouterState({ select: (s) => s.location });
+  const gezeigt = useRef<string>(undefined);
+  useEffect(() => {
+    if (!hash || gezeigt.current === state.__TSR_key) return;
+    const kasten = document.getElementById(hash);
+    if (!kasten) return;
+    gezeigt.current = state.__TSR_key;
+    kasten.scrollIntoView();
+  }, [hash, state.__TSR_key, zahlungen]);
+}
+
 function Summe({ text, betrag, akzent }: { text: string; betrag: number; akzent?: boolean }) {
   return (
     <p>
@@ -175,9 +193,11 @@ function MeineSchuld({ schuld, wartet }: { schuld: Schuld; wartet?: Zahlung }) {
       {wartet?.status === 'offen' && schuld.von === ich && (
         <p className="mt-1 pl-12 text-[15px] text-soft">
           {euroText(wartet.betrag)} {wegText(wartet)} eingetragen.{' '}
-          {wartet.wiederAb
-            ? `Bei ${gegenueber.name} ist das Geld noch nicht da.`
-            : `${gegenueber.name} muss noch bestätigen.`}
+          {gegenueber.ausgeschieden
+            ? `${gegenueber.name} ist nicht mehr dabei und kann nicht mehr bestätigen.`
+            : wartet.wiederAb
+              ? `Bei ${gegenueber.name} ist das Geld noch nicht da.`
+              : `${gegenueber.name} muss noch bestätigen.`}
         </p>
       )}
       {offen && !wartet && <Begleichen schuld={schuld} schliesse={() => setOffen(false)} />}
@@ -237,7 +257,9 @@ function Begleichen({ schuld, schliesse }: { schuld: Schuld; schliesse: () => vo
       )}
       {schuld.von === ich && (
         <p className="mt-3 text-[15px] text-soft">
-          Die Schuld verschwindet, sobald {gegenueber.name} das bestätigt.
+          {gegenueber.ausgeschieden
+            ? `${gegenueber.name} ist nicht mehr dabei und kann das nicht bestätigen. Deshalb ist die Schuld sofort beglichen.`
+            : `Die Schuld verschwindet, sobald ${gegenueber.name} das bestätigt.`}
         </p>
       )}
       <div className="mt-4 flex gap-2">
@@ -281,12 +303,11 @@ function AusgabeZeile({ ausgabe: a, termin }: { ausgabe: Ausgabe; termin?: Termi
   const andere = aufzaehlung(
     a.fuer.filter((id) => id !== a.bezahltVon).map((id) => mitglied(id).name),
   );
-  const satz =
-    a.fuer.length === MITGLIEDER.length
-      ? `${zahler} hat für alle bezahlt`
-      : a.fuer.includes(a.bezahltVon)
-        ? `${zahler} hat bezahlt, geteilt mit ${andere}`
-        : `${zahler} hat für ${andere} bezahlt`;
+  const satz = MITGLIEDER.every((m) => m.ausgeschieden || a.fuer.includes(m.id))
+    ? `${zahler} hat für alle bezahlt`
+    : a.fuer.includes(a.bezahltVon)
+      ? `${zahler} hat bezahlt, geteilt mit ${andere}`
+      : `${zahler} hat für ${andere} bezahlt`;
   return (
     <details className="group" onToggle={(e) => setOffen(e.currentTarget.open)}>
       <summary className="flex cursor-pointer list-none items-start gap-3 py-3.5 [&::-webkit-details-marker]:hidden">
@@ -355,19 +376,28 @@ function ZahlungZeile({ zahlung: z }: { zahlung: Zahlung }) {
   const ich = useIch();
   const { laeuft, fehler, sende } = useSenden();
   const von = mitglied(z.von).name;
-  const an = mitglied(z.an).name;
+  const { name: an, ausgeschieden: anWeg } = mitglied(z.an);
+  const allein = !!(anWeg ?? mitglied(z.von).ausgeschieden);
   const stand =
-    z.status === 'offen'
-      ? `${an} muss noch bestätigen`
-      : z.status === 'ungeklaert'
-        ? `Ungeklärt, laut ${an} nichts angekommen`
-        : z.status === 'teilbetrag'
-          ? `Ungeklärt, laut ${an} nur ${euroText(z.angekommen!)} angekommen`
-          : z.eingetragen
-            ? `Beglichen, eingetragen waren ${euroText(z.eingetragen)}`
-            : `Beglichen, bestätigt von ${an}`;
+    z.status && anWeg
+      ? `${an} ist nicht mehr dabei, noch nicht bestätigt`
+      : z.status === 'offen'
+        ? `${an} muss noch bestätigen`
+        : z.status === 'ungeklaert'
+          ? `Ungeklärt, laut ${an} nichts angekommen`
+          : z.status === 'teilbetrag'
+            ? `Ungeklärt, laut ${an} nur ${euroText(z.angekommen!)} angekommen`
+            : z.eingetragen
+              ? `Beglichen, eingetragen waren ${euroText(z.eingetragen)}`
+              : // Vielleicht hat es nach dem Austritt das andere Mitglied eingetragen.
+                anWeg
+                ? 'Beglichen'
+                : `Beglichen, bestätigt von ${an}`;
   // Offenes nimmt zurück, wer es eingetragen hat. Bestätigtes nur, wer bestätigt hat.
-  const darfZurueck = z.status === 'offen' ? z.von === ich : !z.status && z.an === ich;
+  // Ist die andere Person nicht mehr dabei, steht das Zurückziehen schon im Kasten oben.
+  const darfZurueck = z.status
+    ? z.status === 'offen' && !allein && stehtZu(z, ich, 'zurueckziehen')
+    : stehtZu(z, ich, 'rueckgaengig', allein);
   return (
     <div className="flex items-start gap-3 py-3.5">
       <div className="min-w-0 flex-1">

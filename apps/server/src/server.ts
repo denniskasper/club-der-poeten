@@ -8,9 +8,11 @@ import { anmeldung } from './bereiche/anmeldung.ts';
 import { chat } from './bereiche/chat.ts';
 import { dateien } from './bereiche/dateien.ts';
 import { einladungen } from './bereiche/einladungen.ts';
+import { geraete } from './bereiche/geraete.ts';
 import { geld } from './bereiche/geld.ts';
 import { kommentare } from './bereiche/kommentare.ts';
 import { mitglieder } from './bereiche/mitglieder.ts';
+import { push } from './bereiche/push.ts';
 import { schluessel } from './bereiche/schluessel.ts';
 import { termine } from './bereiche/termine.ts';
 import { testpost } from './bereiche/testpost.ts';
@@ -24,6 +26,7 @@ import type { Dienste } from './dienste.ts';
 import type { Einstellungen } from './einstellungen.ts';
 import { neuePost } from './post.ts';
 import { beschreibe } from './protokoll.ts';
+import { neuerPush } from './push/push.ts';
 import { neueUhr } from './uhr.ts';
 import { nurMitglieder, sitzungVon } from './zugang/sitzung.ts';
 
@@ -48,27 +51,30 @@ const beiFehler: ErrorRequestHandler = (fehler, _req, res, _next) => {
 export async function starteServer(einstellungen: Einstellungen) {
   const { db, schliesse } = await oeffneDatenbank(einstellungen.DATABASE_URL);
   const uhr = neueUhr();
-  const ablage = await neueDateien(db, uhr, einstellungen.DATEIEN ?? 'dateien').catch(
-    async (fehler) => {
-      await schliesse();
-      throw fehler;
-    },
-  );
+  const [ablage, versand] = await Promise.all([
+    neueDateien(db, uhr, einstellungen.DATEIEN ?? 'dateien'),
+    neuerPush(db, einstellungen),
+  ]).catch(async (fehler) => {
+    await schliesse();
+    throw fehler;
+  });
   const app = express().disable('x-powered-by').set('trust proxy', einstellungen.PROXY);
   const http = createServer(app);
   const aenderungen = neueAenderungen(http, (anfrage) => sitzungVon(db, anfrage));
   const post = neuePost(einstellungen);
-  const dienste: Dienste = { db, uhr, aenderungen, post, dateien: ablage };
+  const dienste: Dienste = { db, uhr, aenderungen, post, push: versand, dateien: ablage };
 
   const api = express.Router();
   api.use(express.json());
   api.use(zustand(dienste, einstellungen.FASSUNG));
   if (einstellungen.TESTUHR === 'an') api.use(testuhr(dienste));
   if (einstellungen.TESTPOST === 'an') api.use(testpost(dienste));
-  api.use(anmeldung(dienste, einstellungen.NODE_ENV === 'production'));
+  const sicher = einstellungen.NODE_ENV === 'production';
+  api.use(anmeldung(dienste, sicher));
   // Alles ab hier sehen nur angemeldete Mitglieder. Neue Bereiche gehören darunter.
   api.use(nurMitglieder(dienste));
   api.use(mitglieder(dienste));
+  api.use(geraete(dienste, sicher));
   api.use(einladungen(dienste));
   api.use(schluessel(dienste));
   api.use(wiederherstellung(dienste));
@@ -78,6 +84,7 @@ export async function starteServer(einstellungen: Einstellungen) {
   api.use(geld(dienste));
   api.use(zahlungen(dienste));
   api.use(kommentare(dienste));
+  api.use(push(dienste));
   api.use((_req, res) => void res.status(404).json({ fehler: 'Nicht gefunden' }));
   app.use('/api', api);
   app.use(beiFehler);
@@ -90,6 +97,7 @@ export async function starteServer(einstellungen: Einstellungen) {
       http.closeAllConnections();
       await zu;
     }
+    await versand.fertig();
     await schliesse();
   };
   try {

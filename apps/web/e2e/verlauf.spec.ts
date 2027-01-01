@@ -1,5 +1,5 @@
 import type { Gruppenschluessel } from '@cdp/regeln/verschluesselung';
-import type { Page } from '@playwright/test';
+import type { Page, Response } from '@playwright/test';
 import { expect, GAST, test } from './hilfe';
 
 test.describe.configure({ timeout: 60_000 });
@@ -282,9 +282,10 @@ test('mit mehreren tausend Nachrichten öffnet der Chat schnell und blättert oh
   await expect(page).toHaveTitle('(5000) Club der Poeten');
 
   const antworten: number[] = [];
-  page.on('response', async (a) => {
+  const zaehle = async (a: Response) => {
     if (a.url().includes('/api/nachrichten')) antworten.push((await a.json()).length);
-  });
+  };
+  page.on('response', zaehle);
   const beginn = Date.now();
   await chatLink(page).click();
   await expect(nachricht(page, 'Nachricht 5000')).toBeInViewport();
@@ -293,6 +294,8 @@ test('mit mehreren tausend Nachrichten öffnet der Chat schnell und blättert oh
   // Reichlich bemessen, weil andere Tests gleichzeitig laufen. Alle 5000 zu laden dauert länger.
   expect(dauer).toBeLessThan(2000);
   expect(antworten).toEqual([100]);
+  // Sonst liest er am Ende des Tests noch eine Antwort, während die Seite schon schließt.
+  page.off('response', zaehle);
   await expect(nachricht(page, 'Nachricht 4901')).toBeAttached();
   await expect(nachricht(page, 'Nachricht 4900')).toHaveCount(0);
   // Der Anfang des Ungelesenen ist noch nicht geladen, die Zahl steht trotzdem da.

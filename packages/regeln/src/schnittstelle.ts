@@ -7,6 +7,7 @@ export type Bereich =
   | 'zustand'
   | 'mitglieder'
   | 'einladungen'
+  | 'geraete'
   | 'schluessel'
   | 'wiederherstellung'
   | 'chat'
@@ -31,6 +32,17 @@ export interface Ich extends Mitglied {
 /** Antwort auf die Bitte um einen Code. Der Code gilt nur zusammen mit dieser Kennung. */
 export interface Codeanfrage {
   versuch: string;
+}
+
+/** Ein angemeldetes Gerät. `GET /api/geraete` nennt nur die eigenen. */
+export interface Geraet {
+  id: string;
+  /** Browser und System, etwa „Safari auf iPhone“. */
+  name: string;
+  /** ISO 8601 in UTC, auf einige Minuten genau. */
+  zuletzt: string;
+  /** Das Gerät, das gerade fragt. */
+  dieses: boolean;
 }
 
 export type Einladungsstand = 'gueltig' | 'benutzt' | 'zurueckgezogen' | 'abgelaufen' | 'unbekannt';
@@ -65,6 +77,35 @@ export interface Schluesselstand {
   kennung: string;
 }
 
+/** Antwort auf `GET /api/schluessel`, solange es einen Schlüssel gibt. */
+export interface Schluesselring extends Schluesselstand {
+  /** Jemand ist gegangen oder ein Gerät wurde abgemeldet. Neues braucht erst einen neuen Schlüssel. */
+  gesperrt: boolean;
+  /** Je Schlüssel ab Version 2 der vorherige, mit ihm verschlüsselt. So bleibt Altes lesbar. */
+  vorherige: Verschluesselt[];
+  /** Was der Server über das Gerät weiß, das gerade fragt. */
+  geraet: {
+    id: string;
+    ausweis: Verschluesselt | null;
+    /** Der aktuelle Schlüssel, nur für dieses Gerät lesbar. */
+    umschlag: string | null;
+  };
+}
+
+/** Ein Gerät oder ein Wiederherstellungscode, der auch künftige Schlüssel bekommt. */
+export interface Empfaenger {
+  id: string;
+  ausweis: Verschluesselt;
+}
+
+/** Ein neuer Schlüssel. `schluesselwechsel.ts` erzeugt ihn. */
+export interface Schluesselwechsel extends Schluesselstand {
+  /** Der bisherige Schlüssel, mit dem neuen verschlüsselt. */
+  vorheriger: string;
+  /** Für alle Empfänger. `null`, wenn der Ausweis nicht stimmt. */
+  umschlaege: Record<string, string | null>;
+}
+
 /**
  * Der Schlüssel, verschlüsselt mit dem Wiederherstellungscode eines Mitglieds. Der Code selbst
  * erreicht den Server nie. `GET /api/wiederherstellung` antwortet damit oder mit `null`.
@@ -73,6 +114,26 @@ export interface Wiederherstellung {
   /** Zufällig und nicht geheim. Jeder neue Code bekommt eine neue. */
   kennung: string;
   inhalt: Verschluesselt;
+  /** Der aktuelle Schlüssel, falls er neuer ist als der in `inhalt`. Öffnen lässt er sich nur mit dem Code. */
+  umschlag?: Schluesselstand & { daten: string };
+  /** Der Code bekommt keine künftigen Schlüssel, etwa weil er älter ist als der Schlüsselwechsel. */
+  veraltet?: true;
+}
+
+/** Ein neuer Wiederherstellungscode, so wie ihn `verschliesseMitCode` für den Server verpackt. */
+export interface Codepaket extends Pick<Wiederherstellung, 'kennung' | 'inhalt'> {
+  ausweis: Verschluesselt;
+}
+
+/** Womit ein Gerät ein anderes desselben Mitglieds abmeldet: `DELETE /api/geraete/:id`. */
+export interface Abmeldung {
+  /** Kommt der neue Schlüssel gleich mit, gibt es keinen Moment dazwischen. */
+  wechsel?: Schluesselwechsel;
+  /**
+   * Ersetzt den bisherigen Wiederherstellungscode, denn den kennt vielleicht auch das abgemeldete
+   * Gerät. Fehlt, wenn das abmeldende selbst keinen Zugang hat. Dann gilt der bisherige weiter.
+   */
+  wiederherstellung?: Codepaket;
 }
 
 /** Eine Nachricht, wie der Server sie kennt. Verschlüsselt ist ein `Nachrichteninhalt`. */
@@ -126,9 +187,10 @@ export interface Ungelesen {
 }
 
 export interface Nachrichteninhalt {
-  /** Leer, wenn ein Foto allein steht. */
+  /** Leer, wenn ein Foto allein steht, und immer bei einer Sprachnachricht. */
   text: string;
   foto?: Fotoinhalt;
+  sprache?: Sprachinhalt;
 }
 
 /**
@@ -148,6 +210,15 @@ export interface Fotoinhalt {
   datei: Dateiverweis;
   breite: number;
   hoehe: number;
+}
+
+/** Mit Dauer und Lautstärke, damit beides schon vor dem Laden zu sehen ist. */
+export interface Sprachinhalt {
+  datei: Dateiverweis;
+  /** In Sekunden. */
+  dauer: number;
+  /** Lautstärke über die Zeit, von 0 bis 100. */
+  pegel: number[];
 }
 
 /** So viele Bytes darf eine verschlüsselte Datei höchstens haben. */
@@ -214,6 +285,19 @@ export interface NeueAbstimmung extends Pick<
   id: string;
   /** Beim Treffen mindestens zwei einzelne Tage, beim Ausflug ohne Uhrzeit. */
   zeitraeume: NeuesDatum[];
+}
+
+/**
+ * Was sich an einem Termin ändert, für `PUT /api/termine/:id`. Was fehlt, bleibt, wie es ist. So
+ * überschreibt ein Gerät nichts, was inzwischen jemand geändert hat. `null` leert eine Angabe.
+ */
+export interface GeaenderterTermin {
+  titel?: string;
+  ort?: string | null;
+  kartenlink?: string | null;
+  notiz?: string | null;
+  /** Nur bei feststehendem Datum. Ist es ein anderes als bisher, verfallen alle Antworten. */
+  datum?: NeuesDatum;
 }
 
 /** So lang dürfen die Angaben zu einem Termin höchstens sein, in UTF-16-Einheiten. */
@@ -311,6 +395,36 @@ export function alsZahlungsweg(text: string): Zahlungsweg {
 /** Die Stelle, an die der Zahlungsweg beim Verschlüsseln gebunden wird. */
 export const stelleDerZahlung = (id: string, eingetragenVon: MitgliedId) =>
   `zahlung/${id}/${eingetragenVon}`;
+
+/** Wohin eine Push-Nachricht an ein Gerät geht, für `PUT /api/push`. Der Browser vergibt alles drei. */
+export interface Pushempfaenger {
+  /** Die Adresse beim Pushdienst des Browsers. Nur dieses Gerät hat sie. */
+  endpunkt: string;
+  /** Damit verschlüsselt der Server für dieses Gerät, base64url. */
+  p256dh: string;
+  auth: string;
+}
+
+/** Antwort auf `GET /api/push`. */
+export interface Pushstand {
+  /** Damit erkennt der Pushdienst diesen Server. Der Browser braucht ihn beim Einschalten. */
+  schluessel: string;
+  /** An welche Adresse der Server für dieses Gerät schickt. Fehlt sie, ist Push hier aus. */
+  endpunkt: string | null;
+}
+
+/**
+ * Was eine Push-Nachricht sagt. Sie steht auch auf dem Sperrbildschirm: Mitglied und Anlass, bei
+ * einem Termin auch Titel und Datum, die der Server lesen darf. Nie etwas Verschlüsseltes.
+ */
+export interface Pushnachricht {
+  titel: string;
+  text?: string;
+  /** Die Seite der App, die sich beim Antippen öffnet. */
+  pfad: string;
+  /** Auf dem Gerät ersetzt eine neue die vorige derselben Gruppe. */
+  gruppe: string;
+}
 
 /**
  * Was der Server über den WebSocket schickt. Eine Änderung nennt nur den Bereich, nie den Inhalt:

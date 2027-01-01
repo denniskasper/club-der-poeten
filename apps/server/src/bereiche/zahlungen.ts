@@ -1,18 +1,14 @@
 import { schulden } from '@cdp/regeln/geld';
 import type { GesendeteZahlung, NeueAktion, NeueZahlung } from '@cdp/regeln/schnittstelle';
 import { gehtJetzt, NACHFRAGE_MS, stehtZu } from '@cdp/regeln/zahlungen';
-import { asc, eq, inArray, isNotNull } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull } from 'drizzle-orm';
 import { Router, type Response } from 'express';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import {
-  ausgaben,
-  mitglieder,
-  nachrichten,
-  schluessel,
-  zahlungen as tabelle,
-} from '../db/schema.ts';
+import { ausgaben, mitglieder, nachrichten, zahlungen as tabelle } from '../db/schema.ts';
 import type { Dienste } from '../dienste.ts';
+import { zurZahlung, type Schritt } from '../push/anlaesse.ts';
+import { giltFuerNeues } from '../zugang/schluessel.ts';
 import { sitzung } from '../zugang/sitzung.ts';
 import { Verschluesselt } from '../zugang/verschluesselt.ts';
 import { FUER } from './geld.ts';
@@ -123,17 +119,21 @@ function danach(z: Zeile, a: NeueAktion, jetzt: Date): Partial<Zeile> {
 }
 
 /** Wer recht hat, entscheidet der Server nie. Er sorgt nur dafür, dass beide denselben Stand haben. */
-export function zahlungen({ db, uhr, aenderungen, dateien }: Dienste) {
+export function zahlungen({ db, uhr, aenderungen, push, dateien }: Dienste) {
   const router = Router();
-
-  const kennt = async (version: number) =>
-    !!(await db.$count(schluessel, eq(schluessel.version, version)));
 
   const beende = (res: Response, id: string, [stand, fehler]: readonly [number, string?]) => {
     if (fehler) return void res.status(stand).json({ fehler });
     aenderungen.melde('geld');
     if (stand === 201) res.status(stand).json({ id });
     else res.status(stand).end();
+  };
+
+  /** Sagt dem anderen Mitglied Bescheid, falls es jetzt am Zug ist. */
+  const sagBescheid = (res: Response, z: Pick<Zeile, 'id' | 'von' | 'an'>, schritt: Schritt) => {
+    const { ich } = sitzung(res);
+    const nachricht = zurZahlung(schritt, ich, z.id);
+    if (nachricht) push.sendeAn(ich.id === z.von ? z.an : z.von, nachricht);
   };
 
   router.get('/zahlungen', async (_req, res) => {
@@ -146,18 +146,23 @@ export function zahlungen({ db, uhr, aenderungen, dateien }: Dienste) {
     res.json(alle.map((z) => alsZahlung(z, ich)));
   });
 
-  /** Trägt der Empfänger selbst ein, ist das schon seine Bestätigung. */
+  /**
+   * Trägt der Empfänger selbst ein, ist das schon seine Bestätigung. Hat die andere Person die Gruppe
+   * verlassen, kann sie nichts mehr bestätigen. Dann gilt die Zahlung auch sofort.
+   */
   router.post('/zahlungen', async (req, res) => {
     const { id, von, an, betrag, art, inhalt } = Neu.parse(req.body);
     const ich = sitzung(res).ich.id;
     if (ich !== von && ich !== an)
       return void res.status(403).json({ fehler: 'Das dürfen nur die beiden Beteiligten' });
-    if (inhalt && !(await kennt(inhalt.version)))
-      return void res.status(409).json({ fehler: 'Diesen Schlüssel gibt es nicht' });
+    let neu = false;
     const stand = await db.transaction(async (tx) => {
-      // Tragen beide im selben Moment ein, wartet der zweite und sieht dann die erste Zahlung.
+      // Vor den Mitgliedern, denn wer die Gruppe verlässt, sperrt in dieser Reihenfolge.
+      if (inhalt && !(await giltFuerNeues(tx, inhalt.version)))
+        return [409, 'Dieser Schlüssel gilt nicht'] as const;
+      // Tragen beide im selben Moment ein oder geht gerade jemand, wartet der zweite auf den ersten.
       const paar = await tx
-        .select({ id: mitglieder.id })
+        .select({ id: mitglieder.id, ausgeschiedenAm: mitglieder.ausgeschiedenAm })
         .from(mitglieder)
         .where(inArray(mitglieder.id, [von, an]))
         .orderBy(asc(mitglieder.id))
@@ -191,14 +196,16 @@ export function zahlungen({ db, uhr, aenderungen, dateien }: Dienste) {
           betrag,
           art,
           ...inhalt,
-          status: ich === an ? null : 'offen',
+          status: ich === an || paar.some((m) => m.ausgeschiedenAm) ? null : 'offen',
           eingetragenVon: ich,
           zeit: uhr.jetzt(),
         })
         .onConflictDoNothing();
-      return rowCount ? ([201] as const) : ([409, 'Diese Zahlung gibt es schon'] as const);
+      neu = !!rowCount;
+      return neu ? ([201] as const) : ([409, 'Diese Zahlung gibt es schon'] as const);
     });
     beende(res, id, stand);
+    if (neu && ich === von) sagBescheid(res, { id, von, an }, 'eintragen');
   });
 
   /** Handeln beide im selben Moment, wartet der zweite und kommt dann vielleicht zu spät. */
@@ -207,14 +214,21 @@ export function zahlungen({ db, uhr, aenderungen, dateien }: Dienste) {
     const aktion = Aktion.parse(req.body);
     const ich = sitzung(res).ich.id;
     const nachweis = aktion.aktion === 'nochEinmalFragen' ? aktion.nachweis : undefined;
-    if (nachweis && !(await kennt(nachweis.inhalt.version)))
-      return void res.status(409).json({ fehler: 'Diesen Schlüssel gibt es nicht' });
+    let geaendert: Zeile | undefined;
     /** Die Karte im Chat ist neu, oder die Zahlung dazu ist weg. */
     let chatGeaendert = false;
     const stand = await db.transaction(async (tx) => {
+      // Vor der Zahlung, damit alle in derselben Reihenfolge sperren.
+      if (nachweis && !(await giltFuerNeues(tx, nachweis.inhalt.version)))
+        return [409, 'Dieser Schlüssel gilt nicht'] as const;
       const [zahlung] = await tx.select().from(tabelle).where(eq(tabelle.id, id)).for('update');
       if (!zahlung) return [404, 'Diese Zahlung gibt es nicht'] as const;
-      if (!stehtZu(zahlung, ich, aktion.aktion))
+      const gegangen = and(
+        inArray(mitglieder.id, [zahlung.von, zahlung.an]),
+        isNotNull(mitglieder.ausgeschiedenAm),
+      );
+      const allein = (await tx.$count(mitglieder, gegangen)) > 0;
+      if (!stehtZu(zahlung, ich, aktion.aktion, allein))
         return [403, 'Das steht dir bei dieser Zahlung nicht zu'] as const;
       if (zahlung.geloescht)
         // Kam nur die Antwort nicht an, löscht das Gerät noch einmal.
@@ -230,13 +244,14 @@ export function zahlungen({ db, uhr, aenderungen, dateien }: Dienste) {
         return [400, 'Ein Teilbetrag ist kleiner als der eingetragene Betrag'] as const;
       if (aktion.aktion === 'zustimmen' && aktion.betrag !== zahlung.angekommen)
         return [409, 'Der Teilbetrag hat sich geändert'] as const;
-      if (nachweis && !(await dateien.benutze(tx, nachweis.datei, ich)))
+      if (nachweis && !(await dateien.benutze(tx, nachweis.datei, ich, nachweis.inhalt.version)))
         return [409, 'Diese Datei gibt es nicht'] as const;
       const zeit = uhr.jetzt();
       const neu = danach(zahlung, aktion, zeit);
       await tx.update(tabelle).set(neu).where(eq(tabelle.id, id));
       if (neu.imChat)
         await tx.insert(nachrichten).values({ id: randomUUID(), von: ich, zeit, zahlung: id });
+      geaendert = zahlung;
       chatGeaendert = !!neu.imChat || (!!neu.geloescht && zahlung.imChat);
       // Ersetzt, entfernt oder samt der Zahlung gelöscht.
       if (neu.nachweis !== undefined && zahlung.nachweis)
@@ -246,6 +261,7 @@ export function zahlungen({ db, uhr, aenderungen, dateien }: Dienste) {
     // Der Chat zuerst: Dann weiß er schon, warum die Zahlung fehlt.
     if (chatGeaendert) aenderungen.melde('chat');
     beende(res, id, stand);
+    if (geaendert) sagBescheid(res, geaendert, aktion.aktion);
   });
 
   return router;

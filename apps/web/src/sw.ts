@@ -1,9 +1,10 @@
-// Der Service Worker. Er öffnet die App auch ohne Netz.
+// Der Service Worker. Er öffnet die App auch ohne Netz und zeigt Push-Nachrichten an.
 //
 // Er speichert nur die Dateien der App, die beim Bauen feststehen. Was der Server unter `/api`
 // antwortet, geht an ihm vorbei. So liegt hier nie etwas von der Gruppe, auch nichts Entschlüsseltes.
 
-export {};
+import type { Pushnachricht } from '@cdp/regeln/schnittstelle';
+
 declare const self: ServiceWorkerGlobalScope;
 /** Setzt `vite.config.ts` beim Bauen ein. Ändert sich die App, ändert sich der Name. */
 declare const __CACHE__: string;
@@ -48,4 +49,40 @@ self.addEventListener('fetch', (e) => {
     );
   else if (DATEIEN.includes(pathname) || pathname.startsWith('/assets/'))
     e.respondWith(caches.match(pathname).then((datei) => datei ?? fetch(e.request)));
+});
+
+const fenster = () => self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+
+self.addEventListener('push', (e) => {
+  const { titel, text, pfad, gruppe } = e.data!.json() as Pushnachricht;
+  e.waitUntil(
+    (async () => {
+      // Safari verlangt, dass jede zu sehen ist. Wer die App gerade offen hat, hört sie aber nicht.
+      const offen = (await fenster()).some((f) => f.visibilityState === 'visible');
+      await self.registration.showNotification(titel, {
+        body: text,
+        icon: '/icon-192.png',
+        tag: gruppe,
+        // Ersetzt sie eine ältere, meldet sie sich trotzdem wieder.
+        renotify: !offen,
+        silent: offen,
+        data: pfad,
+      } as NotificationOptions);
+    })(),
+  );
+});
+
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  const pfad = e.notification.data as string;
+  e.waitUntil(
+    (async () => {
+      // Das zuletzt benutzte Fenster steht vorn.
+      const [offen] = await fenster();
+      if (!offen) return void (await self.clients.openWindow(pfad));
+      // Dort wechselt die App selbst die Seite, ohne neu zu laden.
+      offen.postMessage({ oeffne: pfad });
+      await offen.focus().catch(() => {});
+    })(),
+  );
 });

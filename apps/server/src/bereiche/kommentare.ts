@@ -2,8 +2,9 @@ import type { GesendeterKommentar } from '@cdp/regeln/schnittstelle';
 import { asc, eq } from 'drizzle-orm';
 import { Router } from 'express';
 import { z } from 'zod';
-import { kommentare as tabelle, schluessel, termine } from '../db/schema.ts';
+import { kommentare as tabelle, termine } from '../db/schema.ts';
 import type { Dienste } from '../dienste.ts';
+import { giltFuerNeues } from '../zugang/schluessel.ts';
 import { sitzung } from '../zugang/sitzung.ts';
 import { Verschluesselt } from '../zugang/verschluesselt.ts';
 
@@ -38,13 +39,17 @@ export function kommentare({ db, uhr, aenderungen }: Dienste) {
     const von = sitzung(res).ich.id;
     if (!(await db.$count(termine, eq(termine.id, termin))))
       return void res.status(404).json({ fehler: 'Diesen Termin gibt es nicht' });
-    if (!(await db.$count(schluessel, eq(schluessel.version, inhalt.version))))
-      return void res.status(409).json({ fehler: 'Diesen Schlüssel gibt es nicht' });
-    const [neu] = await db
-      .insert(tabelle)
-      .values({ id, termin, von, zeit: uhr.jetzt(), ...inhalt })
-      .onConflictDoNothing()
-      .returning();
+    const stand = await db.transaction(async (tx) => {
+      if (!(await giltFuerNeues(tx, inhalt.version))) return 'schluessel';
+      return tx
+        .insert(tabelle)
+        .values({ id, termin, von, zeit: uhr.jetzt(), ...inhalt })
+        .onConflictDoNothing()
+        .returning();
+    });
+    if (stand === 'schluessel')
+      return void res.status(409).json({ fehler: 'Dieser Schlüssel gilt nicht' });
+    const [neu] = stand;
     if (neu) aenderungen.melde('termine');
     // Kam die Antwort beim ersten Mal nicht an, schickt das Gerät denselben Kommentar noch einmal.
     const [gespeichert] = neu ? [neu] : await db.select().from(tabelle).where(eq(tabelle.id, id));

@@ -1,5 +1,5 @@
 {
-  "id": "4ffd5299-2078-422a-8c81-39a06f156485",
+  "id": "1227f0f1-e2b1-4d05-b217-f49cc32f25c8",
   "prevId": "08fd18d8-f1eb-4a6a-bc3b-d953f3ea00e2",
   "version": "7",
   "dialect": "postgresql",
@@ -121,12 +121,6 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
-        },
-        "datei": {
-          "name": "datei",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
         }
       },
       "indexes": {},
@@ -182,31 +176,10 @@
           ],
           "onDelete": "no action",
           "onUpdate": "no action"
-        },
-        "ausgaben_datei_dateien_id_fk": {
-          "name": "ausgaben_datei_dateien_id_fk",
-          "tableFrom": "ausgaben",
-          "tableTo": "dateien",
-          "columnsFrom": [
-            "datei"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "ausgaben_datei_unique": {
-          "name": "ausgaben_datei_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "datei"
-          ]
-        }
-      },
+      "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false
@@ -726,12 +699,6 @@
           "type": "uuid",
           "primaryKey": false,
           "notNull": false
-        },
-        "zahlung": {
-          "name": "zahlung",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
         }
       },
       "indexes": {},
@@ -813,19 +780,6 @@
           ],
           "onDelete": "no action",
           "onUpdate": "no action"
-        },
-        "nachrichten_zahlung_zahlungen_id_fk": {
-          "name": "nachrichten_zahlung_zahlungen_id_fk",
-          "tableFrom": "nachrichten",
-          "tableTo": "zahlungen",
-          "columnsFrom": [
-            "zahlung"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -842,13 +796,6 @@
           "nullsNotDistinct": false,
           "columns": [
             "datei"
-          ]
-        },
-        "nachrichten_zahlung_unique": {
-          "name": "nachrichten_zahlung_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "zahlung"
           ]
         }
       },
@@ -1178,6 +1125,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "geoeffnet_am": {
+          "name": "geoeffnet_am",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "abgesagt_am": {
           "name": "abgesagt_am",
           "type": "timestamp with time zone",
@@ -1414,31 +1367,6 @@
           "notNull": true,
           "default": 0
         },
-        "nachweis": {
-          "name": "nachweis",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "nachweis_version": {
-          "name": "nachweis_version",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "nachweis_daten": {
-          "name": "nachweis_daten",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "im_chat": {
-          "name": "im_chat",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
         "eingetragen_von": {
           "name": "eingetragen_von",
           "type": "uuid",
@@ -1523,32 +1451,6 @@
           "onDelete": "no action",
           "onUpdate": "no action"
         },
-        "zahlungen_nachweis_dateien_id_fk": {
-          "name": "zahlungen_nachweis_dateien_id_fk",
-          "tableFrom": "zahlungen",
-          "tableTo": "dateien",
-          "columnsFrom": [
-            "nachweis"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "zahlungen_nachweis_version_schluessel_version_fk": {
-          "name": "zahlungen_nachweis_version_schluessel_version_fk",
-          "tableFrom": "zahlungen",
-          "tableTo": "schluessel",
-          "columnsFrom": [
-            "nachweis_version"
-          ],
-          "columnsTo": [
-            "version"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
         "zahlungen_eingetragen_von_mitglieder_id_fk": {
           "name": "zahlungen_eingetragen_von_mitglieder_id_fk",
           "tableFrom": "zahlungen",
@@ -1564,15 +1466,7 @@
         }
       },
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "zahlungen_nachweis_unique": {
-          "name": "zahlungen_nachweis_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "nachweis"
-          ]
-        }
-      },
+      "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false

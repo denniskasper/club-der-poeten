@@ -1,5 +1,5 @@
 import { zeitIso } from '@cdp/regeln/datum';
-import type { MitgliedId, Nachricht, Termin, Sprache } from '@cdp/regeln/typen';
+import type { MitgliedId, Nachricht, Termin } from '@cdp/regeln/typen';
 
 // Platzhalter für den Server: anfangs leer, und nach dem Neuladen ist alles weg. Jeder Bereich
 // ersetzt seinen Teil durch Anfragen an den Server, bevor er in `bereiche.ts` sichtbar wird.
@@ -19,7 +19,6 @@ export function sende(
   ich: MitgliedId,
   inhalt: {
     text?: string;
-    sprache?: Sprache;
     antwortAuf?: string;
     terminId?: string;
   },

@@ -2,6 +2,7 @@ import { tagIso, zeitIso } from '@cdp/regeln/datum';
 import { darfFestlegen } from '@cdp/regeln/termine';
 import type { Termin } from '@cdp/regeln/typen';
 import { useSyncExternalStore } from 'react';
+import { mitglied, useMitglieder } from '@/domain/mitglieder';
 import { useIch } from './ich';
 
 const heute = () => tagIso(new Date());
@@ -25,5 +26,9 @@ export const useJetzt = () => useSyncExternalStore(imTakt, jetzt);
 
 export function useDarfFestlegen(termin: Termin) {
   const ich = useIch();
-  return useSyncExternalStore(imTakt, () => darfFestlegen(termin, ich, new Date()));
+  // Verlässt der Organisator die Gruppe, dürfen es alle sofort.
+  useMitglieder();
+  return useSyncExternalStore(imTakt, () =>
+    darfFestlegen(termin, mitglied(termin.organisator), ich, new Date()),
+  );
 }
