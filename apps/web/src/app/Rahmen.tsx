@@ -9,6 +9,7 @@ import { Bild } from './bausteine';
 import { SICHTBAR } from './bereiche';
 import { useBreit } from './breit';
 import { useIch } from './ich';
+import { useTastatur } from './tastatur';
 import { CodeHinweis } from './Wiederherstellung';
 
 /** Navigation und Platz für die Seite, am Handy untereinander, am Computer nebeneinander. */
@@ -125,7 +126,8 @@ function Seitenleiste() {
 function Leiste() {
   const pfad = useRouterState({ select: (s) => s.location.pathname });
   const { neu, klaeren, chatName, geldName } = useZahlen();
-  if (!['/', '/chat', '/geld'].includes(pfad)) return null;
+  const schreibt = useTastatur();
+  if (schreibt || !['/', '/chat', '/geld'].includes(pfad)) return null;
   const punkt =
     'flex h-14 flex-1 flex-col items-center justify-center gap-0.5 text-xs font-semibold text-soft aria-[current=page]:text-accent';
   return (

@@ -6,7 +6,7 @@ import { MITGLIEDER } from '@/domain/mitglieder';
 import { trageEin, useZustand } from '@/domain/store';
 import { rueckmeldungen } from '@cdp/regeln/termine';
 import type { Foto, Termin } from '@cdp/regeln/typen';
-import { beschriftung, Bild, feldStil, Kopf } from './bausteine';
+import { beschriftung, Bild, Fehler, feldStil, Kopf } from './bausteine';
 import { BelegWahl } from './Beleg';
 import { useIch } from './ich';
 
@@ -150,11 +150,7 @@ export function AusgabeNeu({ terminId: anfang }: { terminId?: string }) {
           <BelegWahl beleg={beleg} setBeleg={setBeleg} />
         </div>
         <div className="space-y-6">
-          {fehler && (
-            <p role="alert" className="font-semibold">
-              {fehler}
-            </p>
-          )}
+          {fehler && <Fehler>{fehler}</Fehler>}
           <button className="h-13 w-full rounded-full bg-accent text-lg font-semibold text-on-accent active:scale-[.98] lg:w-fit lg:px-10">
             Eintragen
           </button>

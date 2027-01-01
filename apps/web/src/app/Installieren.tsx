@@ -36,7 +36,7 @@ const SCHRITTE: Record<'apple' | 'android', ReactNode[]> = {
       <SquarePlus aria-hidden className={zeichen} />.
     </>,
     <>Tippe auf „Hinzufügen“.</>,
-    <>Öffne CDP vom Startbildschirm und melde dich dort an.</>,
+    <>Öffne „Club der Poeten“ vom Startbildschirm und melde dich dort an.</>,
   ],
   android: [
     <>
@@ -45,7 +45,7 @@ const SCHRITTE: Record<'apple' | 'android', ReactNode[]> = {
     </>,
     <>Wähle „Zum Startbildschirm hinzufügen“ oder „App installieren“.</>,
     <>Bestätige mit „Installieren“.</>,
-    <>Öffne CDP vom Startbildschirm.</>,
+    <>Öffne „Club der Poeten“ vom Startbildschirm.</>,
   ],
 };
 

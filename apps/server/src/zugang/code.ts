@@ -54,16 +54,19 @@ export async function fordereCodeAn(
       .values({ id, ...fuer, hash: gilt ? hash(code) : null, angefordertAm: jetzt });
     return { gilt };
   });
-  if (angefordert?.gilt && schicke)
+  if (angefordert?.gilt && schicke) {
+    const lesbar = `${code.slice(0, 4)} ${code.slice(4)}`;
     post.sende({
       an: fuer.email,
-      betreff: 'Dein Code für den Club der Poeten',
+      // Mit demselben Betreff fassen Mailprogramme alle Codes zusammen, und man erwischt einen alten.
+      betreff: `${lesbar} ist dein Code für den Club der Poeten`,
       text: [
-        `Dein Code: ${code.slice(0, 4)} ${code.slice(4)}`,
+        `Dein Code: ${lesbar}`,
         'Er gilt zehn Minuten. Gib ihn niemandem weiter.',
         'Hast du keinen Code angefordert, kannst du diese E-Mail ignorieren.',
       ].join('\n\n'),
     });
+  }
   return angefordert && id;
 }
 

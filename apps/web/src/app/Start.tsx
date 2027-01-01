@@ -164,11 +164,11 @@ function Naechster({ termin, titelStil }: { termin: Termin; titelStil: string })
   return (
     <>
       <Link to="/termin/$id" params={{ id: termin.id }} className="block">
-        <span className="block text-lg font-semibold text-accent">
+        <h1 className={`font-bold text-balance wrap-anywhere ${titelStil}`}>{termin.titel}</h1>
+        <span className="mt-2 block text-lg font-semibold text-accent">
           {wannText(zeitraum)}
           {noch && <span className="font-normal text-soft">, {noch}</span>}
         </span>
-        <h1 className={`mt-1 font-bold text-balance wrap-anywhere ${titelStil}`}>{termin.titel}</h1>
         {termin.notiz && <span className="mt-3 block text-[17px] text-soft">{termin.notiz}</span>}
       </Link>
       <Ort termin={termin} />

@@ -26,8 +26,12 @@ test('der Browser hält die App für installierbar, mit Namen, Icon und ohne Bro
   const manifest = JSON.parse(data!);
   expect(manifest).toMatchObject({
     name: 'Club der Poeten',
-    short_name: 'CDP',
+    short_name: 'Club der Poeten',
     display: 'standalone',
+    // Android färbt damit die Leiste unten. Zwei Farben für hell und dunkel gibt es dafür nicht.
+    theme_color: '#080d18',
+    // Blitzt unter der App auf, während die Tastatur hochfährt. Android färbt auch den Startbildschirm so.
+    background_color: '#080d18',
   });
   // Auch über einen Einladungslink installiert, öffnet sich die App am Start.
   expect(new URL(manifest.start_url, url).href).toBe(baseURL);

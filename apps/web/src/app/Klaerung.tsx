@@ -14,7 +14,7 @@ import {
   useZustand,
 } from '@/domain/store';
 import type { Foto, Zahlung } from '@cdp/regeln/typen';
-import { Bild, feldStil } from './bausteine';
+import { Bild, Fehler, feldStil } from './bausteine';
 import { BelegBild, BelegWahl } from './Beleg';
 import { useIch } from './ich';
 
@@ -139,11 +139,7 @@ function Frage({ z }: { z: Zahlung }) {
               onChange={(e) => setEingabe(e.target.value)}
             />
           </label>
-          {fehler && (
-            <p role="alert" className="mt-2 text-[15px] font-semibold">
-              {fehler}
-            </p>
-          )}
+          {fehler && <Fehler className="mt-2">{fehler}</Fehler>}
           <div className="mt-4 flex flex-wrap gap-2">
             <button className={haupt}>{von} fragen</button>
             <button type="button" className={neben} onClick={() => setSchritt('nein')}>
