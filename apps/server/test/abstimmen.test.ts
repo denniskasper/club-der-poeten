@@ -148,9 +148,12 @@ it('lässt alle weitere Zeiträume vorschlagen und lehnt doppelte ab', async () 
   expect((await schlageVor(ida, id, neu, JUNI)).status).toBe(409);
   expect(await zeitraeume()).toHaveLength(3);
   // Auch wenn zwei im selben Moment dasselbe vorschlagen.
-  const beide = await Promise.all([schlageVor(tarek, id, neu), schlageVor(ida, id, neu)]);
-  expect(beide.map((a) => a.status).sort()).toEqual([201, 409]);
-  expect(await zeitraeume()).toHaveLength(4);
+  for (let tag = 10; tag < 20; tag++) {
+    const gleich = { von: `2031-09-${tag}`, bis: `2031-09-${tag}` };
+    const beide = await Promise.all([schlageVor(tarek, id, gleich), schlageVor(ida, id, gleich)]);
+    expect(beide.map((a) => a.status).sort()).toEqual([201, 409]);
+  }
+  expect(await zeitraeume()).toHaveLength(13);
 
   // Ohne Uhrzeit ist auch eine Angabe.
   const pizza = treffen();
