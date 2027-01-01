@@ -282,6 +282,8 @@ test('ein fremder Code und eine gesperrte Kamera erklären, was zu tun ist', asy
     stand = r.request().postDataJSON();
     await r.fulfill({ status: 204 });
   });
+  // Sonst schiebt der Hinweis auf die fehlende Verbindung den Code weg, während er fotografiert wird.
+  await fremder.routeWebSocket('**/api/ws', () => {});
   await fremder.goto('/geraet');
   await expect(qrCode(fremder)).toBeVisible();
   await halteVor(tarek, await fotografiere(qrCode(fremder)));
