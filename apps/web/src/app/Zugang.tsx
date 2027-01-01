@@ -2,7 +2,7 @@ import type { Einladungsstand } from '@cdp/regeln/schnittstelle';
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { Ablehnung } from '@/server/anfrage';
 import { bestaetige, fordereCodeAn, SERVER_FEHLT } from '@/server/zugang';
-import { beschriftung, feldStil } from './bausteine';
+import { beschriftung, Fehler, feldStil } from './bausteine';
 import { InstallierenHinweis } from './Installieren';
 
 /** Alles, was man sieht, bevor man drin ist. */
@@ -98,11 +98,14 @@ export function Zugang({
     void versuche(aktion);
   };
 
-  const hinweis = (
-    <p role={meldung?.art} className="font-semibold empty:hidden">
-      {meldung?.text}
-    </p>
-  );
+  const hinweis =
+    meldung?.art === 'alert' ? (
+      <Fehler>{meldung.text}</Fehler>
+    ) : (
+      <p role={meldung?.art} className="font-semibold empty:hidden">
+        {meldung?.text}
+      </p>
+    );
   const knopf = (text: string) => (
     <button
       disabled={laeuft}

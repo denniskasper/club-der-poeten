@@ -294,7 +294,7 @@ test('was nicht ankam, lässt sich wiederholen, ohne dass es doppelt entsteht', 
   await expect(page.getByRole('heading', { name: 'Dabei 1', exact: true })).toBeVisible();
   await page.route('**/antwort', (r) => r.abort());
   await knopf(page, 'Nicht dabei').click();
-  await expect(page.getByRole('alert')).toContainText('nicht erreichbar');
+  await expect(page.getByRole('alert')).toContainText('Deine Antwort ist nicht angekommen');
   await expect(knopf(page, 'Dabei')).toHaveAttribute('aria-pressed', 'true');
   await page.unroute('**/antwort');
   await knopf(page, 'Nicht dabei').click();

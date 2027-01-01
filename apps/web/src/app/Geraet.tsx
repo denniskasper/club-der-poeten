@@ -5,7 +5,7 @@ import { encode } from 'uqr';
 import { qrScan } from '@/geraet/qrscan';
 import { uebernimmCode, useZugriff } from '@/server/schluessel';
 import { SERVER_FEHLT } from '@/server/zugang';
-import { Kopf } from './bausteine';
+import { Fehler, Kopf } from './bausteine';
 
 /** Zeigt den Code, oder scannt ihn, wenn dieses Gerät selbst noch keinen Zugang hat. */
 export function Geraet() {
@@ -14,9 +14,7 @@ export function Geraet() {
   if (!isError) return null;
   return (
     <Rahmen titel="Gerät hinzufügen">
-      <p role="alert" className="font-semibold">
-        {SERVER_FEHLT}
-      </p>
+      <Fehler>{SERVER_FEHLT}</Fehler>
     </Rahmen>
   );
 }
@@ -177,11 +175,7 @@ function Scannen() {
           </button>
         )}
       </div>
-      {fehler && (
-        <p role="alert" className="mt-4 text-center font-semibold text-balance">
-          {fehler}
-        </p>
-      )}
+      {fehler && <Fehler className="mt-4">{fehler}</Fehler>}
       <SoBekommstDuDenCode />
       <Link
         to="/wiederherstellung"
