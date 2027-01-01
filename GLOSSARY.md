@@ -118,6 +118,10 @@ _Vermeiden_: Gruppe, Kanal
 Eine im **Chat** aufgenommene Nachricht zum Anhören, höchstens zwei Minuten lang.
 _Vermeiden_: Sprachmemo, Audio
 
+**Push-Nachricht**:
+Was ein Gerät auch bei geschlossener App anzeigt, wenn es etwas Neues gibt. Sie nennt **Mitglied** und Anlass. Jedes Gerät schaltet sie für sich ein.
+_Vermeiden_: Benachrichtigung, Notification
+
 **Terminkarte**:
 Die Darstellung eines **Termins** im Verlauf des **Chats**, auf der man direkt antworten kann.
 _Vermeiden_: Einladung

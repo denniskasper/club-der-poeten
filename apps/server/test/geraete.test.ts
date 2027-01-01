@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createECDH, randomBytes, randomUUID } from 'node:crypto';
 import {
   alsReaktion,
   alsZahlungsweg,
@@ -39,7 +39,7 @@ import {
 } from '@cdp/regeln/wiederherstellung';
 import { Client as Pg } from 'pg';
 import { expect, it, onTestFinished } from 'vitest';
-import { testserver, type Client } from './hilfe.ts';
+import { cookieAus, neuerClient, testserver, type Client } from './hilfe.ts';
 
 const json = async <T>(antwort: Promise<Response>) => (await (await antwort).json()) as T;
 const status = async (antwort: Promise<Response>) => (await antwort).status;
@@ -803,3 +803,56 @@ it.each(['zahler', 'empfaenger'] as const)(
     expect(await standVon(neue)).toBe('bestaetigt');
   },
 );
+
+it('schickt entfernten Geräten und Ausgeschiedenen keine Push-Nachrichten mehr', async () => {
+  const { handy, laptop, tarek, mitglied, hole } = await gruppe();
+  const schalteEin = async (client: Client) => {
+    const endpunkt = `https://fcm.googleapis.com/fcm/send/${randomUUID()}`;
+    const p256dh = createECDH('prime256v1').generateKeys('base64url');
+    const auth = randomBytes(16).toString('base64url');
+    expect(await status(client.sende('PUT', '/api/push', { endpunkt, p256dh, auth }))).toBe(204);
+    return async () =>
+      (await json<unknown[]>(hole(`/api/test/push?an=${encodeURIComponent(endpunkt)}`))).length;
+  };
+  const beiMerle = await schalteEin(handy);
+  const beiMerlesLaptop = await schalteEin(laptop);
+  const beiTarek = await schalteEin(tarek);
+  const plane = async (client: Client) => {
+    const id = randomUUID();
+    const treffen = { id, titel: 'Lesung', tag: '2099-05-01', uhrzeit: '19:00' };
+    expect(await status(client.sende('POST', '/api/termine', treffen))).toBe(201);
+    return id;
+  };
+
+  const termin = await plane(tarek);
+  expect([await beiMerle(), await beiMerlesLaptop(), await beiTarek()]).toEqual([1, 1, 0]);
+  const wechsel = await handy.wechsle(laptop.id);
+  expect(await status(handy.sende('DELETE', `/api/geraete/${laptop.id}`, { wechsel }))).toBe(204);
+  await plane(tarek);
+  expect([await beiMerle(), await beiMerlesLaptop()]).toEqual([2, 1]);
+
+  const ida = await schalteEin(await mitglied('Ida'));
+  expect(await status(tarek.sende('DELETE', '/api/ich'))).toBe(204);
+  await plane(handy);
+  expect([await beiTarek(), await ida()]).toEqual([0, 1]);
+  // Sagt jemand anders den Termin des Ausgeschiedenen ab, erfahren es die Übrigen, und nur einmal.
+  for (let i = 0; i < 2; i++)
+    expect(await status(handy.sende('POST', `/api/termine/${termin}/absage`))).toBe(204);
+  expect([await beiTarek(), await ida()]).toEqual([0, 2]);
+});
+
+it('behält den Schlüssel, wenn sich auf einem angemeldeten Gerät jemand neu anmeldet', async () => {
+  const { schluessel, handy, laptop, tarek, adresse, sende, codeAn } = await gruppe();
+  const email = 'tarek@example.org';
+  const { versuch } = await json<{ versuch: string }>(sende('POST', '/api/anmeldung', { email }));
+  const code = await codeAn(email);
+  const antwort = await laptop.sende('POST', '/api/sitzung', { versuch, code });
+  expect(antwort.status).toBe(200);
+  // Das Gerät bleibt in der Gruppe, nur seine alte Sitzung endet.
+  expect((await geraete(handy)).map((g) => g.id)).toEqual([handy.id]);
+  expect(await geraete(tarek)).toHaveLength(2);
+  expect((await empfaenger(handy)).map((e) => e.id).sort()).toEqual([handy.id, tarek.id].sort());
+  expect(await handy.schreibe('geht weiter', schluessel)).toBe(201);
+  await mitZugang(neuerClient(adresse, cookieAus(antwort)), schluessel);
+  expect(await empfaenger(handy)).toHaveLength(3);
+});

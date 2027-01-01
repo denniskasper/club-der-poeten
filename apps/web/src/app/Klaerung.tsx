@@ -60,6 +60,7 @@ function Kasten({
   const andere = mitglied(z.an === useIch() ? z.von : z.an);
   return (
     <section
+      id={z.id}
       className={`mt-6 rounded-2xl p-4 ${ruhig ? 'bg-surface' : 'bg-eigene'}`}
       aria-label={`Zahlung ${z.an === andere.id ? 'an' : 'von'} ${andere.name}`}
     >

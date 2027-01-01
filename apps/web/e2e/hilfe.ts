@@ -2,7 +2,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { stelleImChat } from '@cdp/regeln/schnittstelle';
+import { stelleImChat, type Pushnachricht } from '@cdp/regeln/schnittstelle';
 import { verschluessle, type Gruppenschluessel } from '@cdp/regeln/verschluesselung';
 import { neueTestdatenbank, verwalte } from '@cdp/werkzeug/datenbank';
 import {
@@ -23,6 +23,8 @@ interface Server {
   stelleUhr: (zeit: string | null) => Promise<void>;
   /** Der Code, der zuletzt an diese Adresse gegangen wäre. */
   codeAn: (email: string) => Promise<string>;
+  /** Was als Push-Nachricht an diese Adresse gegangen wäre. */
+  pushAn: (endpunkt: string) => Promise<Pushnachricht[]>;
   /**
    * Legt Nachrichten eines anderen Mitglieds direkt in die Datenbank, auch tausende auf einmal. Die
    * App erfährt davon erst, wenn sie neu lädt, sich neu verbindet oder nach `meldeAlles`.
@@ -119,6 +121,10 @@ export const test = basis.extend<{ server: Server; stapel: { server: Server; adr
              FROM unnest($3::uuid[], $4::text[]) WITH ORDINALITY AS t(id, daten, nr) ORDER BY nr`,
             [von, schluessel.version, ids, inhalte.map((i) => i.daten)],
           );
+        },
+        async pushAn(endpunkt) {
+          const pfad = `/test/push?an=${encodeURIComponent(endpunkt)}`;
+          return (await (await fetch(direkt + pfad)).json()) as Pushnachricht[];
         },
         async codeAn(email) {
           const antwort = await fetch(`${direkt}/test/post?an=${encodeURIComponent(email)}`);

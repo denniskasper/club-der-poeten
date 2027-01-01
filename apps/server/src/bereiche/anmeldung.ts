@@ -2,17 +2,19 @@ import type { Codeanfrage, Einladungsstand, Ich } from '@cdp/regeln/schnittstell
 import { and, eq } from 'drizzle-orm';
 import { Router, type Response } from 'express';
 import { z } from 'zod';
-import { codes, einladungen, mitglieder } from '../db/schema.ts';
+import { codes, einladungen, mitglieder, sitzungen } from '../db/schema.ts';
 import type { Dienste } from '../dienste.ts';
 import { absenderVon, neueAbsendergrenze } from '../zugang/absender.ts';
 import { fordereCodeAn, pruefeCode } from '../zugang/code.ts';
 import { findeEinladung, istOffen, standVon } from '../zugang/einladung.ts';
 import { Email, Name, oeffentlich } from '../zugang/mitglied.ts';
+import { nacheinander } from '../zugang/schluessel.ts';
 import {
   beginneSitzung,
   nurMitglieder,
   setzeCookie,
   sitzung,
+  sitzungVon,
   verlaengereCookie,
 } from '../zugang/sitzung.ts';
 
@@ -73,9 +75,14 @@ export function anmeldung(dienste: Dienste, sicher: boolean) {
 
     const { email, einladung, name } = ergebnis;
     const jetzt = uhr.jetzt();
+    // War hier noch jemand angemeldet, etwa in einem zweiten Tab, ersetzt das neue Cookie seines. Ohne
+    // dieses Ende bekäme das Gerät weiter seine Push-Nachrichten, und niemand könnte sie abschalten.
+    const bisher = await sitzungVon(db, req);
     let beigetreten = false;
     const eingeloest = await db
       .transaction(async (tx) => {
+        // Der Schlüssel gilt weiter, denn das Gerät bleibt in der Gruppe.
+        if (bisher) await nacheinander(tx);
         const geloescht = await tx.delete(codes).where(eq(codes.id, versuch)).returning();
         if (!geloescht.length) throw new Abbruch();
         if (einladung && name) {
@@ -97,6 +104,7 @@ export function anmeldung(dienste: Dienste, sicher: boolean) {
         }
         const [mitglied] = await tx.select().from(mitglieder).where(eq(mitglieder.email, email));
         if (!mitglied) throw new Abbruch();
+        if (bisher) await tx.delete(sitzungen).where(eq(sitzungen.id, bisher.id));
         const geraet = req.headers['user-agent'];
         return { mitglied, geheimnis: await beginneSitzung(tx, mitglied.id, jetzt, geraet) };
       })
@@ -112,6 +120,7 @@ export function anmeldung(dienste: Dienste, sicher: boolean) {
       const stand = standVon(zeile, jetzt);
       return zeile && stand !== 'gueltig' ? ungueltig(res, stand) : verbraucht(res);
     }
+    if (bisher) aenderungen.trenne(bisher.id);
     if (beigetreten) {
       aenderungen.melde('mitglieder');
       aenderungen.melde('einladungen');

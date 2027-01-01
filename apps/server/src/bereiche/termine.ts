@@ -5,6 +5,7 @@ import {
   type GeaenderterTermin,
   type NeueAbstimmung,
   type NeuesTreffen,
+  type Pushnachricht,
 } from '@cdp/regeln/schnittstelle';
 import { darfFestlegen, darfOrganisieren, stehtZurWahl } from '@cdp/regeln/termine';
 import type { NeuesDatum, Termin } from '@cdp/regeln/typen';
@@ -22,6 +23,7 @@ import {
   zeitraeume,
 } from '../db/schema.ts';
 import type { Dienste } from '../dienste.ts';
+import { zumTermin } from '../push/anlaesse.ts';
 import { oeffentlich } from '../zugang/mitglied.ts';
 import type { Vorgang } from '../zugang/schluessel.ts';
 import { sitzung } from '../zugang/sitzung.ts';
@@ -146,12 +148,15 @@ async function verschiebe(
   await tx.insert(zeitraeume).values({ ...neu, termin, festgelegt: true });
 }
 
-export function termine({ db, uhr, aenderungen }: Dienste) {
+export function termine({ db, uhr, aenderungen, push }: Dienste) {
   const router = Router();
 
-  const beende = (res: Response, [stand, fehler]: readonly [number, string?]) => {
+  /** Was die anderen als Push-Nachricht erfahren, steht an dritter Stelle. */
+  type Ausgang = readonly [number, string?, Pushnachricht?];
+  const beende = (res: Response, [stand, fehler, nachricht]: Ausgang) => {
     if (fehler) return void res.status(stand).json({ fehler });
     aenderungen.melde('termine');
+    if (nachricht) push.sendeAnAlleAusser(sitzung(res).ich.id, nachricht);
     res.status(stand).end();
   };
   const FEHLT = [404, 'Diesen Termin gibt es nicht'] as const;
@@ -243,6 +248,12 @@ export function termine({ db, uhr, aenderungen }: Dienste) {
     if (angelegt) {
       aenderungen.melde('termine');
       aenderungen.melde('chat');
+      const datum =
+        'tag' in neuer ? { von: neuer.tag, bis: neuer.tag, uhrzeit: neuer.uhrzeit } : undefined;
+      push.sendeAnAlleAusser(
+        ich,
+        zumTermin('geplant', sitzung(res).ich, { id, art, titel }, datum),
+      );
     } else if (!(await db.$count(tabelle, and(eq(tabelle.id, id), eq(tabelle.organisator, ich)))))
       // Kam nur die Antwort nicht an, schickt das Gerät denselben Termin noch einmal.
       return void res.status(409).json({ fehler: 'Diesen Termin gibt es schon' });
@@ -260,15 +271,19 @@ export function termine({ db, uhr, aenderungen }: Dienste) {
       const neu: GeaenderterTermin = Geaendert[termin.art].parse(req.body);
       if (termin.abgesagtAm) return ABGESAGT;
       const { datum, ...angaben } = neu;
+      let verschoben = false;
       if (datum) {
         const bisher = termin.daten.find((d) => d.festgelegt);
         if (!bisher) return [409, 'Über das Datum wird noch abgestimmt'] as const;
-        if (!stehtZurWahl([alsDatum(bisher)], datum)) await verschiebe(tx, id, termin.daten, datum);
+        verschoben = !stehtZurWahl([alsDatum(bisher)], datum);
+        if (verschoben) await verschiebe(tx, id, termin.daten, datum);
       }
       // Ohne eine einzige Spalte wirft `set`.
       if (Object.keys(angaben).length)
         await tx.update(tabelle).set(angaben).where(eq(tabelle.id, id));
-      return [204] as const;
+      if (!verschoben) return [204] as const;
+      const jetzt = { ...termin, titel: angaben.titel ?? termin.titel };
+      return [204, undefined, zumTermin('verschoben', sitzung(res).ich, jetzt, datum)] as const;
     });
     beende(res, stand);
   });
@@ -283,17 +298,15 @@ export function termine({ db, uhr, aenderungen }: Dienste) {
       if (!darfOrganisieren(termin.organisator, ich)) return NUR_ORGANISATOR;
       if (termin.abgesagtAm) return ABGESAGT;
       const fest = termin.daten.find((d) => d.festgelegt);
-      if (fest) {
-        await tx.delete(antworten).where(eq(antworten.termin, id));
-        const andere = termin.daten.filter((d) => d !== fest).map(alsDatum);
-        // Nach `verschiebe` kann dasselbe Datum schon mit seinen Stimmen zur Wahl stehen.
-        if (stehtZurWahl(andere, alsDatum(fest)))
-          await tx.delete(zeitraeume).where(eq(zeitraeume.id, fest.id));
-        else
-          await tx.update(zeitraeume).set({ festgelegt: false }).where(eq(zeitraeume.id, fest.id));
-        await tx.update(tabelle).set({ geoeffnetAm: uhr.jetzt() }).where(eq(tabelle.id, id));
-      }
-      return [204] as const;
+      if (!fest) return [204] as const;
+      await tx.delete(antworten).where(eq(antworten.termin, id));
+      const andere = termin.daten.filter((d) => d !== fest).map(alsDatum);
+      // Nach `verschiebe` kann dasselbe Datum schon mit seinen Stimmen zur Wahl stehen.
+      if (stehtZurWahl(andere, alsDatum(fest)))
+        await tx.delete(zeitraeume).where(eq(zeitraeume.id, fest.id));
+      else await tx.update(zeitraeume).set({ festgelegt: false }).where(eq(zeitraeume.id, fest.id));
+      await tx.update(tabelle).set({ geoeffnetAm: uhr.jetzt() }).where(eq(tabelle.id, id));
+      return [204, undefined, zumTermin('geoeffnet', sitzung(res).ich, termin)] as const;
     });
     beende(res, stand);
   });
@@ -380,26 +393,28 @@ export function termine({ db, uhr, aenderungen }: Dienste) {
       const seit = { abstimmungSeit: abstimmungSeit(termin) };
       if (!darfFestlegen(seit, termin.organisator, ich, uhr.jetzt()))
         return [403, 'Das darf noch nur der Organisator'] as const;
-      if (!termin.daten.some((d) => d.id === zeitraum)) return FEHLT_ZEITRAUM;
+      const datum = termin.daten.find((d) => d.id === zeitraum);
+      if (!datum) return FEHLT_ZEITRAUM;
       // Kam nur die Antwort nicht an, legt das Gerät denselben Zeitraum noch einmal fest.
       if (termin.festgelegt === zeitraum && !termin.abgesagtAm) return [204] as const;
       if (!termin.inAbstimmung) return VORBEI;
       await tx.update(zeitraeume).set({ festgelegt: true }).where(eq(zeitraeume.id, zeitraum));
-      return [204] as const;
+      const nachricht = zumTermin('festgelegt', sitzung(res).ich, termin, alsDatum(datum));
+      return [204, undefined, nachricht] as const;
     });
     beende(res, stand);
   });
 
   router.post('/termine/:id/absage', async (req, res) => {
     const id = z.uuid().parse(req.params.id);
-    const ich = sitzung(res).ich.id;
+    const { ich } = sitzung(res);
     const stand = await db.transaction(async (tx) => {
       const termin = await sperre(tx, id, 'update');
       if (!termin) return FEHLT;
-      if (!darfOrganisieren(termin.organisator, ich)) return NUR_ORGANISATOR;
-      if (!termin.abgesagtAm)
-        await tx.update(tabelle).set({ abgesagtAm: uhr.jetzt() }).where(eq(tabelle.id, id));
-      return [204] as const;
+      if (!darfOrganisieren(termin.organisator, ich.id)) return NUR_ORGANISATOR;
+      if (termin.abgesagtAm) return [204] as const;
+      await tx.update(tabelle).set({ abgesagtAm: uhr.jetzt() }).where(eq(tabelle.id, id));
+      return [204, undefined, zumTermin('abgesagt', ich, termin)] as const;
     });
     beende(res, stand);
   });

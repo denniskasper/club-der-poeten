@@ -79,6 +79,12 @@ führt es aus, sperrt dabei die Zahlung und lehnt alles andere ab. Hat eine der 
 Gruppe verlassen, entscheidet die andere allein. Gelöschte Zahlungen bleiben als
 leere Zeile, damit ein wiederholtes Senden sie nicht zurückbringt.
 
+Push-Nachrichten verschickt der Server mit `push.sendeAnAlleAusser(…)` oder `push.sendeAn(…)`, wie
+`melde` erst nach dem Speichern. Was sie sagen, steht allein in `src/push/anlaesse.ts`: Mitglied und
+Anlass, nie etwas Verschlüsseltes. Hinaus gehen sie nur im Betrieb, über `Pushversand` in
+`src/push/versand.ts`. In Tests holt `GET /api/test/push` sie ab, in Playwright `server.pushAn(…)`. In
+der App liegt alles zum Gerät in `src/geraet/push.ts`, und der Service Worker zeigt sie an.
+
 Den Service Worker gibt es nur in der gebauten App, nicht mit `pnpm dev`. Er speichert allein die
 Dateien der App, nie eine Antwort des Servers. Für eine neue Version lädt die Seite von selbst
 neu, beim Verlassen der App oder beim Wechsel der Seite, aber nur, wenn nichts offen ist. Was beim

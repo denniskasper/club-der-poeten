@@ -16,6 +16,7 @@ import {
   versteckte,
 } from '../db/schema.ts';
 import type { Dienste } from '../dienste.ts';
+import { neueNachricht } from '../push/anlaesse.ts';
 import { giltFuerNeues } from '../zugang/schluessel.ts';
 import { sitzung } from '../zugang/sitzung.ts';
 import { Verschluesselt } from '../zugang/verschluesselt.ts';
@@ -35,7 +36,7 @@ const Gelesen = z.strictObject({ bis: z.uuid() });
 const Reaktion = z.strictObject({ inhalt: Verschluesselt(1000) });
 
 /** Speichert und verteilt Nachrichten, ohne sie lesen zu können. */
-export function chat({ db, uhr, aenderungen, dateien }: Dienste) {
+export function chat({ db, uhr, aenderungen, push, dateien }: Dienste) {
   const router = Router();
 
   const istVersteckt = (ich: string) => sql<boolean>`EXISTS (
@@ -183,7 +184,8 @@ export function chat({ db, uhr, aenderungen, dateien }: Dienste) {
 
   router.post('/nachrichten', async (req, res) => {
     const { id, inhalt, antwortAuf, datei } = Neu.parse(req.body);
-    const von = sitzung(res).ich.id;
+    const { ich } = sitzung(res);
+    const von = ich.id;
     const stand = await db.transaction(async (tx) => {
       if (!(await giltFuerNeues(tx, inhalt.version))) return 'schluessel';
       if (antwortAuf && !(await tx.$count(tabelle, eq(tabelle.id, antwortAuf)))) return 'antwort';
@@ -206,7 +208,10 @@ export function chat({ db, uhr, aenderungen, dateien }: Dienste) {
       return void res.status(409).json({ fehler: 'Die Nachricht dazu gibt es nicht' });
     if (stand === 'ohne Datei')
       return void res.status(409).json({ fehler: 'Diese Datei gibt es nicht' });
-    if (stand === 'neu') aenderungen.melde('chat');
+    if (stand === 'neu') {
+      aenderungen.melde('chat');
+      push.sendeAnAlleAusser(von, neueNachricht(ich, id));
+    }
     // Kam die Antwort beim ersten Mal nicht an, schickt das Gerät dieselbe Nachricht noch einmal.
     const [gespeichert] = await fuer(von).where(eq(tabelle.id, id));
     if (gespeichert?.von !== von)

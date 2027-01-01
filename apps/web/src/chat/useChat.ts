@@ -1,3 +1,4 @@
+import { useRouterState } from '@tanstack/react-router';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { tagIso, verlaufTagText } from '@cdp/regeln/datum';
 import { letzteLuecke } from '@/server/verbindung';
@@ -23,6 +24,12 @@ export type Eintrag =
     };
 
 const minuten = (a: string, b: string) => (Date.parse(b) - Date.parse(a)) / 60_000;
+
+/** Scrollt so, dass über der Trennlinie noch etwas Gelesenes zu sehen ist. */
+function zeigeLinie(verlauf: Element, linie: Element) {
+  const abstand = linie.getBoundingClientRect().top - verlauf.getBoundingClientRect().top;
+  verlauf.scrollTop += abstand - 72;
+}
 
 /** `frisch`: Der Verlauf ist auf dem Stand des Servers, und das Laden ist weder nötig noch gescheitert. */
 export function useChat(ich: MitgliedId, daten: Verlauf, frisch: boolean) {
@@ -125,8 +132,7 @@ export function useChat(ich: MitgliedId, daten: Verlauf, frisch: boolean) {
     const fest = anker.current && findeElement(anker.current.id);
     if (linie || eigeneNeu) sprung.current.bis = 0;
     const sprungziel = springtZu();
-    if (linie)
-      el.scrollTop += linie.getBoundingClientRect().top - el.getBoundingClientRect().top - 72;
+    if (linie) zeigeLinie(el, linie);
     // Kommt während des Sprungs etwas dazu, geht es sofort ans Ziel. Sonst käme er woanders an.
     else if (sprungziel) sprungziel.scrollIntoView({ block: 'center' });
     else if (amEnde.current || eigeneNeu) el.scrollTop = el.scrollHeight;
@@ -149,6 +155,23 @@ export function useChat(ich: MitgliedId, daten: Verlauf, frisch: boolean) {
     document.addEventListener('visibilitychange', lies);
     return () => document.removeEventListener('visibilitychange', lies);
   });
+
+  // Jemand hat eine Push-Nachricht angetippt, während der Chat schon offen ist. Dann geht es zum
+  // Neuen, egal wo er gerade steht. Beim Öffnen beginnt er ohnehin dort.
+  const angetippt = useRouterState({ select: (s) => s.location.hash });
+  const zuletztAngetippt = useRef(angetippt);
+  useEffect(() => {
+    if (zuletztAngetippt.current === angetippt) return;
+    zuletztAngetippt.current = angetippt;
+    const el = verlauf.current;
+    if (!angetippt || !el) return;
+    sprung.current.bis = 0;
+    const linie = ungelesen.anzahl ? el.querySelector('[data-neu]') : null;
+    if (linie) zeigeLinie(el, linie);
+    else el.scrollTop = el.scrollHeight;
+    merkeStelle();
+    lies();
+  }, [angetippt]);
 
   useEffect(() => {
     setzeImChat(true);

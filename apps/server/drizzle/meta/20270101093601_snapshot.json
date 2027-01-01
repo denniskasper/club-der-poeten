@@ -1,6 +1,6 @@
 {
-  "id": "9911c51d-ce6d-441e-a982-53a3e4d233e7",
-  "prevId": "1227f0f1-e2b1-4d05-b217-f49cc32f25c8",
+  "id": "2ace2767-7d0d-412d-b203-0155541f762e",
+  "prevId": "8617aa03-0c19-4417-995c-94fc9c375253",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -805,6 +805,97 @@
           ]
         }
       },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.pushempfaenger": {
+      "name": "pushempfaenger",
+      "schema": "",
+      "columns": {
+        "sitzung": {
+          "name": "sitzung",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "endpunkt": {
+          "name": "endpunkt",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "p256dh": {
+          "name": "p256dh",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "auth": {
+          "name": "auth",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "pushempfaenger_sitzung_sitzungen_id_fk": {
+          "name": "pushempfaenger_sitzung_sitzungen_id_fk",
+          "tableFrom": "pushempfaenger",
+          "tableTo": "sitzungen",
+          "columnsFrom": [
+            "sitzung"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "pushempfaenger_endpunkt_unique": {
+          "name": "pushempfaenger_endpunkt_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "endpunkt"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.pushschluessel": {
+      "name": "pushschluessel",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "default": 1
+        },
+        "oeffentlich": {
+          "name": "oeffentlich",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "geheim": {
+          "name": "geheim",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false
