@@ -127,12 +127,14 @@ it.runIf(process.env.BETRIEB_IN_DOCKER)(
       return stdout.trim();
     };
     const image = (teil: string, fassung: string) => `${PROJEKT}-${teil}:${fassung}`;
+    const VERSION = '47.11.0';
     const baue = async (fassung: string) => {
       for (const teil of ['app', 'server', 'sicherung'])
         await docker(
           [
             ...['build', '--file', 'packages/betrieb/Dockerfile', '--target', teil],
-            ...['--build-arg', `FASSUNG=${fassung}`, '--tag', image(teil, fassung), '.'],
+            ...['--build-arg', `FASSUNG=${fassung}`, '--build-arg', `APP_VERSION=${VERSION}`],
+            ...['--tag', image(teil, fassung), '.'],
           ],
           kopie,
         );
@@ -225,6 +227,8 @@ MAIL_VON=club@example.org
       "find /app -name node_modules -prune -o \\( -name '.env*' -o -name .git \\) -print",
     ]);
     expect(funde).toBe('');
+    // Die Version vom Bau steckt in der App. Findet grep nichts, scheitert der Befehl.
+    await docker(['run', '--rm', image('app', 'eins'), 'grep', '-rqF', VERSION, '/srv/assets']);
 
     await deploye('eins');
     await expect

@@ -6,6 +6,8 @@ COPY . .
 
 FROM quellen AS app-bau
 RUN pnpm install --frozen-lockfile --filter '@cdp/web...'
+# Ohne Angabe zeigt die App keine Version. Git gibt es hier nicht.
+ARG APP_VERSION
 RUN pnpm --filter @cdp/web build
 
 FROM quellen AS server-bau
