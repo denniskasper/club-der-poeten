@@ -132,6 +132,8 @@ export const termine = pgTable('termine', {
     .notNull()
     .references(() => mitglieder.id),
   angelegtAm: timestamp('angelegt_am', { withTimezone: true }).notNull(),
+  /** Wann der Organisator die Abstimmung zuletzt wieder geöffnet hat. */
+  geoeffnetAm: timestamp('geoeffnet_am', { withTimezone: true }),
   abgesagtAm: timestamp('abgesagt_am', { withTimezone: true }),
 });
 

@@ -147,6 +147,12 @@ export interface NeueAbstimmung extends Pick<
   zeitraeume: NeuesDatum[];
 }
 
+/** Alle Angaben zu einem Termin, für `PUT /api/termine/:id`. Was fehlt, ist danach leer. */
+export interface GeaenderterTermin extends Pick<Termin, 'titel' | 'ort' | 'kartenlink' | 'notiz'> {
+  /** Nur bei feststehendem Datum. Ist es ein anderes als bisher, verfallen alle Antworten. */
+  datum?: NeuesDatum;
+}
+
 /** So lang dürfen die Angaben zu einem Termin höchstens sein, in UTF-16-Einheiten. */
 export const TERMIN_HOECHSTENS = { titel: 100, ort: 200, kartenlink: 2000, notiz: 2000 };
 
