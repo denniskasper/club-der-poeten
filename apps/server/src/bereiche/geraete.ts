@@ -1,5 +1,5 @@
 import type { Abmeldung, Geraet } from '@cdp/regeln/schnittstelle';
-import { and, count, eq, isNull, ne } from 'drizzle-orm';
+import { and, asc, count, eq, inArray, isNull, ne } from 'drizzle-orm';
 import { Router } from 'express';
 import { z } from 'zod';
 import {
@@ -7,6 +7,7 @@ import {
   mitglieder,
   sitzungen,
   stimmen,
+  termine,
   wiederherstellungen,
   zeitraeume,
 } from '../db/schema.ts';
@@ -116,6 +117,8 @@ export function geraete({ db, uhr, aenderungen }: Dienste, sicher: boolean) {
     const weg = await db.transaction(async (tx) => {
       await nacheinander(tx);
       if (!(await bleibtJemand(tx, ich.id))) return;
+      // Vor dem Mitglied, denn wer etwas vorschlägt, sperrt in dieser Reihenfolge.
+      await bewahreAntworten(tx, ich.id);
       // Name und Einträge bleiben. Die Adresse braucht niemand mehr, und sie wird wieder frei.
       await tx
         .update(mitglieder)
@@ -124,7 +127,6 @@ export function geraete({ db, uhr, aenderungen }: Dienste, sicher: boolean) {
       await tx.delete(wiederherstellungen).where(eq(wiederherstellungen.mitglied, ich.id));
       // Mit einem eigenen Link käme die Person sonst gleich wieder herein.
       await zieheAlleZurueck(tx, ich.id, jetzt);
-      await bewahreAntworten(tx, ich.id);
       await sperreSchluessel(tx, jetzt);
       return tx.delete(sitzungen).where(eq(sitzungen.mitglied, ich.id)).returning();
     });
@@ -146,6 +148,18 @@ export function geraete({ db, uhr, aenderungen }: Dienste, sicher: boolean) {
  * festgelegt, zählt die Stimme nicht mehr, siehe `rueckmeldungen`.
  */
 async function bewahreAntworten(tx: Vorgang, mitglied: string) {
+  // Bekäme ein Termin im selben Moment ein neues Datum, gälte die alte Stimme sonst als Antwort darauf.
+  const abgestimmt = tx
+    .select({ termin: zeitraeume.termin })
+    .from(stimmen)
+    .innerJoin(zeitraeume, eq(zeitraeume.id, stimmen.zeitraum))
+    .where(eq(stimmen.mitglied, mitglied));
+  await tx
+    .select({ id: termine.id })
+    .from(termine)
+    .where(inArray(termine.id, abgestimmt))
+    .orderBy(asc(termine.id))
+    .for('share');
   const abgegeben = await tx
     .select({ termin: zeitraeume.termin, stimme: stimmen.stimme })
     .from(stimmen)

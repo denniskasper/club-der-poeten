@@ -36,13 +36,23 @@ export function festgelegterZeitraum(termin: Termin): Zeitraum | undefined {
 
 const WOCHE_MS = 7 * 24 * 60 * 60 * 1000;
 
-/** Der Organisator jederzeit, alle anderen ab einer Woche nach Beginn der Abstimmung. */
+/**
+ * Ob jemand den Termin ändern, absagen und seine Abstimmung öffnen darf: der Organisator, und wenn er
+ * die Gruppe verlassen hat, alle.
+ */
+export const darfOrganisieren = (
+  organisator: Pick<Mitglied, 'id' | 'ausgeschieden'>,
+  id: MitgliedId,
+): boolean => organisator.id === id || !!organisator.ausgeschieden;
+
+/** Wer organisieren darf, jederzeit, alle anderen ab einer Woche nach Beginn der Abstimmung. */
 export function darfFestlegen(
-  { organisator, abstimmungSeit }: Pick<Termin, 'organisator' | 'abstimmungSeit'>,
+  { abstimmungSeit }: Pick<Termin, 'abstimmungSeit'>,
+  organisator: Pick<Mitglied, 'id' | 'ausgeschieden'>,
   id: MitgliedId,
   jetzt: Date,
 ): boolean {
-  if (organisator === id) return true;
+  if (darfOrganisieren(organisator, id)) return true;
   return !!abstimmungSeit && jetzt.getTime() - Date.parse(abstimmungSeit) >= WOCHE_MS;
 }
 

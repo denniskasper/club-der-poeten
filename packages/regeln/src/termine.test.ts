@@ -30,7 +30,7 @@ function ausflug(zeitraeume: Zeitraum[], festgelegt?: string): Termin {
     titel: 'Test',
     organisator: 'a',
     antworten: {},
-    kommentare: [],
+    kommentare: 0,
     zeitraeume,
     festgelegt,
   };
@@ -113,10 +113,12 @@ describe('Festlegen', () => {
     const beginn = new Date('2027-05-01T10:00:00Z');
     const kurzVorher = new Date('2027-05-08T09:59:59Z');
     const nachEinerWoche = new Date('2027-05-08T10:00:00Z');
-    expect(darfFestlegen(termin, 'a', beginn)).toBe(true);
-    expect(darfFestlegen(termin, 'b', beginn)).toBe(false);
-    expect(darfFestlegen(termin, 'b', kurzVorher)).toBe(false);
-    expect(darfFestlegen(termin, 'b', nachEinerWoche)).toBe(true);
+    expect(darfFestlegen(termin, { id: 'a' }, 'a', beginn)).toBe(true);
+    expect(darfFestlegen(termin, { id: 'a' }, 'b', beginn)).toBe(false);
+    expect(darfFestlegen(termin, { id: 'a' }, 'b', kurzVorher)).toBe(false);
+    expect(darfFestlegen(termin, { id: 'a' }, 'b', nachEinerWoche)).toBe(true);
+    // Ist der Organisator gegangen, muss niemand warten.
+    expect(darfFestlegen(termin, { id: 'a', ausgeschieden: true }, 'b', beginn)).toBe(true);
   });
 });
 

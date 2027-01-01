@@ -1,11 +1,17 @@
 import { randomUUID } from 'node:crypto';
 import {
   alsReaktion,
+  alsZahlungsweg,
+  stelleAmTermin,
+  stelleDerAusgabe,
   stelleDerReaktion,
+  stelleDerZahlung,
   stelleImChat,
   type Empfaenger,
   type Geraet,
+  type GesendeteAusgabe,
   type GesendeteNachricht,
+  type GesendeteZahlung,
   type Ich,
   type Schluesselring,
   type Wiederherstellung,
@@ -23,6 +29,7 @@ import {
   entschluessle,
   neuerSchluessel,
   verschluessle,
+  verschluessleDatei,
   type Gruppenschluessel,
 } from '@cdp/regeln/verschluesselung';
 import {
@@ -30,7 +37,8 @@ import {
   oeffneMitCode,
   verschliesseMitCode,
 } from '@cdp/regeln/wiederherstellung';
-import { expect, it } from 'vitest';
+import { Client as Pg } from 'pg';
+import { expect, it, onTestFinished } from 'vitest';
 import { testserver, type Client } from './hilfe.ts';
 
 const json = async <T>(antwort: Promise<Response>) => (await (await antwort).json()) as T;
@@ -203,6 +211,86 @@ it('nimmt auch Reaktionen und Antworten nach dem Abmelden nur mit dem neuen Schl
     { inhalt: { version: 1 }, reaktionen: [{ von: ich, inhalt: { version: 2 } }] },
     { inhalt: { version: 2 }, antwortAuf: vorher!.id },
   ]);
+});
+
+/** Der Laptop hat sich abgemeldet, und Tarek hat den Schlüssel schon gewechselt. */
+async function nachWechsel(server: Awaited<ReturnType<typeof gruppe>>) {
+  const { laptop, tarek } = server;
+  expect(await status(laptop.sende('DELETE', '/api/sitzung'))).toBe(204);
+  expect(await status(tarek.sende('POST', '/api/schluessel', await tarek.wechsle()))).toBe(204);
+  await tarek.holeNach();
+  return tarek.bekannte[0]!;
+}
+
+it('nimmt Kommentare, Dateien, Ausgaben und den Zahlungsweg nur mit dem aktuellen Schlüssel an', async () => {
+  const server = await gruppe();
+  const { handy, laptop, tarek, schluessel } = server;
+  const { id: merle } = await json<Ich>(handy.hole('/api/ich'));
+  const { id: ich } = await json<Ich>(tarek.hole('/api/ich'));
+  const termin = randomUUID();
+  const treffen = { id: termin, titel: 'Pizza essen', tag: '2031-05-10', uhrzeit: '18:00' };
+  expect(await status(handy.sende('POST', '/api/termine', treffen))).toBe(201);
+
+  const wege: Record<string, (mit: Gruppenschluessel, id?: string) => Promise<number>> = {
+    async kommentar(mit, id = randomUUID()) {
+      const inhalt = await verschluessle(mit, stelleAmTermin(termin, id, ich), { text: 'Gern' });
+      return status(tarek.sende('POST', `/api/termine/${termin}/kommentare`, { id, inhalt }));
+    },
+    async datei(mit, id = randomUUID()) {
+      const geheim = await verschluessleDatei(mit, id, new TextEncoder().encode('Ein Foto'));
+      return status(tarek.sende('PUT', `/api/dateien/${id}?version=${mit.version}`, geheim));
+    },
+    async ausgabe(mit, id = randomUUID()) {
+      const inhalt = await verschluessle(mit, stelleDerAusgabe(id, ich), { titel: 'Hotel' });
+      const ausgabe = { id, inhalt, betrag: 2000, bezahltVon: merle, fuer: [merle, ich] };
+      return status(tarek.sende('POST', '/api/ausgaben', ausgabe));
+    },
+    async zahlung(mit, id = randomUUID()) {
+      const inhalt = await verschluessle(mit, stelleDerZahlung(id, ich), alsZahlungsweg('Scheck'));
+      const zahlung = { id, von: ich, an: merle, betrag: 100, art: 'anders', inhalt };
+      return status(tarek.sende('POST', '/api/zahlungen', zahlung));
+    },
+  };
+  const vorher = randomUUID();
+  expect(await wege.ausgabe!(schluessel, vorher)).toBe(201);
+
+  // Solange noch keiner gewechselt hat, geht gar nichts.
+  await laptop.sende('DELETE', '/api/sitzung');
+  for (const [name, weg] of Object.entries(wege)) expect(await weg(schluessel), name).toBe(409);
+  expect(await status(tarek.sende('POST', '/api/schluessel', await tarek.wechsle()))).toBe(204);
+  await tarek.holeNach();
+  for (const [name, weg] of Object.entries(wege)) {
+    expect(await weg(schluessel), name).toBe(409);
+    expect([201, 204], name).toContain(await weg(tarek.bekannte[0]!));
+  }
+  // Fehlte vorher nur die Antwort, kommt sie mit dem neuen Schlüssel nicht doppelt an.
+  expect(await wege.ausgabe!(tarek.bekannte[0]!, vorher)).toBe(201);
+  const ausgaben = await json<GesendeteAusgabe[]>(tarek.hole('/api/ausgaben'));
+  expect(ausgaben.map((a) => a.inhalt.version)).toEqual([1, 2]);
+  // Die Terminkarte und je eine Zeile für zwei Ausgaben.
+  expect(await json<unknown[]>(tarek.hole('/api/nachrichten'))).toHaveLength(3);
+});
+
+it('nimmt eine Nachricht nur mit einer Datei an, die denselben Schlüssel hat', async () => {
+  const server = await gruppe();
+  const { tarek, schluessel } = server;
+  const { id: ich } = await json<Ich>(tarek.hole('/api/ich'));
+  const id = randomUUID();
+  const ladeHoch = async (mit: Gruppenschluessel) => {
+    const geheim = await verschluessleDatei(mit, id, new TextEncoder().encode('Ein Foto'));
+    return status(tarek.sende('PUT', `/api/dateien/${id}?version=${mit.version}`, geheim));
+  };
+  const schreibe = async (mit: Gruppenschluessel) => {
+    const inhalt = await verschluessle(mit, stelleImChat(id, ich), { text: '' });
+    return status(tarek.sende('POST', '/api/nachrichten', { id, inhalt, datei: id }));
+  };
+  expect(await ladeHoch(schluessel)).toBe(204);
+  const neuer = await nachWechsel(server);
+  // Das Foto liegt schon da, aber mit dem alten Schlüssel.
+  expect(await schreibe(neuer)).toBe(409);
+  expect(await json(tarek.hole('/api/nachrichten'))).toEqual([]);
+  expect(await ladeHoch(neuer)).toBe(204);
+  expect(await schreibe(neuer)).toBe(201);
 });
 
 it('hebt den neuesten Schlüssel auf, auch wenn ein Gerät mehrere Wechsel verpasst hat', async () => {
@@ -478,6 +566,106 @@ it('bewahrt beim Verlassen, was schon als Antwort galt', async () => {
   expect((await lies(offen)).zeitraeume[0]!.stimmen).toMatchObject({ [ich]: 'ja' });
 });
 
+it('macht beim Verlassen aus einer alten Stimme keine Antwort auf ein neues Datum', async () => {
+  const { handy, tarek, datenbank } = await gruppe();
+  const id = randomUUID();
+  const zeitraeume = [{ von: '2031-06-06', bis: '2031-06-08' }];
+  const ausflug = { id, art: 'ausflug', titel: 'Am See', zeitraeume };
+  await handy.sende('POST', '/api/termine', ausflug);
+  const lies = async () => (await json<Termin[]>(handy.hole('/api/termine')))[0]!;
+  const zeitraum = (await lies()).zeitraeume[0]!.id;
+  const pfad = `/api/termine/${id}/zeitraeume/${zeitraum}/stimme`;
+  expect(await status(tarek.sende('PUT', pfad, { stimme: 'ja' }))).toBe(204);
+  await handy.sende('POST', `/api/termine/${id}/festlegung`, { zeitraum });
+
+  // Merle ändert gerade das Datum, und die Änderung ist noch nicht gespeichert.
+  const db = new Pg({ connectionString: datenbank.url });
+  await db.connect();
+  onTestFinished(() => db.end());
+  await db.query('BEGIN');
+  await db.query('SELECT FROM termine WHERE id = $1 FOR UPDATE', [id]);
+  const geht = status(tarek.sende('DELETE', '/api/ich'));
+  await expect
+    .poll(async () => {
+      const { rows } = await db.query(
+        `SELECT count(*)::int AS anzahl FROM pg_stat_activity
+         WHERE datname = current_database() AND wait_event_type = 'Lock'`,
+      );
+      return rows[0].anzahl;
+    })
+    .toBe(1);
+  await db.query('UPDATE zeitraeume SET festgelegt = false WHERE termin = $1', [id]);
+  await db.query(
+    `INSERT INTO zeitraeume (termin, von, bis, festgelegt)
+     VALUES ($1, '2031-07-04', '2031-07-06', true)`,
+    [id],
+  );
+  await db.query('COMMIT');
+  expect(await geht).toBe(204);
+  expect((await lies()).antworten).toEqual({});
+});
+
+it('lässt alle ändern, öffnen, festlegen und absagen, wenn der Organisator gegangen ist', async () => {
+  const { handy, tarek, mitglied } = await gruppe();
+  const ida = await mitglied('Ida');
+  const [see, pizza, idas] = [randomUUID(), randomUUID(), randomUUID()];
+  const zeitraeume = [{ von: '2031-06-06', bis: '2031-06-08' }];
+  const ausflug = { art: 'ausflug', titel: 'Am See', zeitraeume };
+  await tarek.sende('POST', '/api/termine', { id: see, ...ausflug });
+  const treffen = { id: pizza, titel: 'Pizza essen', tag: '2031-05-10', uhrzeit: '18:00' };
+  await tarek.sende('POST', '/api/termine', treffen);
+  await ida.sende('POST', '/api/termine', { id: idas, ...ausflug });
+  const lies = async (id: string) =>
+    (await json<Termin[]>(handy.hole('/api/termine'))).find((t) => t.id === id)!;
+  const titel = { titel: 'Anders' };
+  const aendere = (id: string) => status(handy.sende('PUT', `/api/termine/${id}`, titel));
+  const tu = (id: string, was: string, inhalt?: object) =>
+    status(handy.sende('POST', `/api/termine/${id}/${was}`, inhalt));
+  const legeFest = async (id: string) =>
+    tu(id, 'festlegung', { zeitraum: (await lies(id)).zeitraeume[0]!.id });
+  const alles = async (id: string) => [
+    await aendere(id),
+    await legeFest(id),
+    await tu(id, 'oeffnung'),
+    await tu(id, 'absage'),
+  ];
+
+  expect(await alles(see)).toEqual([403, 403, 403, 403]);
+  expect(await status(tarek.sende('DELETE', '/api/ich'))).toBe(204);
+  expect(await alles(see)).toEqual([204, 204, 204, 204]);
+  expect(await lies(see)).toMatchObject({ titel: 'Anders', abgesagt: true });
+  const datum = { von: '2031-05-11', bis: '2031-05-11', uhrzeit: '19:00' };
+  expect(await status(handy.sende('PUT', `/api/termine/${pizza}`, { datum }))).toBe(204);
+  // Bei allen anderen Terminen bleibt es beim Organisator.
+  expect(await alles(idas)).toEqual([403, 403, 403, 403]);
+});
+
+it('teilt neue Ausgaben nicht mit Ausgeschiedenen, und ihre Schulden bleiben', async () => {
+  const { handy, tarek, mitglied } = await gruppe();
+  await mitglied('Ida');
+  const [merle, von, ida] = (await json<Ich[]>(handy.hole('/api/mitglieder'))).map((m) => m.id);
+  const trageEin = async (bezahltVon: string, fuer: string[], id: string = randomUUID()) => {
+    const mit = handy.bekannte[0]!;
+    const inhalt = await verschluessle(mit, stelleDerAusgabe(id, merle!), { titel: 'Hotel' });
+    const ausgabe = { id, inhalt, betrag: 3000, bezahltVon, fuer };
+    return status(handy.sende('POST', '/api/ausgaben', ausgabe));
+  };
+  const alte = randomUUID();
+  const alle = [merle!, von!, ida!];
+  expect(await trageEin(merle!, alle, alte)).toBe(201);
+  expect(await status(tarek.sende('DELETE', '/api/ich'))).toBe(204);
+  expect(await status(handy.sende('POST', '/api/schluessel', await handy.wechsle()))).toBe(204);
+  await handy.holeNach();
+  expect(await trageEin(merle!, alle)).toBe(409);
+  expect(await trageEin(von!, [merle!, ida!])).toBe(409);
+  expect(await trageEin(merle!, [merle!, ida!])).toBe(201);
+  // Dieselbe Ausgabe von vorher noch einmal, weil damals nur die Antwort fehlte.
+  expect(await trageEin(merle!, alle, alte)).toBe(201);
+  const ausgaben = await json<GesendeteAusgabe[]>(handy.hole('/api/ausgaben'));
+  expect(ausgaben.map((a) => a.fuer.length)).toEqual([3, 2]);
+  expect(ausgaben[0]!.fuer).toContain(von);
+});
+
 it('meldet einen Wiederherstellungscode, der keine neuen Schlüssel bekommt', async () => {
   const { handy, laptop, tarek, schluessel } = await gruppe();
   const { id } = await json<Ich>(tarek.hole('/api/ich'));
@@ -545,3 +733,73 @@ it('lässt niemanden gehen, solange sonst niemand den Chat lesen kann', async ()
   const beide = [merle, tarek].map((c) => status(c.sende('DELETE', '/api/ich')));
   expect((await Promise.all(beide)).sort()).toEqual([204, 409]);
 });
+
+it.each(['zahler', 'empfaenger'] as const)(
+  'lässt das verbliebene Mitglied als %s allein entscheiden, wenn die andere Person gegangen ist',
+  async (bleibt) => {
+    const { handy, mitglied } = await gruppe();
+    const { id: merle } = await json<Ich>(handy.hole('/api/ich'));
+    const trageEin = (client: Client, von: string, an: string, id: string = randomUUID()) =>
+      client.sende('POST', '/api/zahlungen', { id, von, an, betrag: 400, art: 'bar' });
+    const tu = (client: Client, id: string, aktion: string, betrag?: number) =>
+      status(client.sende('POST', `/api/zahlungen/${id}/aktion`, { aktion, betrag }));
+    const standVon = async (id: string) => {
+      const alle = await json<GesendeteZahlung[]>(handy.hole('/api/zahlungen'));
+      const z = alle.find((z) => z.id === id);
+      return z ? (z.status ?? 'bestaetigt') : 'geloescht';
+    };
+
+    /** Eine Person, die 10 € bekommt oder schuldet, eine Zahlung in diesem Stand hat und dann geht. */
+    const gegangen = async (name: string, vorher: [aktion: string, betrag?: number][]) => {
+      const person = await mitglied(name);
+      const { id: andere } = await json<Ich>(person.hole('/api/ich'));
+      const [von, an] = bleibt === 'zahler' ? [merle, andere] : [andere, merle];
+      const ausgabe = randomUUID();
+      const stelle = stelleDerAusgabe(ausgabe, merle);
+      const inhalt = await verschluessle(handy.bekannte[0]!, stelle, { titel: 'Hotel' });
+      const neu = { id: ausgabe, inhalt, betrag: 1000, bezahltVon: an, fuer: [von] };
+      expect(await status(handy.sende('POST', '/api/ausgaben', neu))).toBe(201);
+      const [zahler, empfaenger] = bleibt === 'zahler' ? [handy, person] : [person, handy];
+      const id = randomUUID();
+      expect(await status(trageEin(zahler, von, an, id))).toBe(201);
+      for (const [aktion, betrag] of vorher)
+        expect(await tu(empfaenger, id, aktion, betrag)).toBe(204);
+      const geht = async () => {
+        expect(await status(person.sende('DELETE', '/api/ich'))).toBe(204);
+      };
+      return { id, von, an, geht };
+    };
+    const leute = [
+      await gegangen('Ida', []),
+      await gegangen('Jonte', [['nichtsBekommen']]),
+      await gegangen('Kaja', [['teilbetrag', 300]]),
+      await gegangen('Lasse', [['bestaetigen']]),
+    ] as const;
+    const [offen, ungeklaert, teilbetrag, bestaetigt] = leute;
+    // Solange beide dabei sind, ändert sich nichts.
+    const fremd = bleibt === 'zahler' ? 'bestaetigen' : 'zurueckziehen';
+    for (const { id } of [offen, ungeklaert, teilbetrag])
+      expect(await tu(handy, id, fremd)).toBe(403);
+    for (const { geht } of leute) await geht();
+
+    // Auf eine Antwort wartet niemand mehr.
+    for (const aktion of ['nochNichtDa', 'nichtsBekommen', 'nochEinmalFragen'])
+      for (const { id } of leute) expect(await tu(handy, id, aktion), aktion).toBe(403);
+    expect(await tu(handy, offen.id, 'teilbetrag', 300)).toBe(403);
+    for (const { id } of [offen, ungeklaert]) {
+      expect(await tu(handy, id, 'bestaetigen')).toBe(204);
+      expect(await standVon(id)).toBe('bestaetigt');
+      // Auch ein Versehen lässt sich zurücknehmen.
+      expect(await tu(handy, id, 'rueckgaengig')).toBe(204);
+      expect(await standVon(id)).toBe('geloescht');
+    }
+    expect(await tu(handy, teilbetrag.id, 'zurueckziehen')).toBe(204);
+    expect(await standVon(teilbetrag.id)).toBe('geloescht');
+    expect(await standVon(bestaetigt.id)).toBe('bestaetigt');
+
+    // Neue Zahlungen gelten sofort, auch wenn das Mitglied selbst bezahlt hat.
+    const neue = randomUUID();
+    expect(await status(trageEin(handy, offen.von, offen.an, neue))).toBe(201);
+    expect(await standVon(neue)).toBe('bestaetigt');
+  },
+);

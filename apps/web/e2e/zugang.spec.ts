@@ -71,6 +71,8 @@ test('ein Mitglied lädt ein, die neue Person tritt bei und meldet sich später 
   await neu.getByRole('button', { name: 'Abmelden' }).click();
   await neu.getByRole('button', { name: 'Ja, abmelden' }).click();
   await expect(anmelden(neu)).toBeVisible();
+  // Die App lädt danach von selbst neu. Ein Aufruf im selben Moment käme ihr in die Quere.
+  await expect(neu).toHaveURL('/');
   await neu.goto('/profil');
   await expect(anmelden(neu)).toBeVisible();
 

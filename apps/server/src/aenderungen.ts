@@ -1,5 +1,6 @@
 import type { IncomingMessage, Server } from 'node:http';
 import { PULS_MS, type Bereich, type Meldung } from '@cdp/regeln/schnittstelle';
+import type { MitgliedId } from '@cdp/regeln/typen';
 import { WebSocket, WebSocketServer } from 'ws';
 import type { Sitzung } from './zugang/sitzung.ts';
 
@@ -8,8 +9,8 @@ export function neueAenderungen(
   http: Server,
   sitzungVon: (anfrage: IncomingMessage) => Promise<Sitzung | undefined>,
 ) {
-  const sitzungen = new WeakMap<IncomingMessage, string>();
-  const verbindungen = new Map<WebSocket, string>();
+  const sitzungen = new WeakMap<IncomingMessage, Sitzung>();
+  const verbindungen = new Map<WebSocket, Sitzung>();
   /** Meldet sich ein Gerät ab, während es sich verbindet, gilt die Prüfung davor nicht mehr. */
   const beendet = new Set<string>();
   const wss = new WebSocketServer({
@@ -20,7 +21,7 @@ export function neueAenderungen(
       void sitzungVon(req).then(
         (sitzung) => {
           if (!sitzung || beendet.has(sitzung.id)) return fertig(false, 401);
-          sitzungen.set(req, sitzung.id);
+          sitzungen.set(req, sitzung);
           fertig(true);
         },
         () => fertig(false, 503),
@@ -34,19 +35,23 @@ export function neueAenderungen(
     ws.on('close', () => verbindungen.delete(ws));
   });
 
-  const sende = (meldung: Meldung) => {
+  const sende = (meldung: Meldung, nurAn?: MitgliedId) => {
     const text = JSON.stringify(meldung);
-    for (const ws of wss.clients) if (ws.readyState === WebSocket.OPEN) ws.send(text);
+    for (const [ws, { ich }] of verbindungen)
+      if ((!nurAn || ich.id === nurAn) && ws.readyState === WebSocket.OPEN) ws.send(text);
   };
   const puls = setInterval(() => sende({ art: 'puls' }), PULS_MS);
 
   return {
     /** Erst aufrufen, wenn die Änderung gespeichert ist. Ohne Bereich lädt die App alles neu. */
     melde: (bereich?: Bereich) => sende({ art: 'aenderung', bereich }),
+    /** Für alles, was andere Mitglieder nicht erfahren sollen. */
+    meldeNur: (mitglied: MitgliedId, bereich: Bereich) =>
+      sende({ art: 'aenderung', bereich }, mitglied),
     /** Nach dem Ende einer Sitzung erfährt ihr Gerät nichts mehr. */
     trenne(sitzung: string) {
       beendet.add(sitzung);
-      for (const [ws, id] of verbindungen) if (id === sitzung) ws.terminate();
+      for (const [ws, { id }] of verbindungen) if (id === sitzung) ws.terminate();
     },
     schliesse() {
       clearInterval(puls);

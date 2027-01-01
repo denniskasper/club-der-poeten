@@ -1,5 +1,6 @@
 // Was App und Server einander schicken.
-import type { Mitglied, MitgliedId, NeuesDatum, Termin } from './typen.ts';
+import type { Ausgabe, Mitglied, MitgliedId, NeuesDatum, Termin, Zahlung } from './typen.ts';
+import type { Zahlungsaktion } from './zahlungen.ts';
 
 /** Jeder Bereich der App lädt seine Daten für sich. */
 export type Bereich =
@@ -10,6 +11,8 @@ export type Bereich =
   | 'schluessel'
   | 'wiederherstellung'
   | 'chat'
+  // Nur, was dieses Mitglied gelesen hat. Der Verlauf selbst ist gleich geblieben.
+  | 'chat/gelesen'
   | 'termine'
   | 'geld';
 
@@ -140,12 +143,16 @@ export interface GesendeteNachricht {
   /** ISO 8601 in UTC. */
   zeit: string;
   /**
-   * Fehlt bei einer Terminkarte und wenn die Nachricht gelöscht ist, für alle oder nur für das
-   * fragende Mitglied.
+   * Fehlt bei Terminkarte und Ausgabe und wenn die Nachricht gelöscht ist, für alle oder nur für
+   * das fragende Mitglied.
    */
   inhalt?: Verschluesselt;
   /** Gesetzt, wenn die Nachricht eine Terminkarte ist. */
   terminId?: string;
+  /** Gesetzt, wenn die Nachricht eine neue Ausgabe meldet. */
+  ausgabeId?: string;
+  /** Die Ausgabe dazu gibt es nicht mehr. */
+  ausgabeGeloescht?: true;
   antwortAuf?: string;
   reaktionen: GesendeteReaktion[];
   /** Das fragende Mitglied hat sie nur für sich gelöscht. */
@@ -158,9 +165,60 @@ export interface GesendeteReaktion {
   inhalt: Verschluesselt;
 }
 
-export interface Nachrichteninhalt {
-  text: string;
+/**
+ * So viele Nachrichten liefert `GET /api/nachrichten` auf einmal, bei mehr Ungelesenem bis zu
+ * `NACHRICHTEN_HOECHSTENS`. Kommen weniger, gibt es keine älteren. Mit `?vor=<id>` kommen die davor,
+ * mit `?ab=<id>` alle ab dieser. Wären das zu viele, kommt nur der neueste Teil wie ohne `ab`. Mit
+ * beidem kommen die zwischen den zweien, `ab` eingeschlossen, und zwar höchstens die letzten 500.
+ */
+export const NACHRICHTEN_JE_SEITE = 100;
+/** Mehr Nachrichten lädt die App nie auf einmal, damit der Chat schnell öffnet. */
+export const NACHRICHTEN_HOECHSTENS = 500;
+
+/** Antwort auf `GET /api/gelesen`. Sie gilt für alle Geräte des Mitglieds, andere sehen sie nicht. */
+export interface Ungelesen {
+  anzahl: number;
+  /** Die erste ungelesene Nachricht. */
+  ab: string | null;
 }
+
+export interface Nachrichteninhalt {
+  /** Leer, wenn ein Foto allein steht, und immer bei einer Sprachnachricht. */
+  text: string;
+  foto?: Fotoinhalt;
+  sprache?: Sprachinhalt;
+}
+
+/**
+ * Zeigt auf eine verschlüsselte Datei auf dem Server. Er steht immer selbst in etwas
+ * Verschlüsseltem. So kann der Server keine Datei gegen eine andere tauschen.
+ */
+export interface Dateiverweis {
+  id: string;
+  /** Die Version des Schlüssels, mit dem sie sich lesen lässt. */
+  version: number;
+  /** MIME-Typ des entschlüsselten Inhalts. */
+  typ: string;
+}
+
+/** Mit Maßen, damit der Platz schon vor dem Laden feststeht. */
+export interface Fotoinhalt {
+  datei: Dateiverweis;
+  breite: number;
+  hoehe: number;
+}
+
+/** Mit Dauer und Lautstärke, damit beides schon vor dem Laden zu sehen ist. */
+export interface Sprachinhalt {
+  datei: Dateiverweis;
+  /** In Sekunden. */
+  dauer: number;
+  /** Lautstärke über die Zeit, von 0 bis 100. */
+  pegel: number[];
+}
+
+/** So viele Bytes darf eine verschlüsselte Datei höchstens haben. */
+export const DATEI_HOECHSTENS = 5_000_000;
 
 /**
  * Die Stelle, an die eine Nachricht beim Verschlüsseln gebunden wird. Eine Antwort gilt nur für die
@@ -185,7 +243,24 @@ export function alsReaktion(emojis: string[]): Reaktionsinhalt {
   return { emojis, fuellung: ' '.repeat(Math.max(0, 200 - bytes)) };
 }
 
-/** So lang darf der Text einer Nachricht höchstens sein, in UTF-16-Einheiten. */
+/** Ein Kommentar, wie der Server ihn kennt. Verschlüsselt ist ein `Kommentarinhalt`. */
+export interface GesendeterKommentar {
+  id: string;
+  von: MitgliedId;
+  /** ISO 8601 in UTC. */
+  zeit: string;
+  inhalt: Verschluesselt;
+}
+
+export interface Kommentarinhalt {
+  text: string;
+}
+
+/** Die Stelle, an die ein Kommentar beim Verschlüsseln gebunden wird. */
+export const stelleAmTermin = (termin: string, id: string, von: MitgliedId) =>
+  `kommentar/${termin}/${id}/${von}`;
+
+/** So lang darf der Text einer Nachricht oder eines Kommentars höchstens sein, in UTF-16-Einheiten. */
 export const TEXT_HOECHSTENS = 10_000;
 
 /** Ein Treffen mit feststehendem Datum, für `POST /api/termine`. */
@@ -208,8 +283,92 @@ export interface NeueAbstimmung extends Pick<
   zeitraeume: NeuesDatum[];
 }
 
+/**
+ * Was sich an einem Termin ändert, für `PUT /api/termine/:id`. Was fehlt, bleibt, wie es ist. So
+ * überschreibt ein Gerät nichts, was inzwischen jemand geändert hat. `null` leert eine Angabe.
+ */
+export interface GeaenderterTermin {
+  titel?: string;
+  ort?: string | null;
+  kartenlink?: string | null;
+  notiz?: string | null;
+  /** Nur bei feststehendem Datum. Ist es ein anderes als bisher, verfallen alle Antworten. */
+  datum?: NeuesDatum;
+}
+
 /** So lang dürfen die Angaben zu einem Termin höchstens sein, in UTF-16-Einheiten. */
 export const TERMIN_HOECHSTENS = { titel: 100, ort: 200, kartenlink: 2000, notiz: 2000 };
+
+/** Eine Ausgabe für `POST /api/ausgaben`. Verschlüsselt ist ein `Ausgabeninhalt`. */
+export interface NeueAusgabe extends Pick<Ausgabe, 'betrag' | 'bezahltVon' | 'fuer' | 'terminId'> {
+  /** Vergibt das Gerät. Doppelt Gesendetes trägt der Server nur einmal ein. */
+  id: string;
+  inhalt: Verschluesselt;
+}
+
+/** Eine Ausgabe, wie der Server sie kennt. `fuer` steht in der Reihenfolge des Beitritts. */
+export interface GesendeteAusgabe extends NeueAusgabe {
+  eingetragenVon: MitgliedId;
+  /** ISO 8601 in UTC. */
+  zeit: string;
+}
+
+export interface Ausgabeninhalt {
+  titel: string;
+}
+
+/** Die Stelle, an die der Titel einer Ausgabe beim Verschlüsseln gebunden wird. */
+export const stelleDerAusgabe = (id: string, eingetragenVon: MitgliedId) =>
+  `geld/${id}/${eingetragenVon}`;
+
+/** Der Titel in UTF-16-Einheiten, der Betrag in Cent. */
+export const AUSGABE_HOECHSTENS = { titel: 100, betrag: 10_000_000 };
+
+/** Eine beglichene Schuld für `POST /api/zahlungen`. Verschlüsselt ist ein `Zahlungsweg`. */
+export interface NeueZahlung extends Pick<Zahlung, 'von' | 'an' | 'betrag' | 'art'> {
+  /** Vergibt das Gerät. Doppelt Gesendetes trägt der Server nur einmal ein. */
+  id: string;
+  /** Die freiwillige Angabe zu „anders“. */
+  inhalt?: Verschluesselt;
+}
+
+/** Eine Zahlung, wie der Server sie kennt. `zeit` und `wiederAb` in ISO 8601 und UTC. */
+export interface GesendeteZahlung
+  extends
+    NeueZahlung,
+    Pick<
+      Zahlung,
+      'status' | 'wiederAb' | 'angekommen' | 'eingetragen' | 'eingetragenVon' | 'zeit'
+    > {
+  ablehnungen: number;
+}
+
+/**
+ * Für `POST /api/zahlungen/:id/aktion`. Beim Zustimmen steht der Teilbetrag dabei, den das Mitglied
+ * gesehen hat. Hat er sich inzwischen geändert, gilt die Zustimmung nicht.
+ */
+export type NeueAktion =
+  | { aktion: Exclude<Zahlungsaktion, 'teilbetrag' | 'zustimmen'> }
+  | { aktion: 'teilbetrag' | 'zustimmen'; betrag: number };
+
+export interface Zahlungsweg {
+  text: string;
+  /** Nur Leerzeichen, siehe `alsZahlungsweg`. */
+  fuellung: string;
+}
+
+/** So lang darf er höchstens sein, in UTF-16-Einheiten. */
+export const ZAHLUNGSWEG_HOECHSTENS = 40;
+
+/** Immer gleich lang. Sonst verriete schon die Länge, ob da „Überweisung“ steht. */
+export function alsZahlungsweg(text: string): Zahlungsweg {
+  const bytes = new TextEncoder().encode(JSON.stringify(text)).length;
+  return { text, fuellung: ' '.repeat(Math.max(0, 200 - bytes)) };
+}
+
+/** Die Stelle, an die der Zahlungsweg beim Verschlüsseln gebunden wird. */
+export const stelleDerZahlung = (id: string, eingetragenVon: MitgliedId) =>
+  `zahlung/${id}/${eingetragenVon}`;
 
 /**
  * Was der Server über den WebSocket schickt. Eine Änderung nennt nur den Bereich, nie den Inhalt:

@@ -32,7 +32,8 @@ weiteren ein.
 
 Steht vor dem Server schon ein eigener Webserver mit HTTPS, setze `ADRESSE=':80'` und die beiden Ports
 wie in `.env.example`, und leite dort alles samt WebSocket an `127.0.0.1:8080` weiter. Ohne HTTPS
-funktioniert die Anmeldung nicht.
+funktioniert die Anmeldung nicht. Der Webserver muss Anfragen bis 5 MB durchlassen, bei nginx
+mit `client_max_body_size 5m;`. Sonst kommen große Fotos nicht an.
 
 Setze dann auch `PROXY='<PROXY_ADDRESS>'`: `private_ranges`, wenn der Webserver auf demselben Rechner
 läuft, sonst seine IP-Adresse. Er muss in der Kopfzeile `X-Forwarded-For` die Adresse des Besuchers
@@ -68,6 +69,9 @@ Hat sich in `compose.yaml` das Netz geändert und meldet Docker dazu einen Fehle
 `docker compose down` und danach `./betrieb.sh start`. Die Daten bleiben dabei erhalten.
 
 Alte Images bleiben liegen. `docker image prune` räumt sie weg, aber für alles auf diesem Rechner.
+
+Hier baut der Server die App ohne die Geschichte des Repos. In der Seitenleiste und im Profil fehlt
+deshalb die Version.
 
 ## Prüfen, ob alles läuft
 

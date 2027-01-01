@@ -5,6 +5,7 @@ import type {
   Schluesselring,
   Schluesselstand,
   Schluesselwechsel,
+  Verschluesselt,
 } from '@cdp/regeln/schnittstelle';
 import {
   baueWechsel,
@@ -36,6 +37,13 @@ const istKonflikt = (fehler: unknown) => fehler instanceof Ablehnung && fehler.s
 /** Zwei Tabs dürfen nicht gleichzeitig einen Schlüssel erzeugen. */
 const nacheinander = <T>(tu: () => Promise<T>) =>
   navigator.locks.request('schluessel', tu) as Promise<T>;
+
+/** Mit einem neuen Schlüssel lässt sich vielleicht lesen, was vorher unlesbar war. */
+function ladeVerschluesseltesNeu() {
+  // Kommentare liegen unter `termine`, Ausgaben und Zahlungen unter `geld`.
+  for (const bereich of ['chat', 'termine', 'geld'])
+    void abfragen.invalidateQueries({ queryKey: [bereich] });
+}
 
 /** Lässt auf dem Gerät des ersten Mitglieds den Schlüssel entstehen, wenn es noch keinen gibt. */
 async function erzeugeErsten() {
@@ -72,7 +80,7 @@ async function alleSchluessel(stand: Schluesselring): Promise<Gruppenschluessel[
   // Ein echter neuer Schlüssel führt immer zu einem zurück, den dieses Gerät schon hat.
   if (ausUmschlag && fehlende.length === alle.length) return [];
   for (const s of fehlende) await schluesselspeicher.bewahre(s);
-  if (fehlende.length) void abfragen.invalidateQueries({ queryKey: ['chat'] });
+  if (fehlende.length) ladeVerschluesseltesNeu();
   return alle;
 }
 
@@ -150,7 +158,23 @@ export async function ladeSchluessel(): Promise<Zugriff> {
   return zugriff;
 }
 
-function aktuellerSchluessel(): Gruppenschluessel {
+/**
+ * Alle Schlüssel dieses Geräts. Fehlt für einen der Inhalte einer, holt es ihn nach. Jeder Bereich,
+ * der Verschlüsseltes lädt, fragt erst den Server und dann das hier.
+ */
+export async function schluesselFuer(
+  inhalte: (Verschluesselt | undefined)[],
+): Promise<Gruppenschluessel[]> {
+  const schluessel = await schluesselspeicher.alle();
+  const versionen = new Set(schluessel.map((s) => s.version));
+  // Gab es einen neuen Schlüssel, ist er vielleicht noch unterwegs. Wer gar keinen hat, bekommt ihn
+  // nur mit einem QR-Code oder Wiederherstellungscode.
+  if (!schluessel.length || inhalte.every((i) => !i || versionen.has(i.version))) return schluessel;
+  await ladeSchluessel();
+  return schluesselspeicher.alle();
+}
+
+export function aktuellerSchluessel(): Gruppenschluessel {
   const schluessel = abfragen.getQueryData<Zugriff>(['schluessel'])?.schluessel;
   if (!schluessel) throw new Error('Dieses Gerät hat keinen Schlüssel');
   return schluessel;
@@ -235,6 +259,6 @@ export async function uebernimm(schluessel: Gruppenschluessel): Promise<boolean>
   abfragen.setQueryData<Zugriff>(['schluessel'], { stand, schluessel });
   // Holt die älteren Schlüssel und sorgt dafür, dass auch künftige hier ankommen.
   void abfragen.invalidateQueries({ queryKey: ['schluessel'] });
-  void abfragen.invalidateQueries({ queryKey: ['chat'] });
+  ladeVerschluesseltesNeu();
   return true;
 }

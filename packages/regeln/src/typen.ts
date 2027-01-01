@@ -1,4 +1,6 @@
 // Die Begriffe stehen in GLOSSARY.md.
+import type { Fotoinhalt, Sprachinhalt } from './schnittstelle.ts';
+
 export type MitgliedId = string;
 
 export interface Mitglied {
@@ -15,7 +17,8 @@ export type Antwort = 'dabei' | 'nichtDabei';
 export interface Kommentar {
   id: string;
   von: MitgliedId;
-  text: string;
+  /** Fehlt, wenn dieses Gerät ihn nicht entschlüsseln kann. */
+  text?: string;
   zeit: string;
 }
 
@@ -47,7 +50,8 @@ export interface Termin {
   abstimmungSeit?: string;
   /** Ausdrücklich gegebene Zu- und Absagen. */
   antworten: Partial<Record<MitgliedId, Antwort>>;
-  kommentare: Kommentar[];
+  /** Wie viele es sind. Die Kommentare selbst lädt die Terminseite. */
+  kommentare: number;
   abgesagt?: boolean;
 }
 
@@ -58,21 +62,13 @@ export interface Foto {
   hoehe: number;
 }
 
-export interface Sprache {
-  src: string;
-  /** In Sekunden. */
-  dauer: number;
-  /** Lautstärke über die Zeit, von 0 bis 100. */
-  pegel: number[];
-}
-
 export interface Nachricht {
   id: string;
   von: MitgliedId;
   zeit: string;
   text?: string;
-  foto?: Foto;
-  sprache?: Sprache;
+  foto?: Fotoinhalt;
+  sprache?: Sprachinhalt;
   /** Gesetzt, wenn die Nachricht eine Terminkarte ist. */
   terminId?: string;
   /** Gesetzt, wenn die Nachricht eine neue Ausgabe meldet. */
@@ -102,6 +98,8 @@ export interface Ausgabe {
   beleg?: Foto;
   eingetragenVon: MitgliedId;
   zeit: string;
+  /** Dieses Gerät kann den Titel nicht entschlüsseln. Er ist dann leer. */
+  unlesbar?: boolean;
 }
 
 export type Zahlungsart = 'bar' | 'paypal' | 'anders';

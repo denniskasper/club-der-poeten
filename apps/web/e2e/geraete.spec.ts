@@ -178,7 +178,7 @@ test('ohne eigenen Zugang lässt das Abmelden den Wiederherstellungscode gültig
   await expect(neu.getByText('Dein Wiederherstellungscode gilt weiter')).toBeVisible();
   await neu.getByRole('button', { name: 'Gerät abmelden' }).click();
   await expect(anmelden(page)).toBeVisible();
-  await expect(neu.getByRole('status')).toContainText('erstelle dann einen neuen');
+  await expect(neu.getByText('Das Gerät ist abgemeldet.')).toContainText('einen neuen');
   await expect(neu.getByRole('region', { name: 'Wiederherstellungscode' })).toHaveCount(0);
 
   await neu.goto('/wiederherstellung');

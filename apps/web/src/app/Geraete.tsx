@@ -3,6 +3,7 @@ import type { Geraet } from '@cdp/regeln/schnittstelle';
 import { useQuery } from '@tanstack/react-query';
 import { Laptop, LogOut, Smartphone } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
+import { anzahlUngesendet } from '@/chat/postausgang';
 import { Ablehnung, frage } from '@/server/anfrage';
 import { useZugriff, type Abgemeldet } from '@/server/schluessel';
 import { meldeGeraetAb, useWiederherstellung } from '@/server/wiederherstellung';
@@ -98,6 +99,19 @@ function Zeile({ geraet: g, fertig }: { geraet: Geraet; fertig: (wie: Abgemeldet
   );
 }
 
+/** Beim Abmelden und Verlassen gehen sie verloren. */
+function Ungesendetes() {
+  const [anzahl] = useState(anzahlUngesendet);
+  if (!anzahl) return null;
+  return (
+    <strong className="mb-3 block font-semibold">
+      {anzahl === 1
+        ? 'Eine Nachricht ist noch nicht gesendet und geht dabei verloren.'
+        : `${anzahl} Nachrichten sind noch nicht gesendet und gehen dabei verloren.`}
+    </strong>
+  );
+}
+
 /** Die Zeile im Profil, mit der man dieses Gerät abmeldet. */
 export function Abmelden({ className }: { className: string }) {
   const [fragt, setFragt] = useState(false);
@@ -117,6 +131,7 @@ export function Abmelden({ className }: { className: string }) {
         tu={meldeAb}
         abbrechen={() => setFragt(false)}
       >
+        <Ungesendetes />
         Hier ist dann nichts mehr zu lesen. Um zurückzukommen, meldest du dich neu an und brauchst
         einen QR-Code von einem anderen Gerät oder deinen Wiederherstellungscode.
       </Rueckfrage>
@@ -130,7 +145,7 @@ export function Verlassen() {
   if (!fragt)
     return (
       <button
-        className="mt-10 block min-h-11 font-semibold text-soft"
+        className="mt-10 block min-h-11 self-start font-semibold text-soft"
         onClick={() => setFragt(true)}
       >
         Gruppe verlassen
@@ -146,6 +161,7 @@ export function Verlassen() {
         beiKonflikt={NIEMAND_SONST}
         abbrechen={() => setFragt(false)}
       >
+        <Ungesendetes />
         Du wirst auf allen Geräten abgemeldet und liest nichts Neues mehr. Dein Name und deine
         bisherigen Einträge bleiben für die anderen sichtbar. Zurück kommst du nur mit einer neuen
         Einladung.

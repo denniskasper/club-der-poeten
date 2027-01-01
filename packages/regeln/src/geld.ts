@@ -1,4 +1,4 @@
-import type { Ausgabe, MitgliedId, Zahlung } from './typen.ts';
+import type { Ausgabe, Mitglied, MitgliedId, Zahlung } from './typen.ts';
 
 const euro = new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' });
 
@@ -33,10 +33,18 @@ export function wegText({ art, artText }: Pick<Zahlung, 'art' | 'artText'>) {
 
 /**
  * Zahlungen, bei denen für dieses Mitglied noch etwas offen ist.
- * Eine ungeklärte steht bei beiden, sonst nur bei dem, der antworten muss.
+ * Eine ungeklärte steht bei beiden, sonst nur bei dem, der antworten muss. Hat die andere Person die
+ * Gruppe verlassen, entscheidet dieses Mitglied allein.
  */
-export const zuKlaeren = (zahlungen: Zahlung[], ich: MitgliedId, jetzt: string) =>
+export const zuKlaeren = (
+  zahlungen: Zahlung[],
+  ich: MitgliedId,
+  jetzt: string,
+  mitglieder: Mitglied[],
+) =>
   zahlungen.filter((z) => {
+    const andere = z.von === ich ? z.an : z.an === ich ? z.von : undefined;
+    if (mitglieder.some((m) => m.id === andere && m.ausgeschieden)) return !!z.status;
     if (z.status === 'offen') return z.an === ich && (!z.wiederAb || z.wiederAb <= jetzt);
     if (z.status === 'teilbetrag') return z.von === ich;
     return z.status === 'ungeklaert' && (z.von === ich || z.an === ich);
@@ -49,7 +57,10 @@ export interface Schuld {
 }
 
 /** Verrechnet nur zwischen je zwei Leuten, nie über Dritte. */
-export function schulden(ausgaben: Ausgabe[], zahlungen: Zahlung[]): Schuld[] {
+export function schulden(
+  ausgaben: Pick<Ausgabe, 'betrag' | 'fuer' | 'bezahltVon'>[],
+  zahlungen: Zahlung[],
+): Schuld[] {
   const stand = new Map<string, Schuld>();
   const buche = (von: MitgliedId, an: MitgliedId, betrag: number) => {
     const [a, b] = von < an ? [von, an] : [an, von];

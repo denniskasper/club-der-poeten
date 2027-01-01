@@ -2,17 +2,28 @@ import { UHRZEITEN } from '@cdp/regeln/kalender';
 import { istKartenlink } from '@cdp/regeln/ort';
 import {
   TERMIN_HOECHSTENS,
+  type GeaenderterTermin,
   type NeueAbstimmung,
   type NeuesTreffen,
 } from '@cdp/regeln/schnittstelle';
-import { darfFestlegen, stehtZurWahl } from '@cdp/regeln/termine';
+import { darfFestlegen, darfOrganisieren, stehtZurWahl } from '@cdp/regeln/termine';
 import type { NeuesDatum, Termin } from '@cdp/regeln/typen';
-import { and, asc, eq, isNull } from 'drizzle-orm';
+import { and, asc, count, eq } from 'drizzle-orm';
 import { Router, type Response } from 'express';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import { antworten, nachrichten, stimmen, termine as tabelle, zeitraeume } from '../db/schema.ts';
+import {
+  antworten,
+  kommentare,
+  mitglieder,
+  nachrichten,
+  stimmen,
+  termine as tabelle,
+  zeitraeume,
+} from '../db/schema.ts';
 import type { Dienste } from '../dienste.ts';
+import { oeffentlich } from '../zugang/mitglied.ts';
+import type { Vorgang } from '../zugang/schluessel.ts';
 import { sitzung } from '../zugang/sitzung.ts';
 
 const Text = (hoechstens: number) => z.string().trim().min(1).max(hoechstens);
@@ -52,26 +63,60 @@ const NeuZurWahl = z.discriminatedUnion('art', [
   Angaben.extend({ art: z.literal('ausflug'), zeitraeume: ZurWahl.ausflug }),
 ]) satisfies z.ZodType<NeueAbstimmung>;
 const Neu = z.union([NeuFest, NeuZurWahl]);
+/** Was fehlt, bleibt. `null` leert eine Angabe. */
+const Aenderbar = z.strictObject({
+  titel: Angaben.shape.titel.optional(),
+  ort: Angaben.shape.ort.nullable(),
+  kartenlink: Angaben.shape.kartenlink.nullable(),
+  notiz: Angaben.shape.notiz.nullable(),
+});
+/** Welches Datum nach einer Änderung feststehen kann. Wie beim Anlegen hat ein Treffen eine Uhrzeit. */
+const Geaendert = {
+  treffen: Aenderbar.extend({
+    datum: Zeitraum.extend({ uhrzeit: z.enum(UHRZEITEN) })
+      .refine((d) => d.von === d.bis)
+      .optional(),
+  }),
+  ausflug: Aenderbar.extend({ datum: Zeitraum.refine((d) => d.von <= d.bis).optional() }),
+} satisfies Record<Termin['art'], z.ZodType<GeaenderterTermin>>;
 const NeueStimme = z.strictObject({ stimme: z.enum(stimmen.stimme.enumValues) });
 const Festlegung = z.strictObject({ zeitraum: z.uuid() });
-const NeueAntwort = z.strictObject({ antwort: z.enum(antworten.antwort.enumValues) });
-
-type Tx = Parameters<Parameters<Dienste['db']['transaction']>[0]>[0];
+const NeueAntwort = z.strictObject({
+  antwort: z.enum(antworten.antwort.enumValues),
+  /** Für welches Datum sie gilt. Hat es sich gerade geändert, zählt die Antwort nicht. */
+  zeitraum: z.uuid().optional(),
+});
 
 /**
  * Der Termin mit allen Zeiträumen. Bis zum Ende der Transaktion legt niemand anders etwas fest
  * oder sagt ab. Mit `update` schlägt auch niemand etwas vor.
  */
-async function sperre(tx: Tx, id: string, art: 'share' | 'update') {
+async function sperre(tx: Vorgang, id: string, art: 'share' | 'update') {
   const [termin] = await tx.select().from(tabelle).where(eq(tabelle.id, id)).for(art);
   if (!termin) return undefined;
   const daten = await tx.select().from(zeitraeume).where(eq(zeitraeume.termin, id));
   const festgelegt = daten.find((d) => d.festgelegt)?.id;
-  return { ...termin, daten, festgelegt, inAbstimmung: !festgelegt && !termin.abgesagtAm };
+  const [m] = await tx.select().from(mitglieder).where(eq(mitglieder.id, termin.organisator));
+  return {
+    ...termin,
+    organisator: oeffentlich(m!),
+    daten,
+    festgelegt,
+    inAbstimmung: !festgelegt && !termin.abgesagtAm,
+  };
 }
 
+const alsDatum = ({ von, bis, uhrzeit }: typeof zeitraeume.$inferSelect): NeuesDatum => ({
+  von,
+  bis,
+  uhrzeit: uhrzeit ?? undefined,
+});
+
+const abstimmungSeit = (termin: Pick<typeof tabelle.$inferSelect, 'geoeffnetAm' | 'angelegtAm'>) =>
+  (termin.geoeffnetAm ?? termin.angelegtAm).toISOString();
+
 /** Wer etwas vorschlägt, kann dann auch. */
-async function stelleZurWahl(tx: Tx, termin: string, mitglied: string, daten: NeuesDatum[]) {
+async function stelleZurWahl(tx: Vorgang, termin: string, mitglied: string, daten: NeuesDatum[]) {
   const neu = await tx
     .insert(zeitraeume)
     .values(daten.map((d) => ({ ...d, termin })))
@@ -79,6 +124,26 @@ async function stelleZurWahl(tx: Tx, termin: string, mitglied: string, daten: Ne
   await tx
     .insert(stimmen)
     .values(neu.map((z) => ({ zeitraum: z.id, mitglied, stimme: 'ja' as const })));
+}
+
+/**
+ * Von jetzt an steht ein anderes Datum fest, und niemand hat darauf geantwortet. Es bekommt immer
+ * eine neue Kennung, auch wenn es schon zur Wahl steht. So zählen weder alte Stimmen dafür noch
+ * eine Antwort, die noch dem bisherigen Datum galt.
+ */
+async function verschiebe(
+  tx: Vorgang,
+  termin: string,
+  daten: (typeof zeitraeume.$inferSelect)[],
+  neu: NeuesDatum,
+) {
+  const alt = daten.find((d) => d.festgelegt)!;
+  await tx.delete(antworten).where(eq(antworten.termin, termin));
+  // Hat die Gruppe über das alte abgestimmt, steht es nach dem Öffnen wieder zur Wahl.
+  if (await tx.$count(stimmen, eq(stimmen.zeitraum, alt.id)))
+    await tx.update(zeitraeume).set({ festgelegt: false }).where(eq(zeitraeume.id, alt.id));
+  else await tx.delete(zeitraeume).where(eq(zeitraeume.id, alt.id));
+  await tx.insert(zeitraeume).values({ ...neu, termin, festgelegt: true });
 }
 
 export function termine({ db, uhr, aenderungen }: Dienste) {
@@ -91,11 +156,13 @@ export function termine({ db, uhr, aenderungen }: Dienste) {
   };
   const FEHLT = [404, 'Diesen Termin gibt es nicht'] as const;
   const FEHLT_ZEITRAUM = [404, 'Diesen Zeitraum gibt es nicht'] as const;
+  const NUR_ORGANISATOR = [403, 'Das darf nur der Organisator'] as const;
+  const ABGESAGT = [409, 'Dieser Termin ist abgesagt'] as const;
   const VORBEI = [409, 'Hier wird nicht mehr abgestimmt'] as const;
 
   router.get('/termine', async (_req, res) => {
     // Alle Abfragen sehen denselben Stand.
-    const [alle, daten, gegeben, abgestimmt] = await db.transaction(
+    const [alle, daten, gegeben, abgestimmt, anzahlen] = await db.transaction(
       async (tx) => [
         await tx.select().from(tabelle).orderBy(asc(tabelle.angelegtAm), asc(tabelle.id)),
         await tx
@@ -109,6 +176,10 @@ export function termine({ db, uhr, aenderungen }: Dienste) {
           ),
         await tx.select().from(antworten),
         await tx.select().from(stimmen),
+        await tx
+          .select({ termin: kommentare.termin, anzahl: count() })
+          .from(kommentare)
+          .groupBy(kommentare.termin),
       ],
       { isolationLevel: 'repeatable read', accessMode: 'read only' },
     );
@@ -134,11 +205,11 @@ export function termine({ db, uhr, aenderungen }: Dienste) {
             ),
           })),
           festgelegt,
-          abstimmungSeit: festgelegt ? undefined : t.angelegtAm.toISOString(),
+          abstimmungSeit: festgelegt ? undefined : abstimmungSeit(t),
           antworten: Object.fromEntries(
             gegeben.filter((a) => a.termin === t.id).map((a) => [a.mitglied, a.antwort]),
           ),
-          kommentare: [],
+          kommentare: anzahlen.find((k) => k.termin === t.id)?.anzahl ?? 0,
           abgesagt: !!t.abgesagtAm,
         };
       }) satisfies Termin[],
@@ -178,10 +249,59 @@ export function termine({ db, uhr, aenderungen }: Dienste) {
     res.status(201).json({ id });
   });
 
+  /** Alles gilt auf einmal oder gar nicht. */
+  router.put('/termine/:id', async (req, res) => {
+    const id = z.uuid().parse(req.params.id);
+    const ich = sitzung(res).ich.id;
+    const stand = await db.transaction(async (tx) => {
+      const termin = await sperre(tx, id, 'update');
+      if (!termin) return FEHLT;
+      if (!darfOrganisieren(termin.organisator, ich)) return NUR_ORGANISATOR;
+      const neu: GeaenderterTermin = Geaendert[termin.art].parse(req.body);
+      if (termin.abgesagtAm) return ABGESAGT;
+      const { datum, ...angaben } = neu;
+      if (datum) {
+        const bisher = termin.daten.find((d) => d.festgelegt);
+        if (!bisher) return [409, 'Über das Datum wird noch abgestimmt'] as const;
+        if (!stehtZurWahl([alsDatum(bisher)], datum)) await verschiebe(tx, id, termin.daten, datum);
+      }
+      // Ohne eine einzige Spalte wirft `set`.
+      if (Object.keys(angaben).length)
+        await tx.update(tabelle).set(angaben).where(eq(tabelle.id, id));
+      return [204] as const;
+    });
+    beende(res, stand);
+  });
+
+  /** Zeiträume und Stimmen bleiben. Ist die Abstimmung schon offen, ändert sich nichts. */
+  router.post('/termine/:id/oeffnung', async (req, res) => {
+    const id = z.uuid().parse(req.params.id);
+    const ich = sitzung(res).ich.id;
+    const stand = await db.transaction(async (tx) => {
+      const termin = await sperre(tx, id, 'update');
+      if (!termin) return FEHLT;
+      if (!darfOrganisieren(termin.organisator, ich)) return NUR_ORGANISATOR;
+      if (termin.abgesagtAm) return ABGESAGT;
+      const fest = termin.daten.find((d) => d.festgelegt);
+      if (fest) {
+        await tx.delete(antworten).where(eq(antworten.termin, id));
+        const andere = termin.daten.filter((d) => d !== fest).map(alsDatum);
+        // Nach `verschiebe` kann dasselbe Datum schon mit seinen Stimmen zur Wahl stehen.
+        if (stehtZurWahl(andere, alsDatum(fest)))
+          await tx.delete(zeitraeume).where(eq(zeitraeume.id, fest.id));
+        else
+          await tx.update(zeitraeume).set({ festgelegt: false }).where(eq(zeitraeume.id, fest.id));
+        await tx.update(tabelle).set({ geoeffnetAm: uhr.jetzt() }).where(eq(tabelle.id, id));
+      }
+      return [204] as const;
+    });
+    beende(res, stand);
+  });
+
   /** Jeder antwortet nur für sich. Für wen, sagt allein die Sitzung. */
   router.put('/termine/:id/antwort', async (req, res) => {
     const termin = z.uuid().parse(req.params.id);
-    const { antwort } = NeueAntwort.parse(req.body);
+    const { antwort, zeitraum } = NeueAntwort.parse(req.body);
     const mitglied = sitzung(res).ich.id;
     const stand = await db.transaction(async (tx) => {
       // Sagt der Organisator im selben Moment ab, wartet er auf diese Antwort.
@@ -191,7 +311,11 @@ export function termine({ db, uhr, aenderungen }: Dienste) {
         .where(eq(tabelle.id, termin))
         .for('share');
       if (!zeile) return 404;
-      const fest = and(eq(zeitraeume.termin, termin), eq(zeitraeume.festgelegt, true));
+      const fest = and(
+        eq(zeitraeume.termin, termin),
+        eq(zeitraeume.festgelegt, true),
+        zeitraum ? eq(zeitraeume.id, zeitraum) : undefined,
+      );
       if (zeile.abgesagtAm || !(await tx.$count(zeitraeume, fest))) return 409;
       await tx
         .insert(antworten)
@@ -236,7 +360,7 @@ export function termine({ db, uhr, aenderungen }: Dienste) {
       const Vorschlag = z.strictObject({ zeitraeume: ZurWahl[termin.art] });
       const neu: NeuesDatum[] = Vorschlag.parse(req.body).zeitraeume;
       if (!termin.inAbstimmung) return VORBEI;
-      const bisher = termin.daten.map((d) => ({ ...d, uhrzeit: d.uhrzeit ?? undefined }));
+      const bisher = termin.daten.map(alsDatum);
       if (neu.some((d) => stehtZurWahl(bisher, d)))
         return [409, 'Dieser Zeitraum steht schon zur Wahl'] as const;
       await stelleZurWahl(tx, id, ich, neu);
@@ -253,9 +377,8 @@ export function termine({ db, uhr, aenderungen }: Dienste) {
     const stand = await db.transaction(async (tx) => {
       const termin = await sperre(tx, id, 'update');
       if (!termin) return FEHLT;
-      const { organisator, angelegtAm } = termin;
-      const abstimmungSeit = angelegtAm.toISOString();
-      if (!darfFestlegen({ organisator, abstimmungSeit }, ich, uhr.jetzt()))
+      const seit = { abstimmungSeit: abstimmungSeit(termin) };
+      if (!darfFestlegen(seit, termin.organisator, ich, uhr.jetzt()))
         return [403, 'Das darf noch nur der Organisator'] as const;
       if (!termin.daten.some((d) => d.id === zeitraum)) return FEHLT_ZEITRAUM;
       // Kam nur die Antwort nicht an, legt das Gerät denselben Zeitraum noch einmal fest.
@@ -269,17 +392,16 @@ export function termine({ db, uhr, aenderungen }: Dienste) {
 
   router.post('/termine/:id/absage', async (req, res) => {
     const id = z.uuid().parse(req.params.id);
-    const [termin] = await db.select().from(tabelle).where(eq(tabelle.id, id));
-    if (!termin) return void res.status(404).json({ fehler: 'Diesen Termin gibt es nicht' });
-    if (termin.organisator !== sitzung(res).ich.id)
-      return void res.status(403).json({ fehler: 'Das darf nur der Organisator' });
-    const abgesagt = await db
-      .update(tabelle)
-      .set({ abgesagtAm: uhr.jetzt() })
-      .where(and(eq(tabelle.id, id), isNull(tabelle.abgesagtAm)))
-      .returning();
-    if (abgesagt.length) aenderungen.melde('termine');
-    res.status(204).end();
+    const ich = sitzung(res).ich.id;
+    const stand = await db.transaction(async (tx) => {
+      const termin = await sperre(tx, id, 'update');
+      if (!termin) return FEHLT;
+      if (!darfOrganisieren(termin.organisator, ich)) return NUR_ORGANISATOR;
+      if (!termin.abgesagtAm)
+        await tx.update(tabelle).set({ abgesagtAm: uhr.jetzt() }).where(eq(tabelle.id, id));
+      return [204] as const;
+    });
+    beende(res, stand);
   });
 
   return router;

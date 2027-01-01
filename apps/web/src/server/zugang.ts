@@ -1,5 +1,6 @@
 import type { Codeanfrage, Einladungsstand, Ich } from '@cdp/regeln/schnittstelle';
 import { useQuery } from '@tanstack/react-query';
+import { verwirfAlle } from '@/chat/postausgang';
 import { codespeicher } from '@/geraet/codespeicher';
 import { schluesselspeicher } from '@/geraet/schluesselspeicher';
 import { abfragen, Ablehnung, frage, sende } from './anfrage';
@@ -41,6 +42,7 @@ export async function bestaetige(versuch: string, code: string) {
 /** Lädt die App danach neu, damit nichts von der Gruppe im Speicher bleibt. */
 export async function meldeAb() {
   await beende('/sitzung');
+  await verwirfAlle();
   location.assign('/');
 }
 
@@ -53,6 +55,7 @@ const beende = (pfad: string) =>
 /** Beendet die Mitgliedschaft. Anders als beim Abmelden bleibt auch der Zugang zu Altem nicht hier. */
 export async function verlasseGruppe(ich: string) {
   await beende('/ich');
+  await verwirfAlle();
   const [code] = codespeicher.alle(ich);
   if (code) codespeicher.vergiss(ich, code.kennung);
   await schluesselspeicher.leere().catch(() => {});

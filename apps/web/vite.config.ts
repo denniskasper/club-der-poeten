@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath, URL } from 'node:url';
@@ -6,6 +7,20 @@ import react from '@vitejs/plugin-react';
 import { defineConfig, type Plugin } from 'vite';
 
 const pfad = (relativ: string) => fileURLToPath(new URL(relativ, import.meta.url));
+
+/** Die Version vom Bau auf GitHub, sonst der kurze Commit. Leer, wenn es hier kein Git gibt. */
+function version() {
+  if (process.env.APP_VERSION) return process.env.APP_VERSION;
+  try {
+    return execFileSync('git', ['rev-parse', '--short', 'HEAD'], {
+      cwd: pfad('.'),
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    }).trim();
+  } catch {
+    return '';
+  }
+}
 
 /** Sagt dem Service Worker, welche Dateien zu dieser Version der App gehören. */
 const appDateien = (): Plugin => ({
@@ -30,6 +45,7 @@ const appDateien = (): Plugin => ({
 
 export default defineConfig({
   plugins: [react(), tailwindcss(), appDateien()],
+  define: { __VERSION__: JSON.stringify(version()) },
   resolve: { alias: { '@': pfad('./src') } },
   build: {
     rollupOptions: {

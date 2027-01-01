@@ -29,6 +29,15 @@ describe('Tage antippen', () => {
     ]);
   });
 
+  it('ersetzt beim festen Zeitraum den bisherigen', () => {
+    const daten = tippe('zeitraum', '2027-06-11', '2027-06-13', '2027-06-20');
+    expect(daten).toMatchObject([{ von: '2027-06-20', bis: '' }]);
+    expect(pruefeDaten(daten, 'zeitraum')).toMatch(/letzten Tag/);
+    expect(pruefeDaten(tippeAn(daten, '2027-06-22', 'zeitraum'), 'zeitraum')).toEqual([
+      { von: '2027-06-20', bis: '2027-06-22', uhrzeit: undefined },
+    ]);
+  });
+
   it('verschiebt den ersten Tag, wenn ein früherer folgt', () => {
     const daten = tippe('zeitraeume', '2027-06-13', '2027-06-11');
     expect(daten).toMatchObject([{ von: '2027-06-11', bis: '' }]);

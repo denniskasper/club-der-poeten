@@ -1,20 +1,24 @@
-import { ArrowUp } from 'lucide-react';
+import { Link } from '@tanstack/react-router';
 import { useState } from 'react';
-import { nochTageText, uhrzeit, verlaufTagText, wannText, zeitraumText } from '@cdp/regeln/datum';
+import { nochTageText, wannText, zeitraumText } from '@cdp/regeln/datum';
 import { MITGLIEDER, mitglied, useMitglieder } from '@/domain/mitglieder';
-import { kommentiere } from '@/domain/store';
-import { sageAb, schlageVor, useTermine } from '@/domain/termine';
+import { oeffne, sageAb, schlageVor, useTermine } from '@/domain/termine';
 import { SERVER_FEHLT } from '@/server/zugang';
-import { festgelegterZeitraum, rueckmeldungen, stehtZurWahl } from '@cdp/regeln/termine';
+import {
+  darfOrganisieren,
+  festgelegterZeitraum,
+  rueckmeldungen,
+  stehtZurWahl,
+} from '@cdp/regeln/termine';
 import type { Mitglied, Termin } from '@cdp/regeln/typen';
 import {
   Abstimmung,
   Antwortknoepfe,
   Bild,
-  farbeVon,
   Fehler,
   Kopf,
   Ort,
+  useSenden,
   warumNicht,
 } from './bausteine';
 import { pruefeDaten, type Eingabe } from '@cdp/regeln/kalender';
@@ -23,12 +27,13 @@ import { Datumswahl } from './Datumswahl';
 import { TerminGeld } from './Geld';
 import { useHeute } from './heute';
 import { useIch } from './ich';
+import { Kommentare } from './Kommentare';
 
 export function TerminSeite({ id }: { id: string }) {
   const ich = useIch();
   const { data: termine, isError, isFetching } = useTermine();
   useHeute();
-  // Kommt jemand dazu, fehlt eine Antwort mehr.
+  // Kommt jemand dazu, fehlt eine Antwort mehr. Geht der Organisator, dürfen alle ändern.
   useMitglieder();
   const termin = termine?.find((t) => t.id === id);
   if (!termin)
@@ -42,7 +47,8 @@ export function TerminSeite({ id }: { id: string }) {
       </>
     );
   const zeitraum = festgelegterZeitraum(termin);
-  const organisiert = termin.organisator === ich;
+  const organisator = mitglied(termin.organisator);
+  const organisiert = darfOrganisieren(organisator, ich);
   return (
     <>
       <Kopf titel={termin.art === 'ausflug' ? 'Ausflug' : 'Treffen'} />
@@ -59,9 +65,24 @@ export function TerminSeite({ id }: { id: string }) {
               )}
             </p>
           )}
-          <p className="mt-2 text-soft">
-            {organisiert ? 'Du organisierst.' : `${mitglied(termin.organisator).name} organisiert.`}
-          </p>
+          {organisiert ? (
+            <p className="mt-1 flex min-h-11 flex-wrap items-center gap-x-4 text-soft">
+              {organisator.ausgeschieden
+                ? `${organisator.name} hat die Gruppe verlassen.${termin.abgesagt ? '' : ' Ihr könnt den Termin alle ändern.'}`
+                : 'Du organisierst.'}
+              {!termin.abgesagt && (
+                <Link
+                  to="/termin/$id/aendern"
+                  params={{ id: termin.id }}
+                  className="flex min-h-11 items-center font-semibold text-accent"
+                >
+                  Termin ändern
+                </Link>
+              )}
+            </p>
+          ) : (
+            <p className="mt-2 text-soft">{organisator.name} organisiert.</p>
+          )}
           <div className="mt-3">
             <Ort termin={termin} />
           </div>
@@ -87,8 +108,19 @@ export function TerminSeite({ id }: { id: string }) {
 
           {SICHTBAR.geld && <TerminGeld termin={termin} />}
         </div>
-        {IM_TERMIN.kommentare && <Kommentare termin={termin} />}
-        {organisiert && !termin.abgesagt && <Absagen id={termin.id} />}
+        {IM_TERMIN.kommentare && <Kommentare key={termin.id} termin={termin.id} />}
+        {organisiert && !termin.abgesagt && (
+          <div className="mt-14 border-t border-line pt-4 lg:col-start-1">
+            {zeitraum && <Oeffnen termin={termin} />}
+            <Nachfrage
+              tat="Termin absagen"
+              frage="Für alle absagen? Im Chat bleibt der Termin als abgesagt sichtbar."
+              zurueck="Behalten"
+              misslungen="Der Termin ist nicht abgesagt."
+              tue={() => sageAb(termin.id)}
+            />
+          </div>
+        )}
       </div>
     </>
   );
@@ -184,105 +216,66 @@ function Vorschlag({ termin }: { termin: Termin }) {
   );
 }
 
-function Kommentare({ termin }: { termin: Termin }) {
-  const ich = useIch();
-  const [text, setText] = useState('');
+function Oeffnen({ termin }: { termin: Termin }) {
+  const abgestimmt = termin.zeitraeume.some((z) => Object.keys(z.stimmen).length > 0);
   return (
-    <section className="mt-14 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:mt-5">
-      <h2 className="mb-4 text-2xl font-bold tracking-tight">Kommentare</h2>
-      {termin.kommentare.length === 0 && (
-        <p className="text-soft">
-          Noch keine. Hier passt alles hin, was nur diesen Termin betrifft.
-        </p>
-      )}
-      <ul className="space-y-5">
-        {termin.kommentare.map((k) => (
-          <li key={k.id} className="flex gap-2.5">
-            <Bild m={mitglied(k.von)} />
-            <div className="min-w-0">
-              <p className="flex items-baseline gap-2 text-[15px]">
-                <span className="font-bold" style={{ color: farbeVon(k.von) }}>
-                  {mitglied(k.von).name}
-                </span>
-                <span className="text-[13px] text-soft">
-                  {verlaufTagText(k.zeit)}, {uhrzeit(k.zeit)}
-                </span>
-              </p>
-              <p className="text-[17px] leading-[1.45] wrap-anywhere">{k.text}</p>
-            </div>
-          </li>
-        ))}
-      </ul>
-      <form
-        className="mt-5 flex gap-2"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (!text.trim()) return;
-          kommentiere(termin.id, ich, text.trim());
-          setText('');
-        }}
-      >
-        <input
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          placeholder="Kommentar"
-          aria-label="Kommentar"
-          className="h-11 min-w-0 flex-1 rounded-full bg-surface px-4 placeholder:text-soft"
-        />
-        <button
-          disabled={!text.trim()}
-          aria-label="Kommentar senden"
-          className="grid size-11 shrink-0 place-items-center rounded-full bg-accent text-on-accent disabled:opacity-35"
-        >
-          <ArrowUp size={20} />
-        </button>
-      </form>
-    </section>
+    <Nachfrage
+      tat={abgestimmt ? 'Abstimmung wieder öffnen' : 'Abstimmung öffnen'}
+      frage={
+        abgestimmt
+          ? 'Das Datum steht dann nicht mehr fest. Die Stimmen bleiben, Zu- und Absagen verfallen.'
+          : 'Das Datum steht dann nicht mehr fest, und alle können andere vorschlagen. Zu- und Absagen verfallen.'
+      }
+      zurueck="Abbrechen"
+      misslungen="Die Abstimmung ist nicht offen."
+      tue={() => oeffne(termin.id)}
+    />
   );
 }
 
-function Absagen({ id }: { id: string }) {
+/** Ein Knopf für etwas, das alle betrifft. Vorher sagt er, was es bedeutet. */
+function Nachfrage({
+  tat,
+  frage,
+  zurueck,
+  misslungen,
+  tue,
+}: {
+  tat: string;
+  frage: string;
+  zurueck: string;
+  /** Was nicht geklappt hat, als Satz vor dem Grund. */
+  misslungen: string;
+  tue: () => Promise<void>;
+}) {
   const [sicher, setSicher] = useState(false);
-  const [laeuft, setLaeuft] = useState(false);
-  const [fehler, setFehler] = useState(false);
+  const { laeuft, fehler, sende } = useSenden();
 
-  async function absagen() {
-    setLaeuft(true);
-    setFehler(false);
-    try {
-      await sageAb(id);
-    } catch {
-      setFehler(true);
-    } finally {
-      setLaeuft(false);
-    }
-  }
-
+  if (!sicher)
+    return (
+      <button className="block h-11 font-semibold text-soft" onClick={() => setSicher(true)}>
+        {tat}
+      </button>
+    );
   return (
-    <div className="mt-14 border-t border-line pt-4 lg:col-start-1">
-      {sicher ? (
-        <>
-          <p className="mb-3">Für alle absagen? Im Chat bleibt der Termin als abgesagt sichtbar.</p>
-          <div className="flex gap-2">
-            <button
-              disabled={laeuft}
-              className="h-12 flex-1 rounded-full bg-ink font-semibold text-ground disabled:opacity-60"
-              onClick={() => void absagen()}
-            >
-              Termin absagen
-            </button>
-            <button className="h-12 px-4 font-semibold text-soft" onClick={() => setSicher(false)}>
-              Behalten
-            </button>
-          </div>
-          {fehler && (
-            <Fehler className="mt-3">Der Termin ist nicht abgesagt. {SERVER_FEHLT}</Fehler>
-          )}
-        </>
-      ) : (
-        <button className="h-11 font-semibold text-soft" onClick={() => setSicher(true)}>
-          Termin absagen
+    <div className="py-3">
+      <p className="mb-3 max-w-prose">{frage}</p>
+      <div className="flex gap-2">
+        <button
+          disabled={laeuft}
+          className="h-12 flex-1 rounded-full bg-ink font-semibold text-ground disabled:opacity-60"
+          onClick={() => void sende(tue)}
+        >
+          {tat}
         </button>
+        <button className="h-12 px-4 font-semibold text-soft" onClick={() => setSicher(false)}>
+          {zurueck}
+        </button>
+      </div>
+      {fehler && (
+        <Fehler className="mt-3">
+          {misslungen} {fehler}
+        </Fehler>
       )}
     </div>
   );

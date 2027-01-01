@@ -4,6 +4,8 @@ import { expect, GAST, test } from './hilfe';
 
 // Hier spielen bis zu drei Geräte mit, und jedes meldet sich erst an.
 test.describe.configure({ timeout: 90_000 });
+// Was eine Seite über den Service Worker holt, sieht `page.route` nicht immer.
+test.use({ serviceWorkers: 'block' });
 
 const TITEL_OHNE = 'Dieses Gerät kann den Chat noch nicht lesen';
 const verlauf = (page: Page) => page.getByRole('log', { name: 'Chat' });
@@ -247,6 +249,8 @@ test('der Verlauf zeigt Tage, Namen und Uhrzeiten und fasst Aufeinanderfolgendes
   await schreibeUndWarte(tarek, 'Drei');
   await um(0, '09:15');
   await schreibeUndWarte(page, 'Vier');
+  // Erst danach steht dort die Zeit des Servers.
+  await expect(verlauf(page).getByText('Wird gesendet')).toHaveCount(0);
 
   // Name und Uhrzeit stehen nur am Anfang eines Blocks, der nach zehn Minuten endet.
   const zeilen = (await verlauf(page).innerText()).split('\n').filter((z) => z.trim());
@@ -283,6 +287,8 @@ test('ein fremder Code und eine gesperrte Kamera erklären, was zu tun ist', asy
     stand = { ...r.request().postDataJSON(), gesperrt: false, vorherige: [], geraet };
     await r.fulfill({ status: 204 });
   });
+  // Sonst schiebt der Hinweis auf die fehlende Verbindung den Code weg, während er fotografiert wird.
+  await fremder.routeWebSocket('**/api/ws', () => {});
   await fremder.goto('/geraet');
   await expect(qrCode(fremder)).toBeVisible();
   await halteVor(tarek, await fotografiere(qrCode(fremder)));
@@ -302,27 +308,6 @@ test('ein fremder Code und eine gesperrte Kamera erklären, was zu tun ist', asy
   await expect(gesperrt.getByRole('alert')).toContainText('Erlaube');
   await expect(gesperrt.getByRole('button', { name: 'Noch einmal versuchen' })).toBeVisible();
   for (const p of [tarek, fremder, gesperrt]) await p.context().close();
-});
-
-test('was nicht gesendet wurde, bleibt im Textfeld und kommt danach nur einmal an', async ({
-  page,
-}) => {
-  await page.goto('/chat');
-  await expect(verlauf(page)).toBeVisible();
-  // Der Server speichert die Nachricht, seine Antwort geht aber verloren.
-  await page.route('**/api/nachrichten', async (r) => {
-    if (r.request().method() !== 'POST') return r.fallback();
-    await r.fetch();
-    await r.abort();
-  });
-  await schreibe(page, 'Kommt das an?');
-  await expect(page.getByRole('alert')).toContainText('nicht gesendet');
-  await expect(page.getByRole('textbox', { name: 'Nachricht' })).toHaveValue('Kommt das an?');
-  await page.unroute('**/api/nachrichten');
-  await page.getByRole('button', { name: 'Senden' }).click();
-  await expect(page.getByRole('textbox', { name: 'Nachricht' })).toHaveValue('');
-  await expect(verlauf(page).getByText('Kommt das an?')).toHaveCount(1);
-  await expect(page.getByRole('alert')).toHaveCount(0);
 });
 
 test('Neues holt niemanden weg, der weiter oben liest', async ({ page, browser, server }) => {

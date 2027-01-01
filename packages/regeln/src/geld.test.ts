@@ -79,7 +79,14 @@ describe('Betrag lesen', () => {
 
 describe('Wer bei einer Zahlung noch etwas tun muss', () => {
   const jetzt = '2026-01-10T12:00';
-  const wer = (teil: Partial<Zahlung>) =>
+  const leute = (weg?: string) =>
+    ['a', 'b', 'c'].map((id) => ({
+      id,
+      name: id,
+      kuerzel: id,
+      ...(id === weg && { ausgeschieden: true as const }),
+    }));
+  const wer = (teil: Partial<Zahlung>, weg?: string) =>
     ['a', 'b', 'c'].filter(
       (ich) =>
         zuKlaeren(
@@ -97,6 +104,7 @@ describe('Wer bei einer Zahlung noch etwas tun muss', () => {
           ],
           ich,
           jetzt,
+          leute(weg),
         ).length,
     );
   it('fragt erst den Empfänger, nach der Bestätigung niemanden', () => {
@@ -110,5 +118,13 @@ describe('Wer bei einer Zahlung noch etwas tun muss', () => {
   it('zeigt Ungeklärtes beiden, einen Teilbetrag dem Zahler', () => {
     expect(wer({ status: 'ungeklaert' })).toEqual(['a', 'b']);
     expect(wer({ status: 'teilbetrag', angekommen: 50 })).toEqual(['a']);
+  });
+  it('zeigt Unbestätigtes dem, der übrig ist, wenn die andere Person gegangen ist', () => {
+    for (const status of ['offen', 'ungeklaert', 'teilbetrag'] as const) {
+      expect(wer({ status, angekommen: 50 }, 'b')).toContain('a');
+      expect(wer({ status, angekommen: 50 }, 'a')).toContain('b');
+    }
+    expect(wer({ status: 'offen', wiederAb: '2026-01-11T12:00' }, 'a')).toEqual(['b']);
+    expect(wer({}, 'b')).toEqual([]);
   });
 });

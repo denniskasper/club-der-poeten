@@ -10,18 +10,12 @@ import {
 import { TEXT_HOECHSTENS } from '@cdp/regeln/schnittstelle';
 import { IM_CHAT } from '@/app/bereiche';
 import { mitglied } from '@/domain/mitglieder';
-import { sende } from '@/domain/store';
-import type { Foto, Nachricht } from '@cdp/regeln/typen';
-import { FOTO_FEHLER, liesFoto } from '@/foto';
-import {
-  EMOJIS,
-  loescheFuerAlle,
-  loescheFuerMich,
-  reagiere,
-  sendeText,
-  useZitierte,
-} from './nachrichten';
-import { Aufnahmeleiste } from './Sprache';
+import type { Nachricht } from '@cdp/regeln/typen';
+import { FOTO_FEHLER, verkleinere, type Bilddatei } from '@/foto';
+import { Vorschau } from './Foto';
+import { EMOJIS, loescheFuerAlle, loescheFuerMich, reagiere, useZitierte } from './nachrichten';
+import { sendeNachricht } from './postausgang';
+import { Aufnahmeleiste, halteAlleAn } from './Sprache';
 import { useAufnahme } from './useAufnahme';
 import type { Chat } from './useChat';
 
@@ -285,72 +279,86 @@ export function Eingabe({
   sendenInhalt?: ReactNode;
 }) {
   const [text, setText] = useState('');
-  const [foto, setFoto] = useState<Foto>();
+  const [foto, setFoto] = useState<Bilddatei>();
+  /** Auf dem Weg zur Vorschau: Kamera oder Auswahl ist offen, oder das Foto wird noch verkleinert. */
+  const [fotoKommt, setFotoKommt] = useState<'auswahl' | 'verkleinern'>();
+  const verkleinert = fotoKommt === 'verkleinern';
   const [fehler, setFehler] = useState('');
   const datei = useRef<HTMLInputElement>(null);
   const kamera = useRef<HTMLInputElement>(null);
   const textfeld = useRef<HTMLTextAreaElement>(null);
   const bereit = !!text.trim() || !!foto;
   const aufnahme = useAufnahme();
+  const mikrofon = useRef<HTMLButtonElement>(null);
+  const nimmtAuf = !!aufnahme.stand;
+  const nahmAuf = useRef(false);
+  useEffect(() => {
+    // Die Aufnahmeleiste ist gerade verschwunden, vielleicht mit dem Fokus.
+    if (nahmAuf.current && !nimmtAuf && document.activeElement === document.body)
+      mikrofon.current?.focus({ preventScroll: true });
+    nahmAuf.current = nimmtAuf;
+  }, [nimmtAuf]);
+  const mikrofonAn = nimmtAuf && !aufnahme.stand?.ende;
+  const { setNimmtAuf } = chat;
+  useEffect(() => {
+    // Während der Frage nach dem Mikrofon ließ sich noch etwas abspielen.
+    if (mikrofonAn) halteAlleAn();
+    setNimmtAuf(mikrofonAn);
+  }, [mikrofonAn, setNimmtAuf]);
   const hinweis = fehler || aufnahme.fehler || chat.fehler;
 
-  const [laeuft, setLaeuft] = useState(false);
-  /** Was zuletzt nicht ankam. Vielleicht fehlte nur die Antwort, dann hat der Server es schon. */
-  const gescheitert = useRef<{ id: string; text: string; antwortAuf?: string }>(undefined);
-
-  async function abschicken() {
-    if (!bereit || laeuft) return;
-    const neu = text.trim();
+  function abschicken() {
+    if (!bereit || verkleinert) return;
     const antwortAuf = chat.antwortAuf?.id;
-    const alt = gescheitert.current;
-    const id = alt?.text === neu && alt.antwortAuf === antwortAuf ? alt.id : crypto.randomUUID();
-    setLaeuft(true);
     setFehler('');
+    aufnahme.vergissFehler();
     chat.vergissFehler();
     setText('');
     chat.setAntwortAuf(undefined);
     textfeld.current?.focus();
-    try {
-      await sendeText(chat.ich, id, neu, antwortAuf);
-      gescheitert.current = undefined;
-    } catch {
-      gescheitert.current = { id, text: neu, antwortAuf };
-      chat.setAntwortAuf((a) => a ?? antwortAuf);
-      // Inzwischen Getipptes bleibt darunter stehen.
-      setText((t) => (t ? `${neu}\n${t}` : neu));
-      setFehler('Die Nachricht wurde nicht gesendet. Versuche es gleich noch einmal.');
-    } finally {
-      setLaeuft(false);
-    }
+    setFoto(undefined);
+    sendeNachricht(chat.ich, { text: text.trim(), foto, antwortAuf });
   }
 
   async function sendeAufnahme() {
     const antwortAuf = chat.antwortAuf?.id;
-    const sprache = await aufnahme.beende();
-    if (!sprache) return;
-    sende(chat.ich, { sprache, antwortAuf });
+    const ton = await aufnahme.beende();
+    if (!ton) return;
+    chat.vergissFehler();
     chat.setAntwortAuf(undefined);
+    sendeNachricht(chat.ich, { ton, antwortAuf });
+  }
+
+  function oeffne(auswahl: HTMLInputElement) {
+    setFotoKommt('auswahl');
+    auswahl.oncancel = () => setFotoKommt(undefined);
+    auswahl.click();
   }
 
   async function uebernimm(e: ChangeEvent<HTMLInputElement>) {
     const gewaehlt = e.target.files?.[0];
     e.target.value = '';
-    if (!gewaehlt) return;
+    if (!gewaehlt) return setFotoKommt(undefined);
+    setFotoKommt('verkleinern');
     try {
-      setFoto(await liesFoto(gewaehlt, 'Gesendetes Foto'));
+      setFoto(await verkleinere(gewaehlt));
       setFehler('');
+      // Mit Tastatur geht es beim Text weiter. Am Handy verdeckte sie sonst die Vorschau.
+      if (matchMedia('(pointer: fine)').matches) textfeld.current?.focus();
     } catch {
       setFehler(FOTO_FEHLER);
+    } finally {
+      setFotoKommt(undefined);
     }
   }
 
   return (
     <form
       className={className}
-      data-entwurf={bereit || !!chat.antwortAuf || undefined}
+      data-entwurf={bereit || !!fotoKommt || !!chat.antwortAuf || undefined}
       onSubmit={(e) => {
         e.preventDefault();
-        void abschicken();
+        abschicken();
       }}
     >
       {chat.antwortAuf && (
@@ -373,17 +381,13 @@ export function Eingabe({
         </div>
       )}
       {foto && (
-        <div className="relative mb-2 w-fit">
-          <img src={foto.src} alt="Ausgewähltes Foto" className="h-24 rounded-md" />
-          <button
-            type="button"
-            className="absolute top-1 right-1 grid size-8 place-items-center rounded-full bg-black/70 text-white"
-            aria-label="Foto entfernen"
-            onClick={() => setFoto(undefined)}
-          >
-            <X size={16} />
-          </button>
-        </div>
+        <Vorschau
+          foto={foto}
+          entferne={() => {
+            setFoto(undefined);
+            textfeld.current?.focus();
+          }}
+        />
       )}
       {hinweis && (
         <p role="alert" className="pb-2 text-sm">
@@ -403,13 +407,14 @@ export function Eingabe({
         {/* Am Handy liegen die Knöpfe im Textfeld und machen beim Schreiben Platz. */}
         {IM_CHAT.fotos && (
           <div
-            className={`flex shrink-0 max-sm:absolute max-sm:right-14 max-sm:bottom-0 max-sm:transition-opacity max-sm:duration-150 sm:gap-2 ${text ? 'max-sm:invisible max-sm:opacity-0' : ''}`}
+            className={`flex shrink-0 pointer-coarse:absolute pointer-coarse:right-14 pointer-coarse:bottom-0 pointer-coarse:transition-opacity pointer-coarse:duration-150 ${text ? 'pointer-coarse:invisible pointer-coarse:opacity-0' : ''}`}
           >
             <button
               type="button"
               className={`grid size-11 shrink-0 place-items-center pointer-fine:hidden ${knopf}`}
               aria-label="Foto aufnehmen"
-              onClick={() => kamera.current?.click()}
+              disabled={verkleinert}
+              onClick={() => oeffne(kamera.current!)}
             >
               <Camera size={22} />
             </button>
@@ -417,7 +422,8 @@ export function Eingabe({
               type="button"
               className={`grid size-11 shrink-0 place-items-center ${knopf}`}
               aria-label="Foto auswählen"
-              onClick={() => datei.current?.click()}
+              disabled={verkleinert}
+              onClick={() => oeffne(datei.current!)}
             >
               <ImagePlus size={22} />
             </button>
@@ -441,24 +447,24 @@ export function Eingabe({
           maxLength={TEXT_HOECHSTENS}
           placeholder="Nachricht"
           aria-label="Nachricht"
-          className={`field-sizing-content max-h-32 min-h-11 min-w-0 flex-1 resize-none text-base outline-none placeholder:text-soft ${feld} ${text || !IM_CHAT.fotos ? '' : 'max-sm:pr-24'}`}
+          className={`field-sizing-content max-h-32 min-h-11 min-w-0 flex-1 resize-none text-base outline-none placeholder:text-soft ${feld} ${text || !IM_CHAT.fotos ? '' : 'pointer-coarse:pr-24'}`}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
             // Am Handy macht Enter eine neue Zeile, gesendet wird mit dem Knopf.
             const tastatur = matchMedia('(pointer: fine)').matches;
             if (e.key === 'Enter' && !e.shiftKey && tastatur && !e.nativeEvent.isComposing) {
               e.preventDefault();
-              void abschicken();
+              abschicken();
             }
           }}
         />
         {/* Ohne Text gibt es nichts zu senden, dann nimmt derselbe Platz auf. */}
-        {bereit || !IM_CHAT.sprache ? (
+        {bereit || verkleinert || !IM_CHAT.sprache ? (
           <button
             key="senden"
             type="submit"
             aria-label="Senden"
-            disabled={!bereit}
+            disabled={!bereit || verkleinert}
             className={`grid h-11 min-w-11 shrink-0 place-items-center disabled:opacity-40 ${senden}`}
           >
             {sendenInhalt}
@@ -466,11 +472,14 @@ export function Eingabe({
         ) : (
           <button
             key="aufnehmen"
+            ref={mikrofon}
             type="button"
             aria-label="Sprachnachricht aufnehmen"
             className={`grid h-11 min-w-11 shrink-0 place-items-center ${senden}`}
             onClick={() => {
               setFehler('');
+              chat.vergissFehler();
+              halteAlleAn();
               void aufnahme.starte();
             }}
           >
