@@ -120,6 +120,7 @@ test('nach „Noch nicht da“ fragt die App in zwei Tagen wieder', async ({
   await expect(kasten(page)).toContainText('15,00 € von Tarek sind noch nicht da.');
   await expect(kasten(page)).toContainText('Nächste Nachfrage: Dienstag, 6. Mai, 12:00');
   await expect(geld(page, 'Geld')).toBeVisible();
+  await expect(tarek.getByText('Bei Merle ist das Geld noch nicht da.')).toBeVisible();
   // Vorher geht trotzdem jede Antwort, auch noch einmal dieselbe.
   await knopf(kasten(page), 'Andere Antwort').click();
   await expect(kasten(page)).toContainText('Ist das Geld da?');

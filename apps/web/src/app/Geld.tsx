@@ -174,8 +174,10 @@ function MeineSchuld({ schuld, wartet }: { schuld: Schuld; wartet?: Zahlung }) {
       </div>
       {wartet?.status === 'offen' && schuld.von === ich && (
         <p className="mt-1 pl-12 text-[15px] text-soft">
-          {euroText(wartet.betrag)} {wegText(wartet)} eingetragen. {gegenueber.name} muss noch
-          bestätigen.
+          {euroText(wartet.betrag)} {wegText(wartet)} eingetragen.{' '}
+          {wartet.wiederAb
+            ? `Bei ${gegenueber.name} ist das Geld noch nicht da.`
+            : `${gegenueber.name} muss noch bestätigen.`}
         </p>
       )}
       {offen && !wartet && <Begleichen schuld={schuld} schliesse={() => setOffen(false)} />}
