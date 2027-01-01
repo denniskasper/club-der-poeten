@@ -1,0 +1,15 @@
+import { neuesFach } from './fach';
+
+/**
+ * Fotos ungesendeter Nachrichten, verschlüsselt wie für den Server. In `localStorage` ist für sie
+ * kein Platz. Die Datenbank ist eine eigene, damit die der Schlüssel bleibt, wie sie ist.
+ */
+const mitFach = neuesFach('club-der-poeten-ungesendet', 'fotos');
+
+export const fotoablage = {
+  kennungen: () => mitFach('readonly', (fach) => fach.getAllKeys()) as Promise<string[]>,
+  lies: (id: string) =>
+    mitFach<Uint8Array<ArrayBuffer> | undefined>('readonly', (fach) => fach.get(id)),
+  bewahre: (id: string, geheim: Uint8Array) => mitFach('readwrite', (fach) => fach.put(geheim, id)),
+  vergiss: (id: string) => mitFach('readwrite', (fach) => fach.delete(id)),
+};

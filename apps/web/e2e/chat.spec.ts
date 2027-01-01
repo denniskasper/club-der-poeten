@@ -4,6 +4,8 @@ import { expect, GAST, test } from './hilfe';
 
 // Hier spielen bis zu drei Geräte mit, und jedes meldet sich erst an.
 test.describe.configure({ timeout: 90_000 });
+// Was eine Seite über den Service Worker holt, sieht `page.route` nicht immer.
+test.use({ serviceWorkers: 'block' });
 
 const TITEL_OHNE = 'Dieses Gerät kann den Chat noch nicht lesen';
 const verlauf = (page: Page) => page.getByRole('log', { name: 'Chat' });
@@ -247,6 +249,8 @@ test('der Verlauf zeigt Tage, Namen und Uhrzeiten und fasst Aufeinanderfolgendes
   await schreibeUndWarte(tarek, 'Drei');
   await um(0, '09:15');
   await schreibeUndWarte(page, 'Vier');
+  // Erst danach steht dort die Zeit des Servers.
+  await expect(verlauf(page).getByText('Wird gesendet')).toHaveCount(0);
 
   // Name und Uhrzeit stehen nur am Anfang eines Blocks, der nach zehn Minuten endet.
   const zeilen = (await verlauf(page).innerText()).split('\n').filter((z) => z.trim());

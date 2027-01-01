@@ -1,5 +1,5 @@
 // Was App und Server einander schicken.
-import type { Mitglied, MitgliedId, Termin } from './typen.ts';
+import type { Ausgabe, Mitglied, MitgliedId, NeuesDatum, Termin } from './typen.ts';
 
 /** Jeder Bereich der App lädt seine Daten für sich. */
 export type Bereich =
@@ -81,12 +81,16 @@ export interface GesendeteNachricht {
   /** ISO 8601 in UTC. */
   zeit: string;
   /**
-   * Fehlt bei einer Terminkarte und wenn die Nachricht gelöscht ist, für alle oder nur für das
-   * fragende Mitglied.
+   * Fehlt bei Terminkarte und Ausgabe und wenn die Nachricht gelöscht ist, für alle oder nur für
+   * das fragende Mitglied.
    */
   inhalt?: Verschluesselt;
   /** Gesetzt, wenn die Nachricht eine Terminkarte ist. */
   terminId?: string;
+  /** Gesetzt, wenn die Nachricht eine neue Ausgabe meldet. */
+  ausgabeId?: string;
+  /** Die Ausgabe dazu gibt es nicht mehr. */
+  ausgabeGeloescht?: true;
   antwortAuf?: string;
   reaktionen: GesendeteReaktion[];
   /** Das fragende Mitglied hat sie nur für sich gelöscht. */
@@ -117,8 +121,32 @@ export interface Ungelesen {
 }
 
 export interface Nachrichteninhalt {
+  /** Leer, wenn ein Foto allein steht. */
   text: string;
+  foto?: Fotoinhalt;
 }
+
+/**
+ * Zeigt auf eine verschlüsselte Datei auf dem Server. Er steht immer selbst in etwas
+ * Verschlüsseltem. So kann der Server keine Datei gegen eine andere tauschen.
+ */
+export interface Dateiverweis {
+  id: string;
+  /** Die Version des Schlüssels, mit dem sie sich lesen lässt. */
+  version: number;
+  /** MIME-Typ des entschlüsselten Inhalts. */
+  typ: string;
+}
+
+/** Mit Maßen, damit der Platz schon vor dem Laden feststeht. */
+export interface Fotoinhalt {
+  datei: Dateiverweis;
+  breite: number;
+  hoehe: number;
+}
+
+/** So viele Bytes darf eine verschlüsselte Datei höchstens haben. */
+export const DATEI_HOECHSTENS = 5_000_000;
 
 /**
  * Die Stelle, an die eine Nachricht beim Verschlüsseln gebunden wird. Eine Antwort gilt nur für die
@@ -143,7 +171,24 @@ export function alsReaktion(emojis: string[]): Reaktionsinhalt {
   return { emojis, fuellung: ' '.repeat(Math.max(0, 200 - bytes)) };
 }
 
-/** So lang darf der Text einer Nachricht höchstens sein, in UTF-16-Einheiten. */
+/** Ein Kommentar, wie der Server ihn kennt. Verschlüsselt ist ein `Kommentarinhalt`. */
+export interface GesendeterKommentar {
+  id: string;
+  von: MitgliedId;
+  /** ISO 8601 in UTC. */
+  zeit: string;
+  inhalt: Verschluesselt;
+}
+
+export interface Kommentarinhalt {
+  text: string;
+}
+
+/** Die Stelle, an die ein Kommentar beim Verschlüsseln gebunden wird. */
+export const stelleAmTermin = (termin: string, id: string, von: MitgliedId) =>
+  `kommentar/${termin}/${id}/${von}`;
+
+/** So lang darf der Text einer Nachricht oder eines Kommentars höchstens sein, in UTF-16-Einheiten. */
 export const TEXT_HOECHSTENS = 10_000;
 
 /** Ein Treffen mit feststehendem Datum, für `POST /api/termine`. */
@@ -156,8 +201,43 @@ export interface NeuesTreffen extends Pick<Termin, 'titel' | 'ort' | 'kartenlink
   uhrzeit: string;
 }
 
+/** Ein Termin, dessen Datum die Gruppe durch Stimmen findet, auch für `POST /api/termine`. */
+export interface NeueAbstimmung extends Pick<
+  Termin,
+  'art' | 'titel' | 'ort' | 'kartenlink' | 'notiz'
+> {
+  id: string;
+  /** Beim Treffen mindestens zwei einzelne Tage, beim Ausflug ohne Uhrzeit. */
+  zeitraeume: NeuesDatum[];
+}
+
 /** So lang dürfen die Angaben zu einem Termin höchstens sein, in UTF-16-Einheiten. */
 export const TERMIN_HOECHSTENS = { titel: 100, ort: 200, kartenlink: 2000, notiz: 2000 };
+
+/** Eine Ausgabe für `POST /api/ausgaben`. Verschlüsselt ist ein `Ausgabeninhalt`. */
+export interface NeueAusgabe extends Pick<Ausgabe, 'betrag' | 'bezahltVon' | 'fuer' | 'terminId'> {
+  /** Vergibt das Gerät. Doppelt Gesendetes trägt der Server nur einmal ein. */
+  id: string;
+  inhalt: Verschluesselt;
+}
+
+/** Eine Ausgabe, wie der Server sie kennt. `fuer` steht in der Reihenfolge des Beitritts. */
+export interface GesendeteAusgabe extends NeueAusgabe {
+  eingetragenVon: MitgliedId;
+  /** ISO 8601 in UTC. */
+  zeit: string;
+}
+
+export interface Ausgabeninhalt {
+  titel: string;
+}
+
+/** Die Stelle, an die der Titel einer Ausgabe beim Verschlüsseln gebunden wird. */
+export const stelleDerAusgabe = (id: string, eingetragenVon: MitgliedId) =>
+  `geld/${id}/${eingetragenVon}`;
+
+/** Der Titel in UTF-16-Einheiten, der Betrag in Cent. */
+export const AUSGABE_HOECHSTENS = { titel: 100, betrag: 10_000_000 };
 
 /**
  * Was der Server über den WebSocket schickt. Eine Änderung nennt nur den Bereich, nie den Inhalt:

@@ -48,9 +48,8 @@ async function legeAn(page: Page, titel: string, tag: string) {
 test('ein Treffen braucht Titel, Datum und Uhrzeit', async ({ page, browser, server }) => {
   await gruppe(page, browser, server);
   await page.getByRole('link', { name: 'Termin anlegen' }).click();
-  // Abstimmen und Ausflüge kommen noch.
-  await expect(knopf(page, 'Ausflug')).toHaveCount(0);
-  await expect(knopf(page, 'Datum abstimmen')).toHaveCount(0);
+  await expect(knopf(page, 'Treffen')).toHaveAttribute('aria-pressed', 'true');
+  await expect(knopf(page, 'Datum steht fest')).toHaveAttribute('aria-pressed', 'true');
 
   await knopf(page, 'Treffen anlegen').click();
   await expect(page.getByRole('alert')).toHaveText('Gib dem Termin einen Titel.');
@@ -132,6 +131,9 @@ test('die Terminkarte erscheint bei allen sofort, und man antwortet direkt darau
   const [tarek] = await gruppe(page, browser, server, 'Tarek');
   await tarek!.goto('/chat');
   await expect(verlauf(tarek!)).toBeVisible();
+  // Am Handy lässt der Hinweis darüber der Karte sonst zu wenig Platz.
+  await knopf(tarek!, 'Ich habe ihn aufbewahrt').click();
+  await expect(knopf(tarek!, 'Ich habe ihn aufbewahrt')).toHaveCount(0);
   await legeAn(page, 'Pizza essen', 'Samstag, 10. Mai');
 
   const beiTarek = karte(tarek!, 'Pizza essen');

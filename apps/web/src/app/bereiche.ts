@@ -12,7 +12,7 @@ export const SICHTBAR: Record<Bereich, boolean> = {
   chat: true,
 
   // Geld und „Ausgabe eintragen“
-  geld: false,
+  geld: true,
 
   // Profil und „Leute einladen“
   profil: true,
@@ -22,15 +22,18 @@ export const SICHTBAR: Record<Bereich, boolean> = {
 };
 
 /** Was Termine schon können. Auch hier folgt der Rest dem Prototyp. */
-export const IM_TERMIN: Record<'ausflug' | 'abstimmen' | 'kommentare', boolean> = {
-  ausflug: false,
-  // Ein Treffen mit mehreren Daten zur Wahl
-  abstimmen: false,
-  kommentare: false,
+export const IM_TERMIN: Record<'kommentare', boolean> = {
+  kommentare: true,
+};
+
+/** Was unter „Geld“ schon geht. Auch hier folgt der Rest dem Prototyp. */
+export const IM_GELD: Record<'begleichen' | 'belege', boolean> = {
+  begleichen: false,
+  belege: false,
 };
 
 /** Was der Chat schon kann. Der Rest folgt dem Prototyp, ist aber noch nicht mit dem Server verbunden. */
 export const IM_CHAT: Record<'fotos' | 'sprache', boolean> = {
-  fotos: false,
+  fotos: true,
   sprache: false,
 };

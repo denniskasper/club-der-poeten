@@ -22,9 +22,9 @@ it('verweigert die Testuhr im Betrieb', () => {
   );
 });
 
-it('verlangt im Betrieb einen Postausgang und verweigert die Testpost', () => {
+it('verlangt im Betrieb einen Postausgang und einen Ordner für Dateien und verweigert die Testpost', () => {
   const lies = () => liesEinstellungen({ DATABASE_URL, NODE_ENV: 'production', TESTPOST: 'an' });
-  for (const name of ['TESTPOST', 'MAIL_URL', 'MAIL_VON']) expect(lies).toThrow(name);
+  for (const name of ['TESTPOST', 'MAIL_URL', 'MAIL_VON', 'DATEIEN']) expect(lies).toThrow(name);
 });
 
 it.each(['irgendwer', '10.0.0.0/33', '0.0.0.0/0', '10.0.0.1,', '10.0.0.1/8/8'])(

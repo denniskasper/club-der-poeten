@@ -3,8 +3,10 @@ import {
   alsZugangscode,
   ausZugangscode,
   entschluessle,
+  entschluessleDatei,
   neuerSchluessel,
   verschluessle,
+  verschluessleDatei,
 } from './verschluesselung.ts';
 
 it('macht Inhalte nur mit demselben Schlüssel wieder lesbar und nennt dessen Version', async () => {
@@ -30,6 +32,19 @@ it('bemerkt, wenn ein Inhalt an eine andere Stelle verschoben oder verändert wu
   await expect(entschluessle(schluessel, 'chat/1/tarek', v)).rejects.toThrow();
   const daten = (v.daten[0] === 'A' ? 'B' : 'A') + v.daten.slice(1);
   await expect(entschluessle(schluessel, 'chat/1/merle', { ...v, daten })).rejects.toThrow();
+});
+
+it('verschlüsselt Dateien Byte für Byte und bindet sie an ihre Kennung', async () => {
+  const schluessel = neuerSchluessel(1);
+  const bytes = Uint8Array.from({ length: 70_000 }, (_, i) => (i * 7) % 256);
+  const geheim = await verschluessleDatei(schluessel, 'eins', bytes);
+  expect(Buffer.from(geheim).includes(Buffer.from(bytes.slice(0, 16)))).toBe(false);
+  expect(await entschluessleDatei(schluessel, 'eins', geheim)).toEqual(bytes);
+  // Der Server kann weder Dateien vertauschen noch eine verändern.
+  await expect(entschluessleDatei(schluessel, 'zwei', geheim)).rejects.toThrow();
+  await expect(entschluessleDatei(neuerSchluessel(1), 'eins', geheim)).rejects.toThrow();
+  geheim[500]! ^= 1;
+  await expect(entschluessleDatei(schluessel, 'eins', geheim)).rejects.toThrow();
 });
 
 it('überträgt den Schlüssel im QR-Code und erkennt fremde Codes', () => {

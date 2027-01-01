@@ -3,6 +3,8 @@ import type { Page } from '@playwright/test';
 import { expect, GAST, test } from './hilfe';
 
 test.describe.configure({ timeout: 60_000 });
+// Was eine Seite über den Service Worker holt, sieht `page.route` nicht immer.
+test.use({ serviceWorkers: 'block' });
 
 const verlauf = (page: Page) => page.getByRole('log', { name: 'Chat' });
 const nachricht = (page: Page, text: string) => verlauf(page).getByText(text, { exact: true });
@@ -162,6 +164,37 @@ test('wird der Verlauf gleich nach dem Scrollen niedriger, bleibt man trotzdem a
   await server.meldeAlles();
   await expect(nachricht(page, 'Ganz neu')).toBeInViewport({ ratio: 1 });
 });
+
+for (const was of ['zeichnet sich der Chat neu', 'wird der Verlauf niedriger'])
+  test(`${was}, während man ans Ende scrollt, kommt man trotzdem an`, async ({ page, server }) => {
+    const schluessel = await oeffneChat(page);
+    await page.route('**/api/nachrichten', (r) =>
+      r.request().method() === 'POST' ? r.abort() : r.fallback(),
+    );
+    await schreibe(page, 'Liegt noch hier');
+    await expect(verlauf(page).getByText('Nicht gesendet')).toBeVisible();
+    await server.schreibeAls('Jonte', schluessel, viele(150));
+    await page.reload();
+    await expect(linie(page)).toBeInViewport();
+    await expect(verlauf(page).getByText('Nicht gesendet')).toBeAttached();
+    await page.waitForTimeout(500);
+    // Beides geschieht, bevor das Scroll-Ereignis kommt.
+    await verlauf(page).evaluate((el, neu) => {
+      el.scrollTop = el.scrollHeight;
+      if (neu) {
+        const knoepfe = [...el.querySelectorAll('button')];
+        knoepfe.find((k) => k.textContent === 'Verwerfen')!.click();
+      } else {
+        const hinweis = document.createElement('div');
+        hinweis.style.cssText = 'height: 150px; flex-shrink: 0';
+        el.before(hinweis);
+      }
+    }, was.includes('neu'));
+    const bisEnde = () =>
+      verlauf(page).evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight);
+    await expect.poll(bisEnde).toBeLessThanOrEqual(1);
+    await allesGelesen(page);
+  });
 
 test('was in einem anderen Tab ankommt, ist ungelesen, bis man zurückkommt', async ({
   page,
@@ -358,6 +391,52 @@ test('was nicht gesendet wurde, ist markiert, übersteht ein Neuladen und kommt 
   await expect(nachricht(page, 'Kommt das an?')).toHaveCount(1);
   await expect(verlauf(page).getByText('Nicht gesendet')).toHaveCount(0);
 });
+
+for (const weg of ['Neustart', 'Seitenwechsel'] as const)
+  test(`Ungesendetes springt nach einem ${weg} nicht ans Ende und macht nichts gelesen`, async ({
+    page,
+    server,
+  }) => {
+    const schluessel = await oeffneChat(page);
+    await page.route('**/api/nachrichten', (r) =>
+      r.request().method() === 'POST' ? r.abort() : r.fallback(),
+    );
+    await schreibe(page, 'Liegt noch hier');
+    await expect(verlauf(page).getByText('Nicht gesendet')).toBeVisible();
+    await page.getByRole('textbox', { name: 'Nachricht' }).blur();
+    if (weg === 'Neustart') {
+      await page.goto('about:blank');
+      // Der Chat steht schon an der Trennlinie, wenn die Nachricht vom Gerät dazukommt.
+      await page.addInitScript(() => {
+        const echt = crypto.subtle.decrypt.bind(crypto.subtle);
+        crypto.subtle.decrypt = async (verfahren, ...rest) => {
+          const stelle = new TextDecoder().decode((verfahren as AesGcmParams).additionalData);
+          const liegt = Object.keys(localStorage).some(
+            (name) => name.startsWith('ungesendet/') && stelle.includes(name.split('/')[2]!),
+          );
+          if (liegt) await new Promise((fertig) => setTimeout(fertig, 1500));
+          return echt(verfahren, ...rest);
+        };
+      });
+    } else await startLink(page).click();
+    await server.schreibeAls('Jonte', schluessel, viele(150));
+    if (weg === 'Neustart') await page.goto('/chat');
+    else {
+      await server.meldeAlles();
+      await expect(page).toHaveTitle('(150) Club der Poeten');
+      await chatLink(page).click();
+    }
+    await expect(linie(page)).toHaveText('150 neue Nachrichten');
+    await expect(nachricht(page, 'Liegt noch hier')).toBeAttached();
+    await page.waitForTimeout(500);
+    await expect(nachricht(page, 'Nachricht 1')).toBeInViewport();
+    await expect(page).toHaveTitle('(150) Club der Poeten');
+    expect((await (await page.request.get('/api/gelesen')).json()).anzahl).toBe(150);
+
+    // Wer jetzt wirklich schreibt, landet am Ende.
+    await schreibe(page, 'Gerade geschrieben');
+    await expect(nachricht(page, 'Gerade geschrieben')).toBeInViewport();
+  });
 
 test('eine nicht gesendete Antwort weiß auch nach dem Neuladen, worauf sie antwortet', async ({
   page,

@@ -9,6 +9,7 @@ import { and, asc, count, desc, eq, gt, gte, lt, min, ne, sql } from 'drizzle-or
 import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
 import {
+  ausgaben,
   mitglieder,
   nachrichten as tabelle,
   reaktionen,
@@ -24,6 +25,8 @@ const Neu = z.strictObject({
   id: z.uuid(),
   inhalt: Verschluesselt(60_000),
   antwortAuf: z.uuid().optional(),
+  /** Schon hochgeladen, siehe `dateien.ts`. */
+  datei: z.uuid().optional(),
 });
 
 const Teil = z.strictObject({ vor: z.uuid().optional(), ab: z.uuid().optional() });
@@ -32,7 +35,7 @@ const Gelesen = z.strictObject({ bis: z.uuid() });
 const Reaktion = z.strictObject({ inhalt: Verschluesselt(1000) });
 
 /** Speichert und verteilt Nachrichten, ohne sie lesen zu können. */
-export function chat({ db, uhr, aenderungen }: Dienste) {
+export function chat({ db, uhr, aenderungen, dateien }: Dienste) {
   const router = Router();
 
   const kennt = async (version: number) =>
@@ -53,6 +56,9 @@ export function chat({ db, uhr, aenderungen }: Dienste) {
         version: tabelle.version,
         daten: tabelle.daten,
         termin: tabelle.termin,
+        ausgabe: tabelle.ausgabe,
+        ausgabeGeloescht: sql<boolean>`EXISTS (
+          SELECT FROM ${ausgaben} a WHERE a.id = ${tabelle}.ausgabe AND a.daten IS NULL)`,
         reaktionen: sql<GesendeteReaktion[]>`(
           SELECT coalesce(json_agg(json_build_object('von', r.von, 'inhalt',
             json_build_object('version', r.version, 'daten', r.daten))
@@ -70,6 +76,8 @@ export function chat({ db, uhr, aenderungen }: Dienste) {
       ...rest,
       ...(version && daten && { inhalt: { version, daten } }),
       ...(n.termin && { terminId: n.termin }),
+      ...(n.ausgabe && { ausgabeId: n.ausgabe }),
+      ...(n.ausgabeGeloescht && { ausgabeGeloescht: true }),
       ...(n.antwortAuf && { antwortAuf: n.antwortAuf }),
       reaktionen: n.reaktionen,
     };
@@ -175,17 +183,30 @@ export function chat({ db, uhr, aenderungen }: Dienste) {
   });
 
   router.post('/nachrichten', async (req, res) => {
-    const { id, inhalt, antwortAuf } = Neu.parse(req.body);
+    const { id, inhalt, antwortAuf, datei } = Neu.parse(req.body);
     const von = sitzung(res).ich.id;
     if (!(await kennt(inhalt.version)))
       return void res.status(409).json({ fehler: 'Diesen Schlüssel gibt es nicht' });
     if (antwortAuf && !(await db.$count(tabelle, eq(tabelle.id, antwortAuf))))
       return void res.status(409).json({ fehler: 'Die Nachricht dazu gibt es nicht' });
-    const { rowCount } = await db
-      .insert(tabelle)
-      .values({ id, von, zeit: uhr.jetzt(), antwortAuf, ...inhalt })
-      .onConflictDoNothing();
-    if (rowCount) aenderungen.melde('chat');
+    const stand = await db.transaction(async (tx) => {
+      const { rowCount } = await tx
+        .insert(tabelle)
+        .values({ id, von, zeit: uhr.jetzt(), antwortAuf, ...inhalt })
+        .onConflictDoNothing();
+      if (!rowCount) return 'schon da';
+      if (datei) {
+        if (!(await dateien.benutze(tx, datei, von))) {
+          await tx.delete(tabelle).where(eq(tabelle.id, id));
+          return 'ohne Datei';
+        }
+        await tx.update(tabelle).set({ datei }).where(eq(tabelle.id, id));
+      }
+      return 'neu';
+    });
+    if (stand === 'ohne Datei')
+      return void res.status(409).json({ fehler: 'Diese Datei gibt es nicht' });
+    if (stand === 'neu') aenderungen.melde('chat');
     // Kam die Antwort beim ersten Mal nicht an, schickt das Gerät dieselbe Nachricht noch einmal.
     const [gespeichert] = await fuer(von).where(eq(tabelle.id, id));
     if (gespeichert?.von !== von)
@@ -206,6 +227,7 @@ export function chat({ db, uhr, aenderungen }: Dienste) {
       const [n] = await tx.select().from(tabelle).where(eq(tabelle.id, nachricht)).for('share');
       if (!n) return 'unbekannt';
       if (n.termin) return 'termin';
+      if (n.ausgabe) return 'ausgabe';
       if (!n.daten) return 'geloescht';
       await tx
         .insert(reaktionen)
@@ -216,6 +238,8 @@ export function chat({ db, uhr, aenderungen }: Dienste) {
     if (stand === 'unbekannt') return unbekannt(res);
     if (stand === 'termin')
       return void res.status(409).json({ fehler: 'Auf eine Terminkarte reagiert niemand' });
+    if (stand === 'ausgabe')
+      return void res.status(409).json({ fehler: 'Auf eine Ausgabe reagiert niemand' });
     if (stand === 'geloescht')
       return void res.status(409).json({ fehler: 'Diese Nachricht ist gelöscht' });
     aenderungen.melde('chat');
@@ -242,10 +266,13 @@ export function chat({ db, uhr, aenderungen }: Dienste) {
     // Die Karte gehört zum Termin. Den sagt man ab.
     if (n.termin)
       return void res.status(409).json({ fehler: 'Eine Terminkarte lässt sich nicht löschen' });
+    if (n.ausgabe)
+      return void res.status(409).json({ fehler: 'Lösche stattdessen die Ausgabe unter Geld' });
     await db.transaction(async (tx) => {
-      const leer = { version: null, daten: null, antwortAuf: null };
+      const leer = { version: null, daten: null, antwortAuf: null, datei: null };
       await tx.update(tabelle).set(leer).where(eq(tabelle.id, id));
       await tx.delete(reaktionen).where(eq(reaktionen.nachricht, id));
+      if (n.datei) await dateien.loesche(tx, n.datei);
     });
     aenderungen.melde('chat');
     res.status(204).end();

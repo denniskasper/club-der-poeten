@@ -71,6 +71,21 @@ export const schluessel = pgTable('schluessel', {
   seit: timestamp({ withTimezone: true }).notNull(),
 });
 
+/** Verschlüsselte Dateien. Der Inhalt liegt im Ordner `DATEIEN`, benannt nach der Kennung. */
+export const dateien = pgTable('dateien', {
+  /** Vergibt das Gerät. Sie ist mit verschlüsselt. */
+  id: uuid().primaryKey(),
+  von: uuid()
+    .notNull()
+    .references(() => mitglieder.id),
+  version: integer()
+    .notNull()
+    .references(() => schluessel.version),
+  zeit: timestamp({ withTimezone: true }).notNull(),
+  /** Ob sie zu einem Inhalt gehört. Sonst verschwindet sie nach einem Tag. */
+  benutzt: boolean().notNull().default(false),
+});
+
 export const nachrichten = pgTable('nachrichten', {
   /** Vergibt das Gerät. Sie ist mit verschlüsselt, und doppelt Gesendetes fällt daran auf. */
   id: uuid().primaryKey(),
@@ -81,12 +96,18 @@ export const nachrichten = pgTable('nachrichten', {
     .references(() => mitglieder.id),
   zeit: timestamp({ withTimezone: true }).notNull(),
   antwortAuf: uuid('antwort_auf').references((): AnyPgColumn => nachrichten.id),
-  /** Beides fehlt bei einer Terminkarte und sobald die Nachricht für alle gelöscht ist. */
+  /** Beides fehlt bei Terminkarte und Ausgabe und sobald die Nachricht für alle gelöscht ist. */
   version: integer().references(() => schluessel.version),
   /** Verschlüsselt, siehe `Verschluesselt`. */
   daten: text(),
+  /** Was zur Nachricht gehört, etwa ein Foto. Fehlt, sobald sie für alle gelöscht ist. */
+  datei: uuid()
+    .unique()
+    .references(() => dateien.id),
   /** Gesetzt, wenn die Nachricht eine Terminkarte ist. */
   termin: uuid().references(() => termine.id),
+  /** Gesetzt, wenn die Nachricht eine neue Ausgabe meldet. */
+  ausgabe: uuid().references(() => ausgaben.id),
 });
 
 /** Eine Zeile je Mitglied, mit allen seinen Emojis zu dieser Nachricht. */
@@ -158,6 +179,21 @@ export const zeitraeume = pgTable(
   ],
 );
 
+/** Fehlt eine Zeile, ist die Antwort offen. */
+export const stimmen = pgTable(
+  'stimmen',
+  {
+    zeitraum: uuid()
+      .notNull()
+      .references(() => zeitraeume.id),
+    mitglied: uuid()
+      .notNull()
+      .references(() => mitglieder.id),
+    stimme: text({ enum: ['ja', 'zurNot', 'nein'] }).notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.zeitraum, t.mitglied] })],
+);
+
 /** Ausdrücklich gegebene Zu- und Absagen. */
 export const antworten = pgTable(
   'antworten',
@@ -172,6 +208,59 @@ export const antworten = pgTable(
   },
   (t) => [primaryKey({ columns: [t.termin, t.mitglied] })],
 );
+
+export const ausgaben = pgTable('ausgaben', {
+  /** Vergibt das Gerät. Sie ist mit verschlüsselt, und doppelt Gesendetes fällt daran auf. */
+  id: uuid().primaryKey(),
+  /** In Cent. */
+  betrag: integer().notNull(),
+  bezahltVon: uuid('bezahlt_von')
+    .notNull()
+    .references(() => mitglieder.id),
+  termin: uuid().references(() => termine.id),
+  eingetragenVon: uuid('eingetragen_von')
+    .notNull()
+    .references(() => mitglieder.id),
+  zeit: timestamp({ withTimezone: true }).notNull(),
+  /** Der Titel. Beides fehlt, sobald die Ausgabe gelöscht ist. */
+  version: integer().references(() => schluessel.version),
+  /** Verschlüsselt, siehe `Verschluesselt`. */
+  daten: text(),
+});
+
+/** Unter wem eine Ausgabe geteilt wird. Wie viel jeder trägt, sagen die gemeinsamen Regeln. */
+export const beteiligte = pgTable(
+  'beteiligte',
+  {
+    ausgabe: uuid()
+      .notNull()
+      .references(() => ausgaben.id),
+    mitglied: uuid()
+      .notNull()
+      .references(() => mitglieder.id),
+  },
+  (t) => [primaryKey({ columns: [t.ausgabe, t.mitglied] })],
+);
+
+/** Was zu einem Termin gesagt wird. Im Chat erscheint davon nur die Anzahl. */
+export const kommentare = pgTable('kommentare', {
+  /** Vergibt das Gerät. Sie ist mit verschlüsselt, und doppelt Gesendetes fällt daran auf. */
+  id: uuid().primaryKey(),
+  /** Die Reihenfolge am Termin. */
+  nummer: bigint({ mode: 'number' }).generatedAlwaysAsIdentity().notNull().unique(),
+  termin: uuid()
+    .notNull()
+    .references(() => termine.id),
+  von: uuid()
+    .notNull()
+    .references(() => mitglieder.id),
+  zeit: timestamp({ withTimezone: true }).notNull(),
+  version: integer()
+    .notNull()
+    .references(() => schluessel.version),
+  /** Verschlüsselt, siehe `Verschluesselt`. */
+  daten: text().notNull(),
+});
 
 /** Höchstens eine je Mitglied. Ein neuer Wiederherstellungscode ersetzt sie. */
 export const wiederherstellungen = pgTable('wiederherstellungen', {

@@ -16,6 +16,7 @@ import { entschluessle, verschluessle, type Gruppenschluessel } from '@cdp/regel
 import { useQuery } from '@tanstack/react-query';
 import { schluesselspeicher } from '@/geraet/schluesselspeicher';
 import { abfragen, frage, sende, zeitgrenze } from '@/server/anfrage';
+import { vergissDatei } from '@/server/dateien';
 import { aktuellerSchluessel } from '@/server/schluessel';
 
 /** Der geladene Teil des Verlaufs. Er reicht immer bis zur neuesten Nachricht. */
@@ -36,7 +37,7 @@ export const EMOJIS = ['👍', '❤️', '😂', '😍', '😮', '🎉'];
 const gelesen = new Map<string, { daten: string; klar: unknown }>();
 
 /** `undefined`, wenn dieses Gerät den Inhalt nicht lesen kann. */
-async function lies<T>(
+export async function lies<T>(
   schluessel: Gruppenschluessel[],
   stelle: string,
   inhalt: Verschluesselt,
@@ -51,6 +52,16 @@ async function lies<T>(
     return klar;
   } catch {
     return;
+  }
+}
+
+/** Gelöschtes bleibt auch nicht im Speicher dieses Geräts, ebenso wenig ein Foto darin. */
+function vergiss(anfang: string) {
+  for (const [stelle, { klar }] of gelesen) {
+    if (!stelle.startsWith(anfang)) continue;
+    gelesen.delete(stelle);
+    const { foto } = klar as Partial<Nachrichteninhalt>;
+    if (foto) vergissDatei(foto.datei.id);
   }
 }
 
@@ -73,13 +84,15 @@ async function alsNachricht(
   schluessel: Gruppenschluessel[],
   gesendet: GesendeteNachricht,
 ): Promise<Nachricht> {
-  const { id, von, zeit, inhalt, antwortAuf, terminId, versteckt } = gesendet;
+  const { id, von, zeit, inhalt, antwortAuf, terminId, ausgabeId, versteckt } = gesendet;
   const n = { id, von, zeit: zeitIso(new Date(zeit)), reaktionen: {} };
   if (terminId) return { ...n, terminId };
+  if (ausgabeId) {
+    if (gesendet.ausgabeGeloescht) vergiss(`geld/${ausgabeId}/`);
+    return { ...n, ausgabeId, geloescht: gesendet.ausgabeGeloescht };
+  }
   if (!inhalt) {
-    // Gelöschtes bleibt auch nicht im Speicher dieses Geräts.
-    for (const stelle of gelesen.keys())
-      if (stelle.startsWith(`chat/${id}/`)) gelesen.delete(stelle);
+    vergiss(`chat/${id}/`);
     return { ...n, geloescht: true, versteckt };
   }
   const stelle = stelleImChat(id, von, antwortAuf);
@@ -88,7 +101,7 @@ async function alsNachricht(
     ...n,
     antwortAuf,
     reaktionen: await liesReaktionen(schluessel, gesendet),
-    ...(klar ? { text: klar.text } : { unlesbar: true }),
+    ...(klar ? { text: klar.text || undefined, foto: klar.foto } : { unlesbar: true }),
   };
 }
 
@@ -220,6 +233,9 @@ export async function nimmAuf(gesendet: GesendeteNachricht) {
   );
   // Auch ohne offene Verbindung kommt so alles an, was andere inzwischen geschrieben haben.
   await abfragen.invalidateQueries({ queryKey: ['chat'] });
+  // TanStack Query meldet Neues erst einen Moment später. Bis dahin stünde sie weder im Verlauf noch
+  // im Postausgang, und ein Foto verschwände kurz.
+  await new Promise((fertig) => setTimeout(fertig));
 }
 
 /** Auch ohne offene Verbindung zeigt der Verlauf danach die Änderung. */

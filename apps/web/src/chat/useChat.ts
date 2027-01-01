@@ -4,7 +4,7 @@ import { letzteLuecke } from '@/server/verbindung';
 import type { MitgliedId, Nachricht } from '@cdp/regeln/typen';
 import { markiereGelesen, setzeImChat, zeigeUngelesen } from './gelesen';
 import { ladeAeltere, ladeBis, useZitierte, vergissAeltere, type Verlauf } from './nachrichten';
-import { useUngesendete } from './postausgang';
+import { useUngesendete, zuletztGeschrieben } from './postausgang';
 
 export type Eintrag =
   | { typ: 'tag'; id: string; text: string }
@@ -18,6 +18,8 @@ export type Eintrag =
       anfang: boolean;
       /** Fehlt, sobald der Server die Nachricht hat. */
       ungesendet?: 'unterwegs' | 'gescheitert';
+      /** Das Foto, solange es nur auf diesem Gerät liegt. */
+      bild?: Blob;
     };
 
 const minuten = (a: string, b: string) => (Date.parse(b) - Date.parse(a)) / 60_000;
@@ -39,12 +41,13 @@ export function useChat(ich: MitgliedId, daten: Verlauf, frisch: boolean) {
 
   const amEnde = useRef(true);
   /** Die oberste sichtbare Nachricht. Sie bleibt an ihrem Platz, wenn sich darüber etwas ändert. */
-  const anker = useRef<{ id: string; unten: number }>(undefined);
+  const anker = useRef<{ id: string; unten: number; oben: number }>(undefined);
   const zurLinie = useRef(false);
   /** Wann zuletzt entschieden wurde, was davon neu ist. 0 bis zum ersten Mal nach dem Öffnen. */
   const geprueft = useRef(0);
   const gezeigt = useRef(ungelesen);
-  const letzte = useRef<string>(undefined);
+  /** Was davor geschrieben wurde, auch vor einem Neustart, ist beim Öffnen nicht neu. */
+  const geschrieben = useRef(zuletztGeschrieben());
   /** Wie hoch der Verlauf zuletzt war. */
   const hoehe = useRef(0);
   /** Der laufende Sprung zu einem Zitat. */
@@ -66,7 +69,7 @@ export function useChat(ich: MitgliedId, daten: Verlauf, frisch: boolean) {
     for (const n of el.querySelectorAll<HTMLElement>('[data-nachricht]')) {
       const unten = untenVon(n);
       if (unten <= 0) continue;
-      anker.current = { id: n.dataset.nachricht!, unten };
+      anker.current = { id: n.dataset.nachricht!, unten, oben: el.scrollTop };
       return;
     }
   };
@@ -77,6 +80,9 @@ export function useChat(ich: MitgliedId, daten: Verlauf, frisch: boolean) {
     if (geprueft.current && bis && ungelesen.anzahl && amEnde.current && !document.hidden)
       markiereGelesen(bis);
   };
+
+  const liesJetzt = useRef(lies);
+  liesJetzt.current = lies;
 
   const ladeMehr = () => {
     setAeltere('laedt');
@@ -112,9 +118,8 @@ export function useChat(ich: MitgliedId, daten: Verlauf, frisch: boolean) {
       geprueft.current = performance.now();
     }
 
-    const unterste = ungesendete.at(-1)?.nachricht ?? nachrichten.at(-1);
-    const eigeneNeu = unterste?.von === ich && unterste.id !== letzte.current;
-    letzte.current = unterste?.id;
+    const eigeneNeu = zuletztGeschrieben() !== geschrieben.current;
+    geschrieben.current = zuletztGeschrieben();
     const linie = zurLinie.current ? el.querySelector('[data-neu]') : null;
     const fest = anker.current && findeElement(anker.current.id);
     if (linie || eigeneNeu) sprung.current.bis = 0;
@@ -126,7 +131,10 @@ export function useChat(ich: MitgliedId, daten: Verlauf, frisch: boolean) {
     else if (amEnde.current || eigeneNeu) el.scrollTop = el.scrollHeight;
     else if (fest) {
       // Wer weiter oben liest, bleibt dort, egal ob davor oder danach etwas dazukommt.
-      const versatz = untenVon(fest) - anker.current!.unten;
+      // Hat man gerade gescrollt und das Ereignis dazu fehlt noch, zählt das mit.
+      const { unten, oben } = anker.current!;
+      const gescrollt = el.scrollTop - Math.min(oben, el.scrollHeight - el.clientHeight);
+      const versatz = untenVon(fest) + gescrollt - unten;
       if (versatz) el.scrollTop += versatz;
     }
     zurLinie.current = false;
@@ -158,10 +166,13 @@ export function useChat(ich: MitgliedId, daten: Verlauf, frisch: boolean) {
   useEffect(() => {
     const el = verlauf.current!;
     const beobachter = new ResizeObserver(() => {
+      // Vielleicht ist man gerade erst dort angekommen, und das Scroll-Ereignis fehlt noch.
+      const warAmEnde = el.scrollHeight - el.scrollTop - hoehe.current < 80;
       hoehe.current = el.clientHeight;
       // Beim Sprung zu einem Zitat schließt sich die Tastatur. Das darf ihn nicht abbrechen.
-      if (amEnde.current && !springtZu()) el.scrollTop = el.scrollHeight;
-      else merkeStelle();
+      if ((amEnde.current || warAmEnde) && !springtZu()) el.scrollTop = el.scrollHeight;
+      merkeStelle();
+      liesJetzt.current();
     });
     beobachter.observe(el);
     return () => beobachter.disconnect();
@@ -200,7 +211,7 @@ export function useChat(ich: MitgliedId, daten: Verlauf, frisch: boolean) {
   }
   /** Ist die erste neue für dieses Mitglied gelöscht, steht die Linie vor der nächsten. */
   let linieFehlt = false;
-  const reiheEin = (n: Nachricht, ungesendet?: 'unterwegs' | 'gescheitert') => {
+  const reiheEin = (n: Nachricht, ungesendet?: 'unterwegs' | 'gescheitert', bild?: Blob) => {
     const tag = n.zeit.slice(0, 10);
     const neuerTag = vorher?.zeit.slice(0, 10) !== tag;
     if (neuerTag) eintraege.push({ typ: 'tag', id: `tag-${tag}`, text: verlaufTagText(tag) });
@@ -214,7 +225,7 @@ export function useChat(ich: MitgliedId, daten: Verlauf, frisch: boolean) {
       !!(vorher.terminId ?? vorher.ausgabeId ?? vorher.zahlungId) ||
       !!(n.terminId ?? n.ausgabeId ?? n.zahlungId) ||
       minuten(vorher.zeit, n.zeit) > 10;
-    eintraege.push({ typ: 'nachricht', id: n.id, nachricht: n, anfang, ungesendet });
+    eintraege.push({ typ: 'nachricht', id: n.id, nachricht: n, anfang, ungesendet, bild });
     vorher = n;
   };
   for (const n of nachrichten) {
@@ -223,9 +234,9 @@ export function useChat(ich: MitgliedId, daten: Verlauf, frisch: boolean) {
   }
   linieFehlt = false;
   // Ungesendetes steht immer unten, auch wenn es älter ist als das, was andere geschrieben haben.
-  for (const { nachricht: n, gescheitert } of ungesendete) {
+  for (const { nachricht: n, gescheitert, foto } of ungesendete) {
     const zeit = vorher && vorher.zeit > n.zeit ? vorher.zeit : n.zeit;
-    reiheEin({ ...n, zeit }, gescheitert ? 'gescheitert' : 'unterwegs');
+    reiheEin({ ...n, zeit }, gescheitert ? 'gescheitert' : 'unterwegs', foto?.blob);
   }
 
   return {

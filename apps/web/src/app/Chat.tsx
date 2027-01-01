@@ -1,6 +1,7 @@
 import { Link } from '@tanstack/react-router';
 import { CircleAlert, Wallet } from 'lucide-react';
 import { useMemo, useState, type ReactNode } from 'react';
+import { Fotobild } from '@/chat/Foto';
 import { Abspieler } from '@/chat/Sprache';
 import { Aktionen, Eingabe, Reaktionen, Zitat } from '@/chat/teile';
 import { useNachrichten, type Verlauf } from '@/chat/nachrichten';
@@ -9,13 +10,21 @@ import { useChat, type Chat as ChatStand } from '@/chat/useChat';
 import { uhrzeit, wannText } from '@cdp/regeln/datum';
 import { anteile, euroText } from '@cdp/regeln/geld';
 import { mitglied, useMitglieder } from '@/domain/mitglieder';
-import { useZustand } from '@/domain/store';
+import { useAusgaben } from '@/domain/ausgaben';
 import { useTermine } from '@/domain/termine';
 import { useZugriff } from '@/server/schluessel';
 import { SERVER_FEHLT } from '@/server/zugang';
 import { antwortVon, festgelegterZeitraum, hatOffeneAntwort } from '@cdp/regeln/termine';
 import type { Ausgabe, Nachricht, Termin } from '@cdp/regeln/typen';
-import { Abstimmung, Antwortknoepfe, Bild, farbeVon, Ort, Rueckmeldung } from './bausteine';
+import {
+  Abstimmung,
+  Antwortknoepfe,
+  Ausgabentitel,
+  Bild,
+  farbeVon,
+  Ort,
+  Rueckmeldung,
+} from './bausteine';
 import { IM_TERMIN, SICHTBAR } from './bereiche';
 import { useBreit } from './breit';
 import { SoBekommstDuDenCode } from './Geraet';
@@ -45,12 +54,16 @@ function Inhalt() {
 }
 
 /**
- * Karte und Termin laden getrennt. Beide zusammen zu zeigen, hält den Verlauf unten. Fehlt noch ein
- * Termin, gilt nichts als gelesen, sonst wäre es auch die Karte, die noch niemand sieht.
+ * Karte und Termin laden getrennt, ebenso Zeile und Ausgabe. Beide zusammen zu zeigen, hält den
+ * Verlauf unten. Auf die Ausgaben wartet der Chat nicht, solange fehlen nur ihre Zeilen. Fehlt noch
+ * etwas, gilt nichts als gelesen, sonst wäre es auch das, was noch niemand sieht.
  */
-function mitKarten(verlauf: Verlauf, termine: Termin[]) {
-  const ids = new Set(termine.map((t) => t.id));
-  const da = verlauf.nachrichten.filter((n) => !n.terminId || ids.has(n.terminId));
+function mitKarten(verlauf: Verlauf, termine: Termin[], ausgaben: Ausgabe[] = []) {
+  const ids = new Set([...termine, ...ausgaben].map((x) => x.id));
+  const da = verlauf.nachrichten.filter((n) => {
+    const id = n.terminId ?? n.ausgabeId;
+    return !id || n.geloescht || ids.has(id);
+  });
   if (da.length === verlauf.nachrichten.length) return { verlauf, vollstaendig: true };
   const ungelesen = { anzahl: 0, ab: null };
   return { verlauf: { ...verlauf, nachrichten: da, ungelesen }, vollstaendig: false };
@@ -59,14 +72,23 @@ function mitKarten(verlauf: Verlauf, termine: Termin[]) {
 function Geladen() {
   const nachrichten = useNachrichten();
   const termine = useTermine();
+  const ausgaben = useAusgaben();
   const daten = useMemo(
-    () => nachrichten.data && termine.data && mitKarten(nachrichten.data, termine.data),
-    [nachrichten.data, termine.data],
+    () =>
+      nachrichten.data && termine.data && mitKarten(nachrichten.data, termine.data, ausgaben.data),
+    [nachrichten.data, termine.data, ausgaben.data],
   );
   if (daten && termine.data) {
     const { isError, isFetching, isPaused } = nachrichten;
     const frisch = daten.vollstaendig && !isFetching && !isPaused && !isError;
-    return <Gespraech daten={daten.verlauf} termine={termine.data} frisch={frisch} />;
+    return (
+      <Gespraech
+        daten={daten.verlauf}
+        termine={termine.data}
+        ausgaben={ausgaben.data ?? []}
+        frisch={frisch}
+      />
+    );
   }
   return [nachrichten, termine].some((a) => !a.data && (a.isError || a.isPaused)) ? (
     <Getrennt />
@@ -110,14 +132,15 @@ function OhneZugang() {
 function Gespraech({
   daten,
   termine,
+  ausgaben,
   frisch,
 }: {
   daten: Verlauf;
   termine: Termin[];
+  ausgaben: Ausgabe[];
   frisch: boolean;
 }) {
   const ich = useIch();
-  const { ausgaben } = useZustand();
   // Kommt jemand Neues erst nach seiner Nachricht an, steht dann doch der Name da.
   useMitglieder();
   const chat = useChat(ich, daten, frisch);
@@ -236,23 +259,27 @@ function Gespraech({
                         </span>
                       )}
                       {n.foto && (
-                        <img
-                          src={n.foto.src}
-                          alt={n.foto.alt}
-                          width={n.foto.breite}
-                          height={n.foto.hoehe}
-                          className="w-full"
-                        />
+                        <Fotobild foto={n.foto} inhalt={e.bild} name={`Foto von ${m.name}`} />
                       )}
                       {n.text && (
-                        <span className="block px-4 py-2.5 text-[17px] leading-[1.45] wrap-anywhere whitespace-pre-wrap">
+                        // Unter einem Foto wird der Text nie breiter als das Foto.
+                        <span
+                          className={`block px-4 py-2.5 text-[17px] leading-[1.45] wrap-anywhere whitespace-pre-wrap ${n.foto ? 'w-0 min-w-full' : ''}`}
+                        >
                           {n.text}
                         </span>
                       )}
                     </Blase>
                   )}
                 </div>
-                {e.ungesendet === 'unterwegs' && <span className="sr-only">Wird gesendet</span>}
+                {e.ungesendet === 'unterwegs' &&
+                  (n.foto ? (
+                    <p role="status" className="px-1 pt-1 text-sm text-soft">
+                      Foto wird gesendet …
+                    </p>
+                  ) : (
+                    <span className="sr-only">Wird gesendet</span>
+                  ))}
                 {e.ungesendet === 'gescheitert' && <NichtGesendet id={n.id} />}
                 <Reaktionen
                   chat={chat}
@@ -312,12 +339,13 @@ function Blase({
   fest: boolean;
   children: ReactNode;
 }) {
-  if (fest) return children;
   return (
+    // Immer derselbe Knopf. Sonst verschwände ein Foto kurz, sobald es gesendet ist.
     <button
-      className="block w-full text-left hover:bg-tint/8 focus-visible:-outline-offset-2"
-      aria-haspopup="dialog"
-      aria-expanded={chat.aktiv === n.id}
+      className="block w-full text-left focus-visible:-outline-offset-2 enabled:hover:bg-tint/8"
+      disabled={fest}
+      aria-haspopup={fest ? undefined : 'dialog'}
+      aria-expanded={fest ? undefined : chat.aktiv === n.id}
       onClick={() => chat.umschalten(n.id)}
     >
       {children}
@@ -328,7 +356,7 @@ function Blase({
 function Ausgabezeile({ ausgabe: a }: { ausgabe?: Ausgabe }) {
   const ich = useIch();
   if (!a) return <p className="text-center text-[15px] text-soft">Ausgabe gelöscht</p>;
-  const meins = a.bezahltVon !== ich && anteile(a).find((t) => t.id === ich);
+  const meins = anteile(a).find((t) => t.id === ich);
   return (
     <Link
       to="/geld"
@@ -337,7 +365,8 @@ function Ausgabezeile({ ausgabe: a }: { ausgabe?: Ausgabe }) {
       <Wallet size={20} className="shrink-0 text-accent" />
       <span className="min-w-0 wrap-anywhere">
         {a.bezahltVon === ich ? 'Du hast' : `${mitglied(a.bezahltVon).name} hat`}{' '}
-        <span className="font-semibold">{euroText(a.betrag)}</span> bezahlt: {a.titel}
+        <span className="font-semibold">{euroText(a.betrag)}</span> bezahlt:{' '}
+        <Ausgabentitel ausgabe={a} />
         {meins && (
           <span className="block text-[15px] text-soft">Dein Anteil: {euroText(meins.betrag)}</span>
         )}
@@ -359,7 +388,7 @@ function Karte({ termin, von }: { termin: Termin; von: string }) {
       : 'Du bist nicht dabei'
     : `Deine Stimmen: ${termin.zeitraeume.map((z) => STIMME_TEXT[z.stimmen[ich] ?? 'nein']).join(', ')}`;
   const link = { to: '/termin/$id', params: { id: termin.id } } as const;
-  const kommentare = termin.kommentare.length;
+  const kommentare = termin.kommentare;
   return (
     <section className="space-y-4 rounded-3xl border border-line p-5">
       <Link {...link} className="block">

@@ -1,5 +1,5 @@
 {
-  "id": "4fa488b1-ef88-4eca-afd0-e0fdd8dd740e",
+  "id": "bd68b42c-5067-4d9b-be29-25d34df706d6",
   "prevId": "ed46fcfa-1824-425f-aaee-084d90081619",
   "version": "7",
   "dialect": "postgresql",
@@ -241,13 +241,6 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": true
-        },
-        "gelesen_bis": {
-          "name": "gelesen_bis",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
         }
       },
       "indexes": {},
@@ -599,6 +592,72 @@
           ]
         }
       },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.stimmen": {
+      "name": "stimmen",
+      "schema": "",
+      "columns": {
+        "zeitraum": {
+          "name": "zeitraum",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "mitglied": {
+          "name": "mitglied",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "stimme": {
+          "name": "stimme",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "stimmen_zeitraum_zeitraeume_id_fk": {
+          "name": "stimmen_zeitraum_zeitraeume_id_fk",
+          "tableFrom": "stimmen",
+          "tableTo": "zeitraeume",
+          "columnsFrom": [
+            "zeitraum"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "stimmen_mitglied_mitglieder_id_fk": {
+          "name": "stimmen_mitglied_mitglieder_id_fk",
+          "tableFrom": "stimmen",
+          "tableTo": "mitglieder",
+          "columnsFrom": [
+            "mitglied"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "stimmen_zeitraum_mitglied_pk": {
+          "name": "stimmen_zeitraum_mitglied_pk",
+          "columns": [
+            "zeitraum",
+            "mitglied"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false

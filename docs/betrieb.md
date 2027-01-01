@@ -32,7 +32,8 @@ weiteren ein.
 
 Steht vor dem Server schon ein eigener Webserver mit HTTPS, setze `ADRESSE=':80'` und die beiden Ports
 wie in `.env.example`, und leite dort alles samt WebSocket an `127.0.0.1:8080` weiter. Ohne HTTPS
-funktioniert die Anmeldung nicht.
+funktioniert die Anmeldung nicht. Der Webserver muss Anfragen bis 5 MB durchlassen, bei nginx
+mit `client_max_body_size 5m;`. Sonst kommen große Fotos nicht an.
 
 Setze dann auch `PROXY='<PROXY_ADDRESS>'`: `private_ranges`, wenn der Webserver auf demselben Rechner
 läuft, sonst seine IP-Adresse. Er muss in der Kopfzeile `X-Forwarded-For` die Adresse des Besuchers
