@@ -57,8 +57,21 @@ async function schalteEin(page: Page) {
   return (await page.evaluate(() => localStorage.getItem('test-abo')))!;
 }
 
-/** Stellt dem Service Worker zu, was der Server verschickt hätte. */
+/**
+ * Stellt dem Service Worker zu, was der Server verschickt hätte, und wartet, bis er es anzeigt. Fragt
+ * man Chromium mit `getNotifications` schon währenddessen, verwirft es die Mitteilung.
+ */
 async function stelleZu(page: Page, nachricht: Pushnachricht) {
+  const [dienst] = page.context().serviceWorkers();
+  await dienst!.evaluate(() => {
+    const sw = self as unknown as { registration: ServiceWorkerRegistration; gezeigt: boolean };
+    const zeige = ServiceWorkerRegistration.prototype.showNotification;
+    sw.gezeigt = false;
+    sw.registration.showNotification = async (...angaben) => {
+      await zeige.apply(sw.registration, angaben);
+      setTimeout(() => (sw.gezeigt = true), 100);
+    };
+  });
   const cdp = await page.context().newCDPSession(page);
   const registrationId = new Promise<string>((fertig) =>
     cdp.on('ServiceWorker.workerRegistrationUpdated', ({ registrations: [r] }) => {
@@ -71,6 +84,9 @@ async function stelleZu(page: Page, nachricht: Pushnachricht) {
     registrationId: await registrationId,
     data: JSON.stringify(nachricht),
   });
+  await expect
+    .poll(() => dienst!.evaluate(() => (self as unknown as { gezeigt: boolean }).gezeigt))
+    .toBe(true);
   await cdp.detach();
 }
 
