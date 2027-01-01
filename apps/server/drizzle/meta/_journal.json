@@ -92,6 +92,13 @@
       "when": 1798786650501,
       "tag": "20270101065730_glorious_mad_thinker",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1798789277588,
+      "tag": "20270101074117_futuristic_the_hand",
+      "breakpoints": true
     }
   ]
 }

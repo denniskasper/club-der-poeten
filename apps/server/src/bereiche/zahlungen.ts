@@ -6,6 +6,7 @@ import { Router, type Response } from 'express';
 import { z } from 'zod';
 import { ausgaben, mitglieder, schluessel, zahlungen as tabelle } from '../db/schema.ts';
 import type { Dienste } from '../dienste.ts';
+import { zurZahlung, type Schritt } from '../push/anlaesse.ts';
 import { sitzung } from '../zugang/sitzung.ts';
 import { Verschluesselt } from '../zugang/verschluesselt.ts';
 import { FUER } from './geld.ts';
@@ -90,7 +91,7 @@ function danach(z: Zeile, a: NeueAktion, jetzt: Date): Partial<Zeile> {
 }
 
 /** Wer recht hat, entscheidet der Server nie. Er sorgt nur dafür, dass beide denselben Stand haben. */
-export function zahlungen({ db, uhr, aenderungen }: Dienste) {
+export function zahlungen({ db, uhr, aenderungen, push }: Dienste) {
   const router = Router();
 
   const beende = (res: Response, id: string, [stand, fehler]: readonly [number, string?]) => {
@@ -98,6 +99,13 @@ export function zahlungen({ db, uhr, aenderungen }: Dienste) {
     aenderungen.melde('geld');
     if (stand === 201) res.status(stand).json({ id });
     else res.status(stand).end();
+  };
+
+  /** Sagt dem anderen Mitglied Bescheid, falls es jetzt am Zug ist. */
+  const sagBescheid = (res: Response, z: Pick<Zeile, 'id' | 'von' | 'an'>, schritt: Schritt) => {
+    const { ich } = sitzung(res);
+    const nachricht = zurZahlung(schritt, ich, z.id);
+    if (nachricht) push.sendeAn(ich.id === z.von ? z.an : z.von, nachricht);
   };
 
   router.get('/zahlungen', async (_req, res) => {
@@ -117,6 +125,7 @@ export function zahlungen({ db, uhr, aenderungen }: Dienste) {
       return void res.status(403).json({ fehler: 'Das dürfen nur die beiden Beteiligten' });
     if (inhalt && !(await db.$count(schluessel, eq(schluessel.version, inhalt.version))))
       return void res.status(409).json({ fehler: 'Diesen Schlüssel gibt es nicht' });
+    let neu = false;
     const stand = await db.transaction(async (tx) => {
       // Tragen beide im selben Moment ein, wartet der zweite und sieht dann die erste Zahlung.
       const paar = await tx
@@ -160,9 +169,11 @@ export function zahlungen({ db, uhr, aenderungen }: Dienste) {
           zeit: uhr.jetzt(),
         })
         .onConflictDoNothing();
-      return rowCount ? ([201] as const) : ([409, 'Diese Zahlung gibt es schon'] as const);
+      neu = !!rowCount;
+      return neu ? ([201] as const) : ([409, 'Diese Zahlung gibt es schon'] as const);
     });
     beende(res, id, stand);
+    if (neu && ich === von) sagBescheid(res, { id, von, an }, 'eintragen');
   });
 
   /** Handeln beide im selben Moment, wartet der zweite und kommt dann vielleicht zu spät. */
@@ -170,6 +181,7 @@ export function zahlungen({ db, uhr, aenderungen }: Dienste) {
     const id = z.uuid().parse(req.params.id);
     const aktion = Aktion.parse(req.body);
     const ich = sitzung(res).ich.id;
+    let geaendert: Zeile | undefined;
     const stand = await db.transaction(async (tx) => {
       const [zahlung] = await tx.select().from(tabelle).where(eq(tabelle.id, id)).for('update');
       if (!zahlung) return [404, 'Diese Zahlung gibt es nicht'] as const;
@@ -190,9 +202,11 @@ export function zahlungen({ db, uhr, aenderungen }: Dienste) {
         .update(tabelle)
         .set(danach(zahlung, aktion, uhr.jetzt()))
         .where(eq(tabelle.id, id));
+      geaendert = zahlung;
       return [204] as const;
     });
     beende(res, id, stand);
+    if (geaendert) sagBescheid(res, geaendert, aktion.aktion);
   });
 
   return router;

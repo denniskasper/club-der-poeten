@@ -14,6 +14,7 @@ import {
   nurMitglieder,
   setzeCookie,
   sitzung,
+  sitzungVon,
   verlaengereCookie,
 } from '../zugang/sitzung.ts';
 
@@ -74,6 +75,9 @@ export function anmeldung(dienste: Dienste, sicher: boolean) {
 
     const { email, einladung, name } = ergebnis;
     const jetzt = uhr.jetzt();
+    // War hier noch jemand angemeldet, etwa in einem zweiten Tab, ersetzt das neue Cookie seines. Ohne
+    // dieses Ende bekäme das Gerät weiter seine Push-Nachrichten, und niemand könnte sie abschalten.
+    const bisher = await sitzungVon(db, req);
     let beigetreten = false;
     const eingeloest = await db
       .transaction(async (tx) => {
@@ -98,6 +102,7 @@ export function anmeldung(dienste: Dienste, sicher: boolean) {
         }
         const [mitglied] = await tx.select().from(mitglieder).where(eq(mitglieder.email, email));
         if (!mitglied) throw new Abbruch();
+        if (bisher) await tx.delete(sitzungen).where(eq(sitzungen.id, bisher.id));
         return { mitglied, geheimnis: await beginneSitzung(tx, mitglied.id, jetzt) };
       })
       .catch((fehler) => {
@@ -112,6 +117,7 @@ export function anmeldung(dienste: Dienste, sicher: boolean) {
       const stand = standVon(zeile, jetzt);
       return zeile && stand !== 'gueltig' ? ungueltig(res, stand) : verbraucht(res);
     }
+    if (bisher) aenderungen.trenne(bisher.id);
     if (beigetreten) {
       aenderungen.melde('mitglieder');
       aenderungen.melde('einladungen');

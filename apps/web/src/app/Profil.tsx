@@ -9,6 +9,7 @@ import { SICHTBAR } from './bereiche';
 import { useBreit } from './breit';
 import { Fusszeile } from './Fusszeile';
 import { useIch } from './ich';
+import { PushZeile } from './Push';
 
 export function Profil() {
   const m = mitglied(useIch());
@@ -50,6 +51,7 @@ export function Profil() {
               <ChevronRight size={20} className="text-soft" />
             </Link>
           )}
+          <PushZeile />
           <button
             className={zeile}
             onClick={() => void meldeAb().catch(() => setFehler(SERVER_FEHLT))}
