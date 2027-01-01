@@ -1,13 +1,18 @@
-import { useRouter } from '@tanstack/react-router';
+import { Link, useRouter } from '@tanstack/react-router';
 import { Check } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { anteile, euroText, liesBetrag } from '@cdp/regeln/geld';
-import { MITGLIEDER } from '@/domain/mitglieder';
-import { trageEin, useZustand } from '@/domain/store';
+import { AUSGABE_HOECHSTENS } from '@cdp/regeln/schnittstelle';
+import { trageEin } from '@/domain/ausgaben';
+import { MITGLIEDER, useMitglieder } from '@/domain/mitglieder';
+import { useTermine } from '@/domain/termine';
+import { useZugriff } from '@/server/schluessel';
+import { SERVER_FEHLT } from '@/server/zugang';
 import { rueckmeldungen } from '@cdp/regeln/termine';
 import type { Foto, Termin } from '@cdp/regeln/typen';
 import { beschriftung, Bild, Fehler, feldStil, Kopf } from './bausteine';
 import { BelegWahl } from './Beleg';
+import { IM_GELD } from './bereiche';
 import { useIch } from './ich';
 
 /** Vorausgewählt ist, wer dabei ist. Steht das noch nicht fest, sind es alle. */
@@ -16,10 +21,44 @@ function vorauswahl(termin?: Termin) {
   return (dabei.length ? dabei : MITGLIEDER).map((m) => m.id);
 }
 
-export function AusgabeNeu({ terminId: anfang }: { terminId?: string }) {
+export function AusgabeNeu({ terminId }: { terminId?: string }) {
+  const termine = useTermine();
+  const zugriff = useZugriff();
+  return (
+    <>
+      <Kopf titel="Ausgabe eintragen" />
+      {zugriff.data && !zugriff.data.schluessel ? (
+        <OhneZugang />
+      ) : termine.data && zugriff.data ? (
+        <Formular termine={termine.data} terminId={terminId} />
+      ) : (
+        (termine.isError || zugriff.isError) && (
+          <p role="alert" className="px-5 pt-3 text-[17px] text-soft lg:px-10 xl:px-14">
+            {SERVER_FEHLT}
+          </p>
+        )
+      )}
+    </>
+  );
+}
+
+/** Ohne Schlüssel lässt sich der Titel nicht verschlüsseln. */
+const OhneZugang = () => (
+  <div className="verlauf px-5 pt-3 pb-10 lg:px-10 xl:px-14">
+    <p className="max-w-prose text-[17px]">
+      Dieses Gerät kann noch nichts eintragen. Dafür braucht es einen Code von einem anderen Gerät.
+    </p>
+    <Link to="/geraet" className="mt-3 flex h-11 w-fit items-center font-semibold text-accent">
+      Code scannen
+    </Link>
+  </div>
+);
+
+function Formular({ termine, terminId: anfang }: { termine: Termin[]; terminId?: string }) {
   const ich = useIch();
   const router = useRouter();
-  const { termine } = useZustand();
+  // Wer gerade beigetreten ist, steht sofort zur Wahl.
+  useMitglieder();
   const finde = (id: string) => termine.find((t) => t.id === id);
   const [terminId, setTerminId] = useState(finde(anfang ?? '')?.id ?? '');
   const [titel, setTitel] = useState('');
@@ -28,134 +67,152 @@ export function AusgabeNeu({ terminId: anfang }: { terminId?: string }) {
   const [fuer, setFuer] = useState(() => vorauswahl(finde(terminId)));
   const [beleg, setBeleg] = useState<Foto>();
   const [fehler, setFehler] = useState('');
+  const [laeuft, setLaeuft] = useState(false);
+  /** Was zuletzt nicht ankam. Vielleicht fehlte nur die Antwort, dann hat der Server es schon. */
+  const gescheitert = useRef<{ id: string; inhalt: string }>(undefined);
 
   const betrag = liesBetrag(eingabe);
   const geteilt = betrag && fuer.length ? anteile({ betrag, fuer, bezahltVon }) : [];
   const kleinster = geteilt.at(-1)?.betrag ?? 0;
   const ungleich = geteilt.some((t) => t.betrag !== kleinster);
 
-  function speichern() {
+  async function speichern() {
+    if (laeuft) return;
     if (!betrag) return setFehler('Gib einen Betrag ein, zum Beispiel 48,50.');
+    if (betrag > AUSGABE_HOECHSTENS.betrag)
+      return setFehler(`Mehr als ${euroText(AUSGABE_HOECHSTENS.betrag)} gehen nicht auf einmal.`);
     if (!titel.trim()) return setFehler('Schreib dazu, wofür das Geld war.');
     if (!fuer.length) return setFehler('Wähle mindestens eine Person aus.');
     if (fuer.length === 1 && fuer[0] === bezahltVon)
       return setFehler('Wähle noch jemanden aus, sonst gibt es nichts zu teilen.');
-    trageEin(ich, {
+    const ausgabe = {
       titel: titel.trim(),
       betrag,
       bezahltVon,
       fuer,
       terminId: terminId || undefined,
-      beleg,
-    });
+    };
+    const inhalt = JSON.stringify(ausgabe);
+    const id =
+      gescheitert.current?.inhalt === inhalt ? gescheitert.current.id : crypto.randomUUID();
+    setLaeuft(true);
+    setFehler('');
+    try {
+      await trageEin(ich, { id, ...ausgabe });
+    } catch {
+      gescheitert.current = { id, inhalt };
+      setLaeuft(false);
+      return setFehler(`Die Ausgabe ist nicht eingetragen. ${SERVER_FEHLT}`);
+    }
     if (router.history.canGoBack()) router.history.back();
     else void router.navigate({ to: '/geld' });
   }
 
   return (
-    <>
-      <Kopf titel="Ausgabe eintragen" />
-      <form
-        noValidate
-        className="verlauf grid grid-cols-1 content-start gap-y-6 px-5 pt-3 pb-10 lg:grid-cols-2 lg:grid-rows-[auto_1fr] lg:gap-x-10 lg:px-10 xl:gap-x-16 xl:px-14"
-        onSubmit={(e) => {
-          e.preventDefault();
-          speichern();
-        }}
-      >
-        <div className="space-y-6">
-          <label className="block">
-            <span className={beschriftung}>Betrag</span>
-            <span className="flex items-baseline gap-2 text-[44px] leading-tight font-bold tracking-[-0.035em]">
-              <input
-                inputMode="decimal"
-                value={eingabe}
-                placeholder="0,00"
-                className="w-full min-w-0 flex-1 bg-transparent tabular-nums placeholder:text-soft/60"
-                onChange={(e) => setEingabe(e.target.value)}
-              />
-              €
-            </span>
-          </label>
-          <label className="block">
-            <span className={beschriftung}>Wofür</span>
+    <form
+      noValidate
+      className="verlauf grid grid-cols-1 content-start gap-y-6 px-5 pt-3 pb-10 lg:grid-cols-2 lg:grid-rows-[auto_1fr] lg:gap-x-10 lg:px-10 xl:gap-x-16 xl:px-14"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void speichern();
+      }}
+    >
+      <div className="space-y-6">
+        <label className="block">
+          <span className={beschriftung}>Betrag</span>
+          <span className="flex items-baseline gap-2 text-[44px] leading-tight font-bold tracking-[-0.035em]">
             <input
-              className={feldStil}
-              value={titel}
-              placeholder="Hotel"
-              onChange={(e) => setTitel(e.target.value)}
+              inputMode="decimal"
+              value={eingabe}
+              placeholder="0,00"
+              className="w-full min-w-0 flex-1 bg-transparent tabular-nums placeholder:text-soft/60"
+              onChange={(e) => setEingabe(e.target.value)}
             />
-          </label>
-          <label className="block">
-            <span className={beschriftung}>Termin (freiwillig)</span>
-            <select
-              className={feldStil}
-              value={terminId}
-              onChange={(e) => {
-                setTerminId(e.target.value);
-                setFuer(vorauswahl(finde(e.target.value)));
-              }}
-            >
-              <option value="">Kein Termin</option>
-              {termine.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.titel}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="block">
-            <span className={beschriftung}>Bezahlt von</span>
-            <select
-              className={feldStil}
-              value={bezahltVon}
-              onChange={(e) => setBezahltVon(e.target.value)}
-            >
-              {MITGLIEDER.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.id === ich ? `${m.name} (du)` : m.name}
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
-        <div className="space-y-6 lg:col-start-2 lg:row-span-2 lg:row-start-1">
-          <fieldset>
-            <legend className={beschriftung}>Teilen unter</legend>
-            <div className="grid grid-cols-2 gap-2">
-              {MITGLIEDER.map((m) => {
-                const an = fuer.includes(m.id);
-                return (
-                  <button
-                    key={m.id}
-                    type="button"
-                    aria-pressed={an}
-                    className={`flex h-13 items-center gap-2.5 rounded-2xl px-3 font-semibold ${an ? 'bg-eigene' : 'bg-tint/5 text-soft'}`}
-                    onClick={() =>
-                      setFuer((alt) => (an ? alt.filter((id) => id !== m.id) : [...alt, m.id]))
-                    }
-                  >
-                    <Bild m={m} className="size-8 text-xs" />
-                    <span className="flex-1 text-left">{m.name}</span>
-                    {an && <Check size={18} className="text-accent" />}
-                  </button>
-                );
-              })}
-            </div>
-            <p className="mt-3 min-h-6 text-soft" aria-live="polite">
-              {geteilt.length > 0 &&
-                `${ungleich ? 'Rund ' : ''}${euroText(kleinster)} pro Person bei ${fuer.length} ${fuer.length === 1 ? 'Person' : 'Leuten'}`}
-            </p>
-          </fieldset>
-          <BelegWahl beleg={beleg} setBeleg={setBeleg} />
-        </div>
-        <div className="space-y-6">
-          {fehler && <Fehler>{fehler}</Fehler>}
-          <button className="h-13 w-full rounded-full bg-accent text-lg font-semibold text-on-accent active:scale-[.98] lg:w-fit lg:px-10">
-            Eintragen
-          </button>
-        </div>
-      </form>
-    </>
+            €
+          </span>
+        </label>
+        <label className="block">
+          <span className={beschriftung}>Wofür</span>
+          <input
+            className={feldStil}
+            value={titel}
+            maxLength={AUSGABE_HOECHSTENS.titel}
+            placeholder="Hotel"
+            onChange={(e) => setTitel(e.target.value)}
+          />
+        </label>
+        <label className="block">
+          <span className={beschriftung}>Termin (freiwillig)</span>
+          <select
+            className={feldStil}
+            value={terminId}
+            onChange={(e) => {
+              setTerminId(e.target.value);
+              setFuer(vorauswahl(finde(e.target.value)));
+            }}
+          >
+            <option value="">Kein Termin</option>
+            {termine.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.titel}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="block">
+          <span className={beschriftung}>Bezahlt von</span>
+          <select
+            className={feldStil}
+            value={bezahltVon}
+            onChange={(e) => setBezahltVon(e.target.value)}
+          >
+            {MITGLIEDER.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.id === ich ? `${m.name} (du)` : m.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      <div className="space-y-6 lg:col-start-2 lg:row-span-2 lg:row-start-1">
+        <fieldset>
+          <legend className={beschriftung}>Teilen unter</legend>
+          <div className="grid grid-cols-2 gap-2">
+            {MITGLIEDER.map((m) => {
+              const an = fuer.includes(m.id);
+              return (
+                <button
+                  key={m.id}
+                  type="button"
+                  aria-pressed={an}
+                  className={`flex h-13 items-center gap-2.5 rounded-2xl px-3 font-semibold ${an ? 'bg-eigene' : 'bg-tint/5 text-soft'}`}
+                  onClick={() =>
+                    setFuer((alt) => (an ? alt.filter((id) => id !== m.id) : [...alt, m.id]))
+                  }
+                >
+                  <Bild m={m} className="size-8 text-xs" />
+                  <span className="flex-1 text-left">{m.name}</span>
+                  {an && <Check size={18} className="text-accent" />}
+                </button>
+              );
+            })}
+          </div>
+          <p className="mt-3 min-h-6 text-soft" aria-live="polite">
+            {geteilt.length > 0 &&
+              `${ungleich ? 'Rund ' : ''}${euroText(kleinster)} pro Person bei ${fuer.length} ${fuer.length === 1 ? 'Person' : 'Leuten'}`}
+          </p>
+        </fieldset>
+        {IM_GELD.belege && <BelegWahl beleg={beleg} setBeleg={setBeleg} />}
+      </div>
+      <div className="space-y-6">
+        {fehler && <Fehler>{fehler}</Fehler>}
+        <button
+          disabled={laeuft}
+          className="h-13 w-full rounded-full bg-accent text-lg font-semibold text-on-accent active:scale-[.98] disabled:opacity-60 lg:w-fit lg:px-10"
+        >
+          Eintragen
+        </button>
+      </div>
+    </form>
   );
 }

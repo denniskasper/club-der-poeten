@@ -8,7 +8,7 @@ import { legeFest, stimmeAb } from '@/domain/store';
 import { antworte } from '@/domain/termine';
 import { SERVER_FEHLT } from '@/server/zugang';
 import { antwortVon, besterZeitraum, rueckmeldungen, zaehle } from '@cdp/regeln/termine';
-import type { Antwort, Mitglied, Stimme, Termin } from '@cdp/regeln/typen';
+import type { Antwort, Ausgabe, Mitglied, Stimme, Termin } from '@cdp/regeln/typen';
 import { useIch } from './ich';
 
 export const beschriftung = 'mb-1.5 block text-[15px] font-semibold';
@@ -70,6 +70,10 @@ export function Kopf({ titel }: { titel: string }) {
     </header>
   );
 }
+
+/** Wofür das Geld war, soweit dieses Gerät es lesen kann. */
+export const Ausgabentitel = ({ ausgabe: a }: { ausgabe: Ausgabe }) =>
+  a.unlesbar ? <span className="font-normal text-soft italic">Titel nicht lesbar</span> : a.titel;
 
 /** Der eigene Weg zum Profil. Am Computer steht er in der Seitenleiste. */
 export function Profilbild() {

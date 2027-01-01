@@ -1,0 +1,251 @@
+import type { Browser, Page } from '@playwright/test';
+import { neuesMitglied } from './gruppe';
+import { expect, test } from './hilfe';
+
+// Hier spielen bis zu drei Mitglieder mit.
+test.describe.configure({ timeout: 90_000 });
+
+const verlauf = (page: Page) => page.getByRole('log', { name: 'Chat' });
+const knopf = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
+const wer = (page: Page, name: string) =>
+  page.getByRole('group', { name: 'Teilen unter' }).getByRole('button', { name, exact: true });
+/** Eine Ausgabe im Verlauf oder auf der Terminseite. */
+const ausgabe = (page: Page, titel: string) =>
+  page.getByRole('group').filter({ has: page.locator('summary', { hasText: titel }) });
+
+async function gruppe(
+  page: Page,
+  browser: Browser,
+  server: Parameters<typeof neuesMitglied>[2],
+  ...namen: string[]
+) {
+  await page.goto('/');
+  await knopf(page, 'Ich habe ihn aufbewahrt').click();
+  const andere: Page[] = [];
+  for (const name of namen) andere.push(await neuesMitglied(page, browser, server, name));
+  return andere;
+}
+
+/** Legt als `page` ein Treffen mit feststehendem Datum an und öffnet seine Seite. */
+async function legeTreffenAn(page: Page, titel: string) {
+  const id = crypto.randomUUID();
+  const daten = { id, titel, tag: '2031-05-10', uhrzeit: '18:00' };
+  expect((await page.request.post('/api/termine', { data: daten })).ok()).toBe(true);
+  await page.goto(`/termin/${id}`);
+  await expect(page.getByRole('heading', { name: titel, level: 1 })).toBeVisible();
+  return id;
+}
+
+async function fuelleAus(page: Page, betrag: string, titel: string) {
+  await page.getByRole('textbox', { name: 'Betrag' }).fill(betrag);
+  await page.getByRole('textbox', { name: 'Wofür' }).fill(titel);
+}
+
+/** Geteilt wird unter allen außer `ohne`. */
+async function trageEin(page: Page, betrag: string, titel: string, ...ohne: string[]) {
+  await page.goto('/geld');
+  await page.getByRole('link', { name: 'Ausgabe eintragen' }).click();
+  await fuelleAus(page, betrag, titel);
+  for (const name of ohne) await wer(page, name).click();
+  await knopf(page, 'Eintragen').click();
+  await expect(page).toHaveURL('/geld');
+  await expect(ausgabe(page, titel)).toBeVisible();
+}
+
+test('eine Ausgabe zum Termin erscheint bei allen mit dem eigenen Anteil', async ({
+  page,
+  browser,
+  server,
+}) => {
+  const [tarek, ida] = await gruppe(page, browser, server, 'Tarek', 'Ida');
+  const id = await legeTreffenAn(page, 'Pizza essen');
+  for (const [p, antwort] of [
+    [page, 'dabei'],
+    [tarek!, 'dabei'],
+    [ida!, 'nichtDabei'],
+  ] as const) {
+    const pfad = new URL(`/api/termine/${id}/antwort`, page.url()).href;
+    expect((await p.request.put(pfad, { data: { antwort } })).ok()).toBe(true);
+  }
+  await expect(page.getByRole('heading', { name: 'Nicht dabei 1' })).toBeVisible();
+  const adresse = new URL(page.url()).origin;
+  await tarek!.goto(`${adresse}/chat`);
+  await ida!.goto(`${adresse}/chat`);
+  await expect(verlauf(tarek!)).toContainText('Pizza essen');
+  await expect(verlauf(ida!)).toContainText('Pizza essen');
+
+  // Von der Terminseite aus steht der Termin schon fest, und es teilt, wer dabei ist.
+  await page.getByRole('link', { name: 'Ausgabe eintragen' }).click();
+  await expect(page.getByRole('combobox', { name: 'Termin' })).toHaveValue(id);
+  await expect(wer(page, 'Merle')).toHaveAttribute('aria-pressed', 'true');
+  await expect(wer(page, 'Tarek')).toHaveAttribute('aria-pressed', 'true');
+  await expect(wer(page, 'Ida')).toHaveAttribute('aria-pressed', 'false');
+  // Ohne Termin sind es alle.
+  await page.getByRole('combobox', { name: 'Termin' }).selectOption('Kein Termin');
+  await expect(wer(page, 'Ida')).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('combobox', { name: 'Termin' }).selectOption('Pizza essen');
+  await expect(wer(page, 'Ida')).toHaveAttribute('aria-pressed', 'false');
+  await fuelleAus(page, '25,01', 'Vier Pizzen');
+  await expect(page.getByText('Rund 12,50 € pro Person bei 2 Leuten')).toBeVisible();
+  await knopf(page, 'Eintragen').click();
+
+  // Danach geht es zurück zum Termin, der jetzt seine Ausgaben mit Summe zeigt.
+  await expect(page.getByRole('heading', { name: 'Geld 25,01 €' })).toBeVisible();
+  await expect(ausgabe(page, 'Vier Pizzen')).toBeVisible();
+  await page.getByRole('link', { name: 'Ausgabe eintragen' }).click();
+  await fuelleAus(page, '10', 'Getränke');
+  await knopf(page, 'Eintragen').click();
+  await expect(page.getByRole('heading', { name: 'Geld 35,01 €' })).toBeVisible();
+
+  const beiTarek = verlauf(tarek!).getByRole('link', { name: /Vier Pizzen/ });
+  await expect(beiTarek).toContainText('Merle hat 25,01 € bezahlt: Vier Pizzen');
+  // Den übrigen Cent trägt Merle.
+  await expect(beiTarek).toContainText('Dein Anteil: 12,50 €');
+  const beiIda = verlauf(ida!).getByRole('link', { name: /Vier Pizzen/ });
+  await expect(beiIda).toBeVisible();
+  await expect(beiIda).not.toContainText('Dein Anteil');
+
+  await beiTarek.click();
+  await expect(tarek!).toHaveURL(/\/geld$/);
+  await ausgabe(tarek!, 'Vier Pizzen').locator('summary').click();
+  await expect(ausgabe(tarek!, 'Vier Pizzen')).toContainText('Merle (hat bezahlt)12,51 €');
+  await ausgabe(tarek!, 'Vier Pizzen').getByRole('link', { name: 'Pizza essen' }).click();
+  await expect(tarek!.getByRole('heading', { name: 'Geld 35,01 €' })).toBeVisible();
+  for (const p of [tarek!, ida!]) await p.context().close();
+});
+
+test('Geld verrechnet nur zwischen je zwei Mitgliedern', async ({ page, browser, server }) => {
+  const [tarek, ida] = await gruppe(page, browser, server, 'Tarek', 'Ida');
+  const adresse = new URL(page.url()).origin;
+  await page.goto('/geld');
+  await expect(page.getByText('Du bist mit allen quitt.')).toBeVisible();
+  await expect(page.getByText('Noch keine Ausgaben.')).toBeVisible();
+
+  // Je 10 € an Merle. Dann 4 € von Merle an Tarek und 6 € von Ida an Tarek.
+  await trageEin(page, '30', 'Hotel');
+  await expect(page.getByText('Merle hat für alle bezahlt')).toBeVisible();
+  await tarek!.goto(`${adresse}/geld`);
+  await expect(tarek!.getByText('Du schuldest Merle')).toContainText('10,00 €');
+  await trageEin(tarek!, '8', 'Eis', 'Ida');
+  await trageEin(tarek!, '6', 'Kaffee', 'Merle', 'Tarek');
+
+  await expect(page.getByText('Du bekommst')).toBeVisible();
+  await expect(page.getByText('16,00 €')).toBeVisible();
+  await expect(page.getByText('Tarek schuldet dir')).toContainText('6,00 €');
+  await expect(page.getByText('Ida schuldet dir')).toContainText('10,00 €');
+  // Ida schuldet beiden. Das über Merle zu verrechnen, wäre kürzer, aber niemand blickt durch.
+  const andere = page.getByRole('listitem').filter({ hasText: 'Ida schuldet Tarek' });
+  await expect(andere).toContainText('6,00 €');
+  await expect(tarek!.getByText('Du schuldest Merle')).toContainText('6,00 €');
+  await expect(tarek!.getByText('Ida schuldet dir')).toContainText('6,00 €');
+  await ida!.goto(`${adresse}/geld`);
+  await expect(ida!.getByText('Du schuldest Merle')).toContainText('10,00 €');
+  await expect(ida!.getByText('Du schuldest Tarek')).toContainText('6,00 €');
+
+  // Das Neueste steht oben.
+  await expect(ida!.locator('summary')).toHaveText([/Kaffee/, /Eis/, /Hotel/]);
+  await expect(ausgabe(ida!, 'Kaffee')).toContainText('Tarek hat für Ida bezahlt');
+  await expect(ausgabe(ida!, 'Eis')).toContainText('Tarek hat bezahlt, geteilt mit Merle');
+  // Begleichen und Belege kommen noch.
+  await expect(ida!.getByRole('button', { name: /beglichen/ })).toHaveCount(0);
+  for (const p of [tarek!, ida!]) await p.context().close();
+});
+
+test('löschen kann nur, wer eingetragen hat, auch wenn jemand anderes bezahlt hat', async ({
+  page,
+  browser,
+  server,
+}) => {
+  const [tarek] = await gruppe(page, browser, server, 'Tarek');
+  await tarek!.goto(`${new URL(page.url()).origin}/geld`);
+  await page.goto('/ausgabe');
+  await fuelleAus(page, '20', 'Kinokarten');
+  await page.getByRole('combobox', { name: 'Bezahlt von' }).selectOption('Tarek');
+  await knopf(page, 'Eintragen').click();
+
+  await ausgabe(tarek!, 'Kinokarten').locator('summary').click();
+  await expect(tarek!.getByText('Eingetragen von Merle, Heute')).toBeVisible();
+  await expect(knopf(tarek!, 'Löschen')).toHaveCount(0);
+
+  await page.goto('/geld');
+  await ausgabe(page, 'Kinokarten').locator('summary').click();
+  await page.route('**/api/ausgaben/*', (r) => r.abort());
+  await knopf(page, 'Löschen').click();
+  await knopf(page, 'Wirklich löschen').click();
+  await expect(page.getByRole('alert')).toContainText('Die Ausgabe ist nicht gelöscht.');
+  await expect(page.getByText('Du schuldest Tarek')).toContainText('10,00 €');
+  await page.unroute('**/api/ausgaben/*');
+  await tarek!.goto(`${new URL(page.url()).origin}/chat`);
+  await expect(verlauf(tarek!)).toContainText('Du hast 20,00 € bezahlt: Kinokarten');
+  await knopf(page, 'Wirklich löschen').click();
+
+  await expect(page.getByText('Du bist mit allen quitt.')).toBeVisible();
+  await expect(ausgabe(page, 'Kinokarten')).toHaveCount(0);
+  await expect(verlauf(tarek!)).toContainText('Ausgabe gelöscht');
+  await expect(verlauf(tarek!)).not.toContainText('Kinokarten');
+  await tarek!.context().close();
+});
+
+test('unvollständige Angaben werden erklärt, und Wiederholtes entsteht nicht doppelt', async ({
+  page,
+  browser,
+  server,
+}) => {
+  const [tarek] = await gruppe(page, browser, server, 'Tarek');
+  await page.goto('/ausgabe');
+  const fehler = page.getByRole('alert');
+  await knopf(page, 'Eintragen').click();
+  await expect(fehler).toHaveText('Gib einen Betrag ein, zum Beispiel 48,50.');
+  await page.getByRole('textbox', { name: 'Betrag' }).fill('100.000,01');
+  await knopf(page, 'Eintragen').click();
+  await expect(fehler).toContainText('Mehr als 100.000,00');
+  await page.getByRole('textbox', { name: 'Betrag' }).fill('48,50');
+  await knopf(page, 'Eintragen').click();
+  await expect(fehler).toHaveText('Schreib dazu, wofür das Geld war.');
+  await page.getByRole('textbox', { name: 'Wofür' }).fill('Hotel');
+  await wer(page, 'Tarek').click();
+  await knopf(page, 'Eintragen').click();
+  await expect(fehler).toContainText('Wähle noch jemanden aus');
+  await wer(page, 'Merle').click();
+  await knopf(page, 'Eintragen').click();
+  await expect(fehler).toHaveText('Wähle mindestens eine Person aus.');
+  await wer(page, 'Merle').click();
+  await wer(page, 'Tarek').click();
+
+  // Der Server trägt die Ausgabe ein, seine Antwort geht aber verloren.
+  await page.route('**/api/ausgaben', async (r) => {
+    if (r.request().method() !== 'POST') return r.fallback();
+    await r.fetch();
+    await r.abort();
+  });
+  await knopf(page, 'Eintragen').click();
+  await expect(fehler).toContainText('nicht erreichbar');
+  await page.unroute('**/api/ausgaben');
+  await knopf(page, 'Eintragen').click();
+  await expect(page).not.toHaveURL(/ausgabe/);
+  await page.goto('/geld');
+  await expect(ausgabe(page, 'Hotel')).toHaveCount(1);
+  await expect(page.getByText('Tarek schuldet dir')).toContainText('24,25 €');
+  await tarek!.context().close();
+});
+
+test('ohne Schlüssel bleiben Titel verborgen, Beträge und Schulden aber sichtbar', async ({
+  page,
+  browser,
+  server,
+}) => {
+  const [tarek] = await gruppe(page, browser, server, 'Tarek');
+  await trageEin(page, '20', 'Überraschung');
+  // Dieselbe Anmeldung auf einem Gerät, das den Schlüssel noch nicht hat.
+  const { cookies } = await tarek!.context().storageState();
+  const kontext = await browser.newContext({ storageState: { cookies, origins: [] } });
+  const neu = await kontext.newPage();
+  await neu.goto(`${new URL(page.url()).origin}/geld`);
+  await expect(neu.getByText('Du schuldest Merle')).toContainText('10,00 €');
+  await expect(neu.getByText('Titel nicht lesbar')).toBeVisible();
+  await expect(neu.getByText('Überraschung')).toHaveCount(0);
+  await neu.getByRole('link', { name: 'Ausgabe eintragen' }).click();
+  await expect(neu.getByText('Dieses Gerät kann noch nichts eintragen.')).toBeVisible();
+  await expect(neu.getByRole('link', { name: 'Code scannen' })).toBeVisible();
+  for (const p of [neu, tarek!]) await p.context().close();
+});

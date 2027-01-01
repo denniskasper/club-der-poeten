@@ -3,11 +3,16 @@ import { ChevronDown, ReceiptText } from 'lucide-react';
 import { useState } from 'react';
 import { aufzaehlung, verlaufTagText } from '@cdp/regeln/datum';
 import { anteile, euroText, schulden, wegText, type Schuld } from '@cdp/regeln/geld';
-import { MITGLIEDER, mitglied } from '@/domain/mitglieder';
-import { begleiche, loescheAusgabe, nimmZahlungZurueck, useZustand } from '@/domain/store';
+import { loesche, useAusgaben } from '@/domain/ausgaben';
+import { MITGLIEDER, mitglied, useMitglieder } from '@/domain/mitglieder';
+import { begleiche, nimmZahlungZurueck, useZustand } from '@/domain/store';
 import type { Ausgabe, Termin, Zahlung, Zahlungsart } from '@cdp/regeln/typen';
-import { Bild, feldStil, Wahl } from './bausteine';
+import { useTermine } from '@/domain/termine';
+import { SERVER_FEHLT } from '@/server/zugang';
+import { Ausgabentitel, Bild, Fehler, feldStil, Wahl } from './bausteine';
 import { BelegBild } from './Beleg';
+import { IM_GELD } from './bereiche';
+import { useHeute } from './heute';
 import { useIch } from './ich';
 import { Klaerung } from './Klaerung';
 
@@ -16,8 +21,28 @@ const eintragen =
   'grid h-12 place-items-center rounded-full bg-accent font-semibold text-on-accent active:scale-[.98]';
 
 export function Geld() {
+  const { data: ausgaben, isError } = useAusgaben();
+  return (
+    <div className="verlauf px-5 pb-10 lg:px-10 lg:pt-6 xl:px-14">
+      <h1 className="flex h-14 items-center text-xl font-bold tracking-tight">Geld</h1>
+      {ausgaben ? <Uebersicht ausgaben={ausgaben} /> : isError && <Fehlt />}
+    </div>
+  );
+}
+
+const Fehlt = () => (
+  <p role="alert" className="pt-5 text-[17px] text-soft">
+    {SERVER_FEHLT}
+  </p>
+);
+
+function Uebersicht({ ausgaben }: { ausgaben: Ausgabe[] }) {
   const ich = useIch();
-  const { ausgaben, zahlungen, termine } = useZustand();
+  const { zahlungen } = useZustand();
+  const { data: termine } = useTermine();
+  // Kommt jemand dazu, gilt „für alle“ nicht mehr. Um Mitternacht wird aus „Heute“ „Gestern“.
+  useMitglieder();
+  useHeute();
   const alle = schulden(ausgaben, zahlungen);
   const schulde = alle.filter((s) => s.von === ich);
   const bekomme = alle.filter((s) => s.an === ich);
@@ -25,72 +50,72 @@ export function Geld() {
   const verlauf = [
     ...ausgaben.map((a) => ({ zeit: a.zeit, id: a.id, ausgabe: a, zahlung: undefined })),
     ...zahlungen.map((z) => ({ zeit: z.zeit, id: z.id, ausgabe: undefined, zahlung: z })),
-  ].sort((a, b) => b.zeit.localeCompare(a.zeit));
+  ]
+    // Das Neueste zuerst, auch wenn zwei Ausgaben aus derselben Minute sind.
+    .reverse()
+    .sort((a, b) => b.zeit.localeCompare(a.zeit));
 
   return (
-    <div className="verlauf px-5 pb-10 lg:px-10 lg:pt-6 xl:px-14">
-      <h1 className="flex h-14 items-center text-xl font-bold tracking-tight">Geld</h1>
-      <div className="lg:grid lg:grid-cols-2 lg:gap-x-10 xl:gap-x-16">
-        <div>
-          <div className="flex flex-wrap gap-x-10 gap-y-4 pt-5">
-            {schulde.length > 0 && <Summe text="Du schuldest" betrag={summe(schulde)} />}
-            {bekomme.length > 0 && <Summe text="Du bekommst" betrag={summe(bekomme)} akzent />}
-            {schulde.length + bekomme.length === 0 && (
-              <p className="text-4xl font-bold tracking-tight">Du bist mit allen quitt.</p>
-            )}
-          </div>
-
-          {zahlungen
-            .filter((z) => z.status && (z.von === ich || z.an === ich))
-            .map((z) => (
-              // Mit jeder Antwort beginnt der Kasten von vorn.
-              <Klaerung key={`${z.id}-${z.status}-${z.ablehnungen}-${z.wiederAb}`} zahlung={z} />
-            ))}
-
-          <div className="mt-6 divide-y divide-line">
-            {[...schulde, ...bekomme].map((s) => (
-              <MeineSchuld key={`${s.von}-${s.an}`} schuld={s} />
-            ))}
-          </div>
-
-          <Link to="/ausgabe" className={`mt-6 lg:w-fit lg:px-8 ${eintragen}`}>
-            Ausgabe eintragen
-          </Link>
-
-          {andere.length > 0 && (
-            <section className="mt-12">
-              <h2 className="mb-3 text-2xl font-bold tracking-tight">Unter den anderen</h2>
-              <ul className="space-y-2.5">
-                {andere.map((s) => (
-                  <li key={`${s.von}-${s.an}`} className="flex justify-between gap-3">
-                    <span>
-                      {mitglied(s.von).name} schuldet {mitglied(s.an).name}
-                    </span>
-                    <span className="font-semibold tabular-nums">{euroText(s.betrag)}</span>
-                  </li>
-                ))}
-              </ul>
-            </section>
+    <div className="lg:grid lg:grid-cols-2 lg:gap-x-10 xl:gap-x-16">
+      <div>
+        <div className="flex flex-wrap gap-x-10 gap-y-4 pt-5">
+          {schulde.length > 0 && <Summe text="Du schuldest" betrag={summe(schulde)} />}
+          {bekomme.length > 0 && <Summe text="Du bekommst" betrag={summe(bekomme)} akzent />}
+          {schulde.length + bekomme.length === 0 && (
+            <p className="text-4xl font-bold tracking-tight">Du bist mit allen quitt.</p>
           )}
         </div>
-        <section className="mt-12 lg:mt-5">
-          <h2 className="mb-1 text-2xl font-bold tracking-tight">Verlauf</h2>
-          {verlauf.length === 0 && <p className="pt-2 text-soft">Noch keine Ausgaben.</p>}
-          <div className="divide-y divide-line">
-            {verlauf.map((v) =>
-              v.ausgabe ? (
-                <AusgabeZeile
-                  key={v.id}
-                  ausgabe={v.ausgabe}
-                  termin={termine.find((t) => t.id === v.ausgabe.terminId)}
-                />
-              ) : (
-                <ZahlungZeile key={v.id} zahlung={v.zahlung} />
-              ),
-            )}
-          </div>
-        </section>
+
+        {zahlungen
+          .filter((z) => z.status && (z.von === ich || z.an === ich))
+          .map((z) => (
+            // Mit jeder Antwort beginnt der Kasten von vorn.
+            <Klaerung key={`${z.id}-${z.status}-${z.ablehnungen}-${z.wiederAb}`} zahlung={z} />
+          ))}
+
+        <div className="mt-6 divide-y divide-line">
+          {[...schulde, ...bekomme].map((s) => (
+            <MeineSchuld key={`${s.von}-${s.an}`} schuld={s} />
+          ))}
+        </div>
+
+        <Link to="/ausgabe" className={`mt-6 lg:w-fit lg:px-8 ${eintragen}`}>
+          Ausgabe eintragen
+        </Link>
+
+        {andere.length > 0 && (
+          <section className="mt-12">
+            <h2 className="mb-3 text-2xl font-bold tracking-tight">Unter den anderen</h2>
+            <ul className="space-y-2.5">
+              {andere.map((s) => (
+                <li key={`${s.von}-${s.an}`} className="flex justify-between gap-3">
+                  <span>
+                    {mitglied(s.von).name} schuldet {mitglied(s.an).name}
+                  </span>
+                  <span className="font-semibold tabular-nums">{euroText(s.betrag)}</span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
       </div>
+      <section className="mt-12 lg:mt-5">
+        <h2 className="mb-1 text-2xl font-bold tracking-tight">Verlauf</h2>
+        {verlauf.length === 0 && <p className="pt-2 text-soft">Noch keine Ausgaben.</p>}
+        <div className="divide-y divide-line">
+          {verlauf.map((v) =>
+            v.ausgabe ? (
+              <AusgabeZeile
+                key={v.id}
+                ausgabe={v.ausgabe}
+                termin={termine?.find((t) => t.id === v.ausgabe.terminId)}
+              />
+            ) : (
+              <ZahlungZeile key={v.id} zahlung={v.zahlung} />
+            ),
+          )}
+        </div>
+      </section>
     </div>
   );
 }
@@ -127,7 +152,7 @@ function MeineSchuld({ schuld }: { schuld: Schuld }) {
           {satz}
           <span className="block font-semibold tabular-nums">{euroText(schuld.betrag)}</span>
         </p>
-        {!sicher && !wartet && (
+        {IM_GELD.begleichen && !sicher && !wartet && (
           <button
             className="h-11 rounded-full bg-tint/12 px-4 text-[15px] font-semibold"
             aria-label={`${satz} ${euroText(schuld.betrag)}: als beglichen markieren`}
@@ -206,6 +231,21 @@ function MeineSchuld({ schuld }: { schuld: Schuld }) {
 function AusgabeZeile({ ausgabe: a, termin }: { ausgabe: Ausgabe; termin?: Termin }) {
   const ich = useIch();
   const [sicher, setSicher] = useState(false);
+  const [laeuft, setLaeuft] = useState(false);
+  const [fehler, setFehler] = useState(false);
+
+  async function loeschen() {
+    setLaeuft(true);
+    setFehler(false);
+    try {
+      await loesche(a.id);
+    } catch {
+      setFehler(true);
+    } finally {
+      setLaeuft(false);
+    }
+  }
+
   const zahler = mitglied(a.bezahltVon).name;
   const andere = aufzaehlung(
     a.fuer.filter((id) => id !== a.bezahltVon).map((id) => mitglied(id).name),
@@ -220,7 +260,9 @@ function AusgabeZeile({ ausgabe: a, termin }: { ausgabe: Ausgabe; termin?: Termi
     <details className="group">
       <summary className="flex cursor-pointer list-none items-start gap-3 py-3.5 [&::-webkit-details-marker]:hidden">
         <span className="min-w-0 flex-1">
-          <span className="block font-semibold wrap-anywhere">{a.titel}</span>
+          <span className="block font-semibold wrap-anywhere">
+            <Ausgabentitel ausgabe={a} />
+          </span>
           <span className="block text-[15px] text-soft">{satz}</span>
         </span>
         {a.beleg && (
@@ -264,13 +306,15 @@ function AusgabeZeile({ ausgabe: a, termin }: { ausgabe: Ausgabe; termin?: Termi
           )}
           {a.eingetragenVon === ich && (
             <button
-              className={`h-11 font-semibold ${sicher ? 'text-ink' : 'text-soft'}`}
-              onClick={() => (sicher ? loescheAusgabe(a.id) : setSicher(true))}
+              disabled={laeuft}
+              className={`h-11 font-semibold disabled:opacity-60 ${sicher ? 'text-ink' : 'text-soft'}`}
+              onClick={() => (sicher ? void loeschen() : setSicher(true))}
             >
               {sicher ? 'Wirklich löschen' : 'Löschen'}
             </button>
           )}
         </div>
+        {fehler && <Fehler>Die Ausgabe ist nicht gelöscht. {SERVER_FEHLT}</Fehler>}
       </div>
     </details>
   );
@@ -319,13 +363,15 @@ function ZahlungZeile({ zahlung: z }: { zahlung: Zahlung }) {
 
 /** Die Ausgaben eines Termins auf dessen Seite. */
 export function TerminGeld({ termin }: { termin: Termin }) {
-  const ausgaben = useZustand().ausgaben.filter((a) => a.terminId === termin.id);
+  const { data, isError } = useAusgaben();
+  const ausgaben = (data ?? []).filter((a) => a.terminId === termin.id);
   return (
     <section className="mt-14">
       <h2 className="flex justify-between text-2xl font-bold tracking-tight">
         Geld
         {ausgaben.length > 0 && <span className="tabular-nums">{euroText(summe(ausgaben))}</span>}
       </h2>
+      {!data && isError && <Fehlt />}
       <div className="divide-y divide-line">
         {ausgaben.map((a) => (
           <AusgabeZeile key={a.id} ausgabe={a} />

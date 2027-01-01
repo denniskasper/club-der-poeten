@@ -21,15 +21,16 @@ test('die Navigation steht am Handy unten und am Computer links', async ({ page 
   }
 });
 
-test('Bereiche ohne Verbindung zum Server sind nicht sichtbar', async ({ page }) => {
+test('die Navigation führt zu Start, Chat und Geld', async ({ page }) => {
   await page.goto('/');
   const navigation = page.getByRole('navigation');
-  await expect(navigation.getByRole('link', { name: 'Start' })).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Geld' })).toHaveCount(0);
-  for (const pfad of ['/geld', '/ausgabe']) {
-    await page.goto(pfad);
-    await expect(page, pfad).toHaveURL('/');
-    await expect(page.getByRole('heading', { name: leer })).toBeVisible();
+  for (const [name, pfad] of [
+    ['Chat', '/chat'],
+    ['Geld', '/geld'],
+    ['Start', '/'],
+  ] as const) {
+    await navigation.getByRole('link', { name, exact: true }).click();
+    await expect(page).toHaveURL(pfad);
   }
 });
 

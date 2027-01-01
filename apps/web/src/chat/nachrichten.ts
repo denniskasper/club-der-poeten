@@ -22,7 +22,7 @@ export const EMOJIS = ['👍', '❤️', '😂', '😍', '😮', '🎉'];
 const gelesen = new Map<string, { daten: string; klar: unknown }>();
 
 /** `undefined`, wenn dieses Gerät den Inhalt nicht lesen kann. */
-async function lies<T>(
+export async function lies<T>(
   schluessel: Gruppenschluessel[],
   stelle: string,
   inhalt: Verschluesselt,
@@ -38,6 +38,11 @@ async function lies<T>(
   } catch {
     return;
   }
+}
+
+/** Gelöschtes bleibt auch nicht im Speicher dieses Geräts. */
+function vergiss(anfang: string) {
+  for (const stelle of gelesen.keys()) if (stelle.startsWith(anfang)) gelesen.delete(stelle);
 }
 
 async function liesReaktionen(schluessel: Gruppenschluessel[], n: GesendeteNachricht) {
@@ -59,13 +64,15 @@ async function alsNachricht(
   schluessel: Gruppenschluessel[],
   gesendet: GesendeteNachricht,
 ): Promise<Nachricht> {
-  const { id, von, zeit, inhalt, antwortAuf, terminId, versteckt } = gesendet;
+  const { id, von, zeit, inhalt, antwortAuf, terminId, ausgabeId, versteckt } = gesendet;
   const n = { id, von, zeit: zeitIso(new Date(zeit)), reaktionen: {} };
   if (terminId) return { ...n, terminId };
+  if (ausgabeId) {
+    if (gesendet.ausgabeGeloescht) vergiss(`geld/${ausgabeId}/`);
+    return { ...n, ausgabeId, geloescht: gesendet.ausgabeGeloescht };
+  }
   if (!inhalt) {
-    // Gelöschtes bleibt auch nicht im Speicher dieses Geräts.
-    for (const stelle of gelesen.keys())
-      if (stelle.startsWith(`chat/${id}/`)) gelesen.delete(stelle);
+    vergiss(`chat/${id}/`);
     return { ...n, geloescht: true, versteckt };
   }
   const stelle = stelleImChat(id, von, antwortAuf);
