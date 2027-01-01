@@ -26,6 +26,11 @@ test('unter dem Profil stehen die Version der App und ein Herz', async ({ page }
   const herz = page.locator('svg.lucide-heart');
   await expect(herz).toHaveCSS('fill', 'rgb(211, 32, 58)');
   await expect(version).toHaveCSS('color', 'rgb(85, 97, 122)');
+  await expect(version).toHaveCSS('font-size', '13px');
+  // Ein Screenreader liest den Satz einmal, ohne das sichtbare „mit gemacht“ daneben.
+  await expect(page.getByRole('paragraph').filter({ has: version })).toMatchAriaSnapshot(
+    `- paragraph: /^Version ${VERSION.replaceAll('.', '\\.')} ?mit Liebe gemacht$/`,
+  );
   const rechts = (await herz.boundingBox())!;
   const darueber = (await (
     project.name === 'handy'
