@@ -146,6 +146,7 @@ test('ein neues Datum sagt vorher, dass alle neu antworten müssen, und fragt da
   await expect(page.getByRole('combobox')).toHaveValue('18:00');
   await page.getByRole('combobox').selectOption('19:30');
   await expect(page.getByText(WARNUNG)).toBeVisible();
+  await feld(page, 'Titel').fill('Pizza essen im Park');
   await knopf(page, 'Sonntag, 11. Mai').click();
   await knopf(page, 'Speichern und alle neu fragen').click();
 
@@ -154,11 +155,52 @@ test('ein neues Datum sagt vorher, dass alle neu antworten müssen, und fragt da
   await expect(gruppeAus(page, 'Antwort fehlt 3')).toBeVisible();
   await expect(knopf(page, 'Dabei')).toHaveAttribute('aria-pressed', 'false');
   await expect(tarek!.getByText('Noch niemand dabei, 3\u00a0offen')).toBeVisible();
+  // Auch die Angaben sind auf Start und Terminkarte gleich neu.
+  await expect(tarek!.getByText('Pizza essen im Park')).toBeVisible();
+  await expect(beiIda).toContainText('Pizza essen im Park');
   await expect(beiIda).toContainText('um 19:30');
   await expect(beiIda).toContainText('Noch niemand dabei, 3\u00a0offen');
   await knopf(tarek!, 'Nicht dabei').click();
   await expect(gruppeAus(page, 'Nicht dabei 1')).toBeVisible();
+
+  // Tarek hat die Terminseite offen, während sich das Datum noch einmal ändert.
+  await tarek!.goto(adresse);
+  await expect(gruppeAus(tarek!, 'Nicht dabei 1')).toBeVisible();
+  await aendern(page).click();
+  await knopf(page, 'Montag, 12. Mai').click();
+  await knopf(page, 'Speichern und alle neu fragen').click();
+  await expect(tarek!.getByText('Montag, 12. Mai um 19:30')).toBeVisible();
+  await expect(gruppeAus(tarek!, 'Antwort fehlt 3')).toBeVisible();
   for (const p of [tarek!, ida!]) await p.context().close();
+});
+
+test('steht das Datum inzwischen fest, ändert der Organisator trotzdem nur die Angaben', async ({
+  page,
+  browser,
+  server,
+}) => {
+  const [tarek] = await gruppe(page, browser, server, 'Tarek');
+  await planeAusflug(page);
+  const adresse = page.url();
+  await aendern(page).click();
+  await feld(page, 'Titel').fill('Hütte am See');
+  await expect(page.getByRole('group', { name: 'Kalender' })).toHaveCount(0);
+
+  // Eine Woche später legt Tarek fest, während Merle das Formular noch offen hat.
+  const spaeter = '2031-05-12T10:00:00+02:00';
+  await server.stelleUhr(spaeter);
+  await tarek!.clock.setFixedTime(spaeter);
+  await tarek!.goto(adresse);
+  await knopf(tarek!, `Zeitraum festlegen: ${ZWEITES}`).click();
+  await expect(gruppeAus(tarek!, 'Dabei 1')).toBeVisible();
+
+  await expect(knopf(page, 'Freitag, 16. Mai')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByText(WARNUNG)).toHaveCount(0);
+  await knopf(page, 'Änderungen speichern').click();
+  await expect(page).toHaveURL(adresse);
+  await expect(titel(tarek!)).toHaveText('Hütte am See');
+  await expect(gruppeAus(tarek!, 'Dabei 1')).toBeVisible();
+  await tarek!.context().close();
 });
 
 test('der Organisator öffnet die Abstimmung wieder, und die Stimmen sind noch da', async ({

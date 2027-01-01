@@ -106,7 +106,8 @@ async function stelleZurWahl(tx: Tx, termin: string, mitglied: string, daten: Ne
 
 /**
  * Von jetzt an steht ein anderes Datum fest, und niemand hat darauf geantwortet. Es bekommt immer
- * eine andere Kennung, damit eine Antwort auf das alte nicht für das neue zählt.
+ * eine neue Kennung, auch wenn es schon zur Wahl steht. So zählen weder alte Stimmen dafür noch
+ * eine Antwort, die noch dem bisherigen Datum galt.
  */
 async function verschiebe(
   tx: Tx,
@@ -120,13 +121,7 @@ async function verschiebe(
   if (await tx.$count(stimmen, eq(stimmen.zeitraum, alt.id)))
     await tx.update(zeitraeume).set({ festgelegt: false }).where(eq(zeitraeume.id, alt.id));
   else await tx.delete(zeitraeume).where(eq(zeitraeume.id, alt.id));
-
-  const zurWahl = daten.find((d) => stehtZurWahl([alsDatum(d)], neu));
-  if (zurWahl) {
-    // Seine Stimmen gälten sonst gleich wieder als Antworten.
-    await tx.delete(stimmen).where(eq(stimmen.zeitraum, zurWahl.id));
-    await tx.update(zeitraeume).set({ festgelegt: true }).where(eq(zeitraeume.id, zurWahl.id));
-  } else await tx.insert(zeitraeume).values({ ...neu, termin, festgelegt: true });
+  await tx.insert(zeitraeume).values({ ...neu, termin, festgelegt: true });
 }
 
 export function termine({ db, uhr, aenderungen }: Dienste) {
@@ -259,9 +254,15 @@ export function termine({ db, uhr, aenderungen }: Dienste) {
       if (!termin) return FEHLT;
       if (termin.organisator !== ich) return NUR_ORGANISATOR;
       if (termin.abgesagtAm) return ABGESAGT;
-      if (termin.festgelegt) {
+      const fest = termin.daten.find((d) => d.festgelegt);
+      if (fest) {
         await tx.delete(antworten).where(eq(antworten.termin, id));
-        await tx.update(zeitraeume).set({ festgelegt: false }).where(eq(zeitraeume.termin, id));
+        const andere = termin.daten.filter((d) => d !== fest).map(alsDatum);
+        // Nach `verschiebe` kann dasselbe Datum schon mit seinen Stimmen zur Wahl stehen.
+        if (stehtZurWahl(andere, alsDatum(fest)))
+          await tx.delete(zeitraeume).where(eq(zeitraeume.id, fest.id));
+        else
+          await tx.update(zeitraeume).set({ festgelegt: false }).where(eq(zeitraeume.id, fest.id));
         await tx.update(tabelle).set({ geoeffnetAm: uhr.jetzt() }).where(eq(tabelle.id, id));
       }
       return [204] as const;

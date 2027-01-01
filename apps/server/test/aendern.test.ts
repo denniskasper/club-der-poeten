@@ -160,11 +160,30 @@ it('lässt nach einer Änderung des Datums auch keine Stimme als Antwort gelten'
   expect(fest(await lies(tarek, see))).toMatchObject(AUGUST);
   expect(await offen(see)).toEqual(['Merle', 'Tarek']);
 
-  // Die Stimmen zum früheren Zeitraum sind nach dem Öffnen wieder da.
+  // Nach dem Öffnen steht alles wieder zur Wahl, mit allen Stimmen.
   expect((await oeffne(merle, see)).status).toBe(204);
-  const [a, ...weitere] = (await lies(merle, see)).zeitraeume;
-  expect(a).toMatchObject({ ...JUNI, stimmen: { [vonMerle]: 'ja', [vonTarek]: 'nein' } });
-  expect(weitere.at(-1)).toMatchObject({ ...AUGUST, stimmen: {} });
+  expect((await lies(merle, see)).zeitraeume).toEqual([
+    { id: juni, ...JUNI, stimmen: { [vonMerle]: 'ja', [vonTarek]: 'nein' } },
+    { id: juli, ...JULI, stimmen: { [vonMerle]: 'ja', [vonTarek]: 'ja' } },
+    { id: expect.any(String), ...AUGUST, stimmen: {} },
+  ]);
+});
+
+it('stellt ein Datum, über das schon abgestimmt wurde, nach dem Öffnen nur einmal zur Wahl', async () => {
+  const { merle, tarek, offen, see, juni } = await gruppe();
+  const { zeitraeume } = await lies(merle, see);
+  await legeFest(merle, see, juni);
+  const titel = 'Wochenende am See';
+  await aendere(merle, see, { titel, datum: JULI });
+  // Zurück zum Juni: Auch dafür gilt weder die alte Stimme noch eine verspätete Antwort.
+  await aendere(merle, see, { titel, datum: JUNI });
+  expect(fest(await lies(tarek, see))).toMatchObject(JUNI);
+  expect(await offen(see)).toEqual(['Merle', 'Tarek']);
+  expect((await antworte(tarek, see, { antwort: 'dabei', zeitraum: juni })).status).toBe(409);
+
+  await oeffne(merle, see);
+  expect((await lies(merle, see)).zeitraeume).toEqual(zeitraeume);
+  expect((await legeFest(merle, see, juni)).status).toBe(204);
 });
 
 it('öffnet die Abstimmung wieder: Stimmen bleiben, Zu- und Absagen verfallen', async () => {

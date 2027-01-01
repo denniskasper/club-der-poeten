@@ -25,7 +25,7 @@ Ein von einem **Mitglied** vorgeschlagenes Datum für einen **Termin**: mehrere 
 _Vermeiden_: Terminvorschlag, Option
 
 **Festgelegter Zeitraum**:
-Der eine **Zeitraum**, an dem der **Termin** stattfindet, ausgewählt vom **Organisator**. Reagiert er nicht, darf es nach einer Woche jedes **Mitglied**. Der Organisator kann ihn ändern oder die Abstimmung wieder öffnen, dann beginnt die Woche neu.
+Der eine **Zeitraum**, an dem der **Termin** stattfindet, ausgewählt vom **Organisator**. Reagiert er nicht, darf es nach einer Woche jedes **Mitglied**. Der Organisator kann ihn ändern oder die Abstimmung wieder öffnen. Mit dem Öffnen beginnt die Woche neu.
 _Vermeiden_: Finaler Termin
 
 **Bester Zeitraum**:

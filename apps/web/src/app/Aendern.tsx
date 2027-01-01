@@ -35,9 +35,11 @@ function Formular({ termin }: { termin: Termin }) {
   const router = useRouter();
   const angaben = useAngaben(termin);
   const fest = festgelegterZeitraum(termin);
-  const [daten, setDaten] = useState<Eingabe[]>(() =>
-    fest ? [{ id: 1, von: fest.von, bis: fest.bis, uhrzeit: fest.uhrzeit ?? '' }] : [],
-  );
+  // Bis der Organisator selbst eines wählt, gilt das Datum, das gerade feststeht.
+  const [gewaehlt, setGewaehlt] = useState<Eingabe[]>();
+  const daten =
+    gewaehlt ??
+    (fest ? [{ id: 1, von: fest.von, bis: fest.bis, uhrzeit: fest.uhrzeit ?? '' }] : []);
   const [fehler, setFehler] = useState('');
   const [laeuft, setLaeuft] = useState(false);
 
@@ -81,7 +83,7 @@ function Formular({ termin }: { termin: Termin }) {
       <Titelfeld {...angaben} />
       {fest && (
         <div className="lg:col-start-2 lg:row-span-2 lg:row-start-1">
-          <Datumswahl modus={modus} daten={daten} aendere={setDaten} />
+          <Datumswahl modus={modus} daten={daten} aendere={setGewaehlt} />
         </div>
       )}
       <div className="space-y-6">
