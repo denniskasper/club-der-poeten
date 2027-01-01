@@ -23,6 +23,13 @@ export interface Ungesendet {
   gescheitert: boolean;
 }
 
+/** So liegt sie auf dem Gerät. Der Inhalt lässt sich nur zusammen mit `antwortAuf` entschlüsseln. */
+interface Abgelegt {
+  um: number;
+  inhalt: Verschluesselt;
+  antwortAuf?: string;
+}
+
 let liste: Ungesendet[] = [];
 const hoerer = new Set<() => void>();
 function setze(neu: Ungesendet[]) {
@@ -45,13 +52,17 @@ const setzeGescheitert = (id: string, gescheitert: boolean) =>
 /** Eine nach der anderen, damit die Reihenfolge stimmt. */
 let schlange: Promise<void> = Promise.resolve();
 
-async function versuche({ nachricht: { id, von, text = '' }, um }: Ungesendet) {
+async function versuche({ nachricht: { id, von, text = '', antwortAuf }, um }: Ungesendet) {
   const verschluesselt = async () => {
-    const inhalt = await verschluessle(aktuellerSchluessel(), stelleImChat(id, von), {
+    const stelle = stelleImChat(id, von, antwortAuf);
+    const inhalt = await verschluessle(aktuellerSchluessel(), stelle, {
       text,
     } satisfies Nachrichteninhalt);
     try {
-      localStorage.setItem(fach(von, id), JSON.stringify({ um, inhalt }));
+      localStorage.setItem(
+        fach(von, id),
+        JSON.stringify({ um, inhalt, antwortAuf } satisfies Abgelegt),
+      );
     } catch {
       // Kein Platz. Dann übersteht sie nur das Schließen der App nicht.
     }
@@ -61,7 +72,12 @@ async function versuche({ nachricht: { id, von, text = '' }, um }: Ungesendet) {
   const bereit = Promise.all([verschluesselt(), schlange]);
   const gesendet = bereit.then(([inhalt]) =>
     // Mit derselben `id` kommt sie nur einmal an, auch wenn beim ersten Mal die Antwort fehlte.
-    sende<GesendeteNachricht>('POST', '/nachrichten', { id, inhalt }, { signal: zeitgrenze() }),
+    sende<GesendeteNachricht>(
+      'POST',
+      '/nachrichten',
+      { id, inhalt, antwortAuf },
+      { signal: zeitgrenze() },
+    ),
   );
   schlange = gesendet.then(
     () => {},
@@ -77,10 +93,10 @@ async function versuche({ nachricht: { id, von, text = '' }, um }: Ungesendet) {
   }
 }
 
-export function sendeText(ich: MitgliedId, text: string) {
+export function sendeText(ich: MitgliedId, text: string, antwortAuf?: string) {
   const um = Date.now();
   const zeit = zeitIso(new Date(um));
-  const nachricht = { id: crypto.randomUUID(), von: ich, zeit, text, reaktionen: {} };
+  const nachricht = { id: crypto.randomUUID(), von: ich, zeit, text, antwortAuf, reaktionen: {} };
   const neu = { nachricht, um, gescheitert: false };
   setze([...liste, neu]);
   void versuche(neu);
@@ -108,15 +124,14 @@ async function ladeLiegengebliebene(ich: MitgliedId) {
   const gelesen = await Promise.all(
     kennungen.map(async (id): Promise<Ungesendet | undefined> => {
       try {
-        const { um, inhalt } = JSON.parse(localStorage.getItem(fach(ich, id))!) as {
-          um: number;
-          inhalt: Verschluesselt;
-        };
+        const abgelegt = JSON.parse(localStorage.getItem(fach(ich, id))!) as Abgelegt;
+        const { um, inhalt, antwortAuf } = abgelegt;
         const passender = schluessel.find((s) => s.version === inhalt.version)!;
-        const stelle = stelleImChat(id, ich);
+        const stelle = stelleImChat(id, ich, antwortAuf);
         const { text } = await entschluessle<Nachrichteninhalt>(passender, stelle, inhalt);
         const zeit = zeitIso(new Date(um));
-        return { nachricht: { id, von: ich, zeit, text, reaktionen: {} }, um, gescheitert: true };
+        const nachricht = { id, von: ich, zeit, text, antwortAuf, reaktionen: {} };
+        return { nachricht, um, gescheitert: true };
       } catch {
         return undefined;
       }

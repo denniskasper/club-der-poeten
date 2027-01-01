@@ -1,16 +1,22 @@
 import { zeitIso } from '@cdp/regeln/datum';
 import {
+  NACHRICHTEN_HOECHSTENS,
   NACHRICHTEN_JE_SEITE,
+  alsReaktion,
+  stelleDerReaktion,
   stelleImChat,
   type GesendeteNachricht,
   type Nachrichteninhalt,
+  type Reaktionsinhalt,
   type Ungelesen,
+  type Verschluesselt,
 } from '@cdp/regeln/schnittstelle';
-import type { Nachricht } from '@cdp/regeln/typen';
-import { entschluessle, type Gruppenschluessel } from '@cdp/regeln/verschluesselung';
+import type { MitgliedId, Nachricht } from '@cdp/regeln/typen';
+import { entschluessle, verschluessle, type Gruppenschluessel } from '@cdp/regeln/verschluesselung';
 import { useQuery } from '@tanstack/react-query';
 import { schluesselspeicher } from '@/geraet/schluesselspeicher';
-import { abfragen, frage, zeitgrenze } from '@/server/anfrage';
+import { abfragen, frage, sende, zeitgrenze } from '@/server/anfrage';
+import { aktuellerSchluessel } from '@/server/schluessel';
 
 /** Der geladene Teil des Verlaufs. Er reicht immer bis zur neuesten Nachricht. */
 export interface Verlauf {
@@ -23,27 +29,67 @@ export interface Verlauf {
 
 export const VERLAUF = ['chat', 'nachrichten'];
 
-/** Was schon entschlüsselt ist. Nachrichten ändern sich nicht. */
-const entschluesselt = new Map<string, Nachricht>();
+/** In dieser Reihenfolge stehen sie im Menü und unter jeder Nachricht. */
+export const EMOJIS = ['👍', '❤️', '😂', '😍', '😮', '🎉'];
 
-async function lies(
-  { id, von, zeit, inhalt, terminId }: GesendeteNachricht,
+/** Was schon entschlüsselt ist, je Nachricht oder Reaktion. */
+const gelesen = new Map<string, { daten: string; klar: unknown }>();
+
+/** `undefined`, wenn dieses Gerät den Inhalt nicht lesen kann. */
+async function lies<T>(
   schluessel: Gruppenschluessel[],
-): Promise<Nachricht> {
-  const bekannt = entschluesselt.get(id);
-  if (bekannt) return bekannt;
-  const n = { id, von, zeit: zeitIso(new Date(zeit)), reaktionen: {} };
-  if (!inhalt) return { ...n, terminId };
+  stelle: string,
+  inhalt: Verschluesselt,
+): Promise<T | undefined> {
+  const bekannt = gelesen.get(stelle);
+  if (bekannt?.daten === inhalt.daten) return bekannt.klar as T;
   const passender = schluessel.find((s) => s.version === inhalt.version);
+  if (!passender) return;
   try {
-    if (!passender) throw new Error('Schlüssel fehlt');
-    const stelle = stelleImChat(id, von);
-    const { text } = await entschluessle<Nachrichteninhalt>(passender, stelle, inhalt);
-    entschluesselt.set(id, { ...n, text });
-    return entschluesselt.get(id)!;
+    const klar = await entschluessle<T>(passender, stelle, inhalt);
+    gelesen.set(stelle, { daten: inhalt.daten, klar });
+    return klar;
   } catch {
-    return { ...n, unlesbar: true };
+    return;
   }
+}
+
+async function liesReaktionen(schluessel: Gruppenschluessel[], n: GesendeteNachricht) {
+  const alle = await Promise.all(
+    n.reaktionen.map(async ({ von, inhalt }) => {
+      const stelle = stelleDerReaktion(n.id, von);
+      return { von, emojis: (await lies<Reaktionsinhalt>(schluessel, stelle, inhalt))?.emojis };
+    }),
+  );
+  const reaktionen: Nachricht['reaktionen'] = {};
+  for (const emoji of EMOJIS) {
+    const wer = alle.filter((r) => r.emojis?.includes(emoji)).map((r) => r.von);
+    if (wer.length) reaktionen[emoji] = wer;
+  }
+  return reaktionen;
+}
+
+async function alsNachricht(
+  schluessel: Gruppenschluessel[],
+  gesendet: GesendeteNachricht,
+): Promise<Nachricht> {
+  const { id, von, zeit, inhalt, antwortAuf, terminId, versteckt } = gesendet;
+  const n = { id, von, zeit: zeitIso(new Date(zeit)), reaktionen: {} };
+  if (terminId) return { ...n, terminId };
+  if (!inhalt) {
+    // Gelöschtes bleibt auch nicht im Speicher dieses Geräts.
+    for (const stelle of gelesen.keys())
+      if (stelle.startsWith(`chat/${id}/`)) gelesen.delete(stelle);
+    return { ...n, geloescht: true, versteckt };
+  }
+  const stelle = stelleImChat(id, von, antwortAuf);
+  const klar = await lies<Nachrichteninhalt>(schluessel, stelle, inhalt);
+  return {
+    ...n,
+    antwortAuf,
+    reaktionen: await liesReaktionen(schluessel, gesendet),
+    ...(klar ? { text: klar.text } : { unlesbar: true }),
+  };
 }
 
 async function hole(suche = '', abbruch?: AbortSignal): Promise<Nachricht[]> {
@@ -51,31 +97,51 @@ async function hole(suche = '', abbruch?: AbortSignal): Promise<Nachricht[]> {
     frage<GesendeteNachricht[]>(`/nachrichten${suche}`, { signal: abbruch }),
     schluesselspeicher.alle(),
   ]);
-  return Promise.all(alle.map((n) => lies(n, schluessel)));
+  return Promise.all(alle.map((n) => alsNachricht(schluessel, n)));
+}
+
+async function ladeEine(id: string): Promise<Nachricht> {
+  const [n, schluessel] = await Promise.all([
+    frage<GesendeteNachricht>(`/nachrichten/${id}`),
+    schluesselspeicher.alle(),
+  ]);
+  return alsNachricht(schluessel, n);
 }
 
 const geladener = () => abfragen.getQueryData<Verlauf>(VERLAUF);
 
-/** Beim ersten Mal nur der neueste Teil, danach das Ende des schon Geladenen samt Neuem. */
+/** Was weiter oben schon geladen ist, auf neuem Stand, je Nachricht. */
+async function ladeDavorNeu(davor: Nachricht[], bis: string) {
+  const stuecke: Promise<Nachricht[]>[] = [];
+  for (let ende = davor.length; ende > 0; ende -= NACHRICHTEN_HOECHSTENS) {
+    const ab = davor[Math.max(0, ende - NACHRICHTEN_HOECHSTENS)]!.id;
+    stuecke.push(hole(`?ab=${ab}&vor=${davor[ende]?.id ?? bis}`));
+  }
+  return new Map((await Promise.all(stuecke)).flat().map((n) => [n.id, n]));
+}
+
+/**
+ * Beim ersten Mal nur der neueste Teil, danach das schon Geladene samt Neuem. Auch weiter oben kann
+ * jemand reagiert oder etwas gelöscht haben.
+ */
 async function lade(): Promise<Verlauf> {
   const geladen = geladener()?.nachrichten ?? [];
-  const ab = (geladen.at(-NACHRICHTEN_JE_SEITE) ?? geladen[0])?.id;
-  const [nachrichten, ungelesen] = await Promise.all([
+  const schnitt = Math.max(0, geladen.length - NACHRICHTEN_JE_SEITE);
+  const ab = geladen[schnitt]?.id;
+  const [nachrichten, ungelesen, neuerStand] = await Promise.all([
     hole(ab && `?ab=${ab}`),
     frage<Ungelesen>('/gelesen'),
+    ab ? ladeDavorNeu(geladen.slice(0, schnitt), ab) : undefined,
   ]);
   const bisher = geladener();
   // Kam zu viel dazu, liefert der Server nur den neuesten Teil. Der schließt nicht an das Geladene an.
   if (!ab || !bisher || nachrichten[0]?.id !== ab)
     return { nachrichten, ungelesen, aeltere: nachrichten.length >= NACHRICHTEN_JE_SEITE };
   // Was man beim Hochscrollen geladen hat, bleibt davor stehen.
-  const davor = bisher.nachrichten.slice(
-    0,
-    Math.max(
-      0,
-      bisher.nachrichten.findIndex((n) => n.id === ab),
-    ),
-  );
+  const stelle = bisher.nachrichten.findIndex((n) => n.id === ab);
+  const davor = bisher.nachrichten
+    .slice(0, Math.max(0, stelle))
+    .map((n) => neuerStand?.get(n.id) ?? n);
   return { nachrichten: [...davor, ...nachrichten], ungelesen, aeltere: bisher.aeltere };
 }
 
@@ -88,35 +154,64 @@ export const useNachrichten = () =>
     refetchOnMount: 'always',
   });
 
+/** Eine einzelne Nachricht für ein Zitat, solange der Verlauf sie noch nicht enthält. */
+export const useZitierte = (id: string | undefined, fehlt: boolean) =>
+  useQuery({
+    queryKey: ['chat', 'nachricht', id],
+    queryFn: () => ladeEine(id!),
+    enabled: !!id && fehlt,
+  }).data;
+
 export const aendereVerlauf = (aendere: (v: Verlauf) => Verlauf) =>
   abfragen.setQueryData<Verlauf>(VERLAUF, (v) => v && aendere(v));
 
-export async function ladeAeltere() {
+/** Lädt, was direkt vor dem Geladenen steht. Mit `ab` reicht es höchstens bis zu dieser Nachricht. */
+export async function ladeAeltere(ab?: string) {
   const erste = geladener()?.nachrichten[0]?.id;
   if (!erste) return;
-  const nachrichten = await hole(`?vor=${erste}`, zeitgrenze());
+  const stand = abfragen.getQueryState(VERLAUF)?.dataUpdatedAt;
+  const nachrichten = await hole(`?vor=${erste}${ab ? `&ab=${ab}` : ''}`, zeitgrenze());
+  if (ab && !nachrichten.length) throw new Error('Diese Nachricht steht nicht davor');
+  const jetzt = abfragen.getQueryState(VERLAUF);
   aendereVerlauf((v) =>
     v.nachrichten[0]?.id === erste
       ? {
           ...v,
           nachrichten: [...nachrichten, ...v.nachrichten],
-          aeltere: nachrichten.length >= NACHRICHTEN_JE_SEITE,
+          // Endet der Teil bei `ab`, sagt seine Länge nichts darüber, ob es davor noch etwas gibt.
+          aeltere: ab ? v.aeltere : nachrichten.length >= NACHRICHTEN_JE_SEITE,
         }
       : v,
   );
+  // Hat sich inzwischen etwas geändert, ist dieser Teil vielleicht schon überholt.
+  if (jetzt?.fetchStatus === 'fetching' || jetzt?.dataUpdatedAt !== stand)
+    void abfragen.invalidateQueries({ queryKey: VERLAUF });
 }
 
-/** Damit der Chat auch beim nächsten Öffnen nur den neuesten Teil lädt und zeichnet. */
+/** Lädt so weit zurück, bis auch diese Nachricht im Verlauf steht, oder bis `gilt` es abbricht. */
+export async function ladeBis(id: string, gilt: () => boolean) {
+  while (gilt()) {
+    const geladen = geladener()?.nachrichten;
+    if (!geladen?.length || geladen.some((n) => n.id === id)) return;
+    await ladeAeltere(id);
+  }
+}
+
+/**
+ * Damit der Chat auch beim nächsten Öffnen nur den neuesten Teil lädt und zeichnet. Ungelesenes
+ * bleibt, sonst fehlte die Stelle, an der es beginnt.
+ */
 export const vergissAeltere = () =>
-  aendereVerlauf((v) =>
-    v.nachrichten.length > NACHRICHTEN_JE_SEITE
-      ? { ...v, nachrichten: v.nachrichten.slice(-NACHRICHTEN_JE_SEITE), aeltere: true }
-      : v,
-  );
+  aendereVerlauf((v) => {
+    const neu = v.nachrichten.findIndex((n) => n.id === v.ungelesen.ab);
+    const ende = Math.max(0, v.nachrichten.length - NACHRICHTEN_JE_SEITE);
+    const schnitt = neu < 0 ? ende : Math.min(neu, ende);
+    return schnitt ? { ...v, nachrichten: v.nachrichten.slice(schnitt), aeltere: true } : v;
+  });
 
 /** Zeigt eine eigene Nachricht im Verlauf, sobald der Server sie hat. */
 export async function nimmAuf(gesendet: GesendeteNachricht) {
-  const n = await lies(gesendet, await schluesselspeicher.alle());
+  const n = await alsNachricht(await schluesselspeicher.alle(), gesendet);
   // In einen leeren Verlauf kommt sie erst beim Laden, sonst fehlte, was andere davor geschrieben haben.
   aendereVerlauf((v) =>
     !v.nachrichten.length || v.nachrichten.some((m) => m.id === n.id)
@@ -125,4 +220,40 @@ export async function nimmAuf(gesendet: GesendeteNachricht) {
   );
   // Auch ohne offene Verbindung kommt so alles an, was andere inzwischen geschrieben haben.
   await abfragen.invalidateQueries({ queryKey: ['chat'] });
+}
+
+/** Auch ohne offene Verbindung zeigt der Verlauf danach die Änderung. */
+const nachladen = () => void abfragen.invalidateQueries({ queryKey: ['chat'] });
+
+let letzteReaktion: Promise<unknown> = Promise.resolve();
+
+/** Setzt eine eigene Reaktion oder nimmt sie zurück. */
+export function reagiere(ich: MitgliedId, id: string, emoji: string, an: boolean): Promise<void> {
+  const tu = async () => {
+    // Alle eigenen Emojis stehen zusammen im Verschlüsselten. Deshalb zählt der neueste Stand.
+    const { reaktionen } = await ladeEine(id);
+    const emojis = EMOJIS.filter((e) => (e === emoji ? an : reaktionen[e]?.includes(ich)));
+    const pfad = `/nachrichten/${id}/reaktion`;
+    if (emojis.length) {
+      const stelle = stelleDerReaktion(id, ich);
+      const inhalt = await verschluessle(aktuellerSchluessel(), stelle, alsReaktion(emojis));
+      await sende('PUT', pfad, { inhalt });
+    } else await sende('DELETE', pfad);
+    nachladen();
+  };
+  // Nacheinander, sonst überschreibt bei schnellem Tippen eine Reaktion die andere.
+  const fertig = letzteReaktion.then(tu);
+  letzteReaktion = fertig.catch(() => {});
+  return fertig;
+}
+
+export async function loescheFuerAlle(id: string) {
+  await sende('DELETE', `/nachrichten/${id}`);
+  nachladen();
+}
+
+/** Gilt auf allen eigenen Geräten. */
+export async function loescheFuerMich(id: string) {
+  await sende('PUT', `/nachrichten/${id}/versteckt`);
+  nachladen();
 }

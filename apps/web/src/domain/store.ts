@@ -22,8 +22,6 @@ interface Zustand {
   ausgaben: Ausgabe[];
   zahlungen: Zahlung[];
   nachrichten: Nachricht[];
-  /** Nachrichten, die ein Mitglied nur für sich gelöscht hat. */
-  versteckt: Record<MitgliedId, string[]>;
 }
 
 let zustand: Zustand = {
@@ -31,7 +29,6 @@ let zustand: Zustand = {
   ausgaben: [],
   zahlungen: [],
   nachrichten: [],
-  versteckt: {},
 };
 const hoerer = new Set<() => void>();
 
@@ -202,34 +199,4 @@ export function sende(
       { id, von: ich, zeit: zeitIso(new Date()), reaktionen: {}, ...inhalt },
     ],
   });
-}
-
-export function reagiere(nachrichtId: string, ich: MitgliedId, emoji: string) {
-  setze({
-    ...zustand,
-    nachrichten: zustand.nachrichten.map((n) => {
-      if (n.id !== nachrichtId) return n;
-      const bisher = n.reaktionen[emoji] ?? [];
-      const neu = bisher.includes(ich) ? bisher.filter((m) => m !== ich) : [...bisher, ich];
-      const { [emoji]: _, ...andere } = n.reaktionen;
-      return { ...n, reaktionen: neu.length ? { ...n.reaktionen, [emoji]: neu } : andere };
-    }),
-  });
-}
-
-/** Für alle bleibt ein Hinweis stehen, Text, Foto und Reaktionen verschwinden. */
-export function loescheFuerAlle(nachrichtId: string) {
-  setze({
-    ...zustand,
-    nachrichten: zustand.nachrichten.map((n) =>
-      n.id === nachrichtId
-        ? { id: n.id, von: n.von, zeit: n.zeit, reaktionen: {}, geloescht: true }
-        : n,
-    ),
-  });
-}
-
-export function loescheFuerMich(nachrichtId: string, ich: MitgliedId) {
-  const bisher = zustand.versteckt[ich] ?? [];
-  setze({ ...zustand, versteckt: { ...zustand.versteckt, [ich]: [...bisher, nachrichtId] } });
 }

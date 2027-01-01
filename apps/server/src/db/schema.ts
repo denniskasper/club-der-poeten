@@ -11,6 +11,7 @@ import {
   timestamp,
   uniqueIndex,
   uuid,
+  type AnyPgColumn,
 } from 'drizzle-orm/pg-core';
 
 export const mitglieder = pgTable('mitglieder', {
@@ -79,12 +80,47 @@ export const nachrichten = pgTable('nachrichten', {
     .notNull()
     .references(() => mitglieder.id),
   zeit: timestamp({ withTimezone: true }).notNull(),
+  antwortAuf: uuid('antwort_auf').references((): AnyPgColumn => nachrichten.id),
+  /** Beides fehlt bei einer Terminkarte und sobald die Nachricht für alle gelöscht ist. */
   version: integer().references(() => schluessel.version),
-  /** Verschlüsselt, siehe `Verschluesselt`. Fehlt bei einer Terminkarte. */
+  /** Verschlüsselt, siehe `Verschluesselt`. */
   daten: text(),
   /** Gesetzt, wenn die Nachricht eine Terminkarte ist. */
   termin: uuid().references(() => termine.id),
 });
+
+/** Eine Zeile je Mitglied, mit allen seinen Emojis zu dieser Nachricht. */
+export const reaktionen = pgTable(
+  'reaktionen',
+  {
+    nachricht: uuid()
+      .notNull()
+      .references(() => nachrichten.id),
+    von: uuid()
+      .notNull()
+      .references(() => mitglieder.id),
+    version: integer()
+      .notNull()
+      .references(() => schluessel.version),
+    /** Verschlüsselt, siehe `Verschluesselt`. */
+    daten: text().notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.nachricht, t.von] })],
+);
+
+/** Was ein Mitglied nur für sich gelöscht hat. */
+export const versteckte = pgTable(
+  'versteckte_nachrichten',
+  {
+    nachricht: uuid()
+      .notNull()
+      .references(() => nachrichten.id),
+    mitglied: uuid()
+      .notNull()
+      .references(() => mitglieder.id),
+  },
+  (t) => [primaryKey({ columns: [t.nachricht, t.mitglied] })],
+);
 
 export const termine = pgTable('termine', {
   /** Vergibt das Gerät, damit doppelt Gesendetes auffällt. */

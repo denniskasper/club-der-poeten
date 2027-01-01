@@ -10,20 +10,28 @@ import {
 import { TEXT_HOECHSTENS } from '@cdp/regeln/schnittstelle';
 import { IM_CHAT } from '@/app/bereiche';
 import { mitglied } from '@/domain/mitglieder';
-import { loescheFuerAlle, loescheFuerMich, reagiere, sende } from '@/domain/store';
+import { sende } from '@/domain/store';
 import type { Foto, Nachricht } from '@cdp/regeln/typen';
 import { FOTO_FEHLER, liesFoto } from '@/foto';
+import { EMOJIS, loescheFuerAlle, loescheFuerMich, reagiere, useZitierte } from './nachrichten';
 import { sendeText } from './postausgang';
 import { Aufnahmeleiste } from './Sprache';
 import { useAufnahme } from './useAufnahme';
 import type { Chat } from './useChat';
 
-const EMOJIS = ['👍', '❤️', '😂', '😍', '😮', '🎉'];
-
 export const kurzfassung = (n: Nachricht) =>
   n.geloescht
     ? 'Gelöschte Nachricht'
-    : (n.text ?? (n.foto ? 'Foto' : n.sprache ? 'Sprachnachricht' : 'Termin'));
+    : n.unlesbar
+      ? 'Nicht lesbare Nachricht'
+      : (n.text ?? (n.foto ? 'Foto' : n.sprache ? 'Sprachnachricht' : 'Termin'));
+
+/** Verschwindet der Knopf mit dem Fokus, geht es an seiner Nachricht weiter. */
+const fokussiereNachricht = (knopf: Element) =>
+  knopf
+    .closest('[data-nachricht]')
+    ?.querySelector<HTMLElement>('[aria-haspopup]')
+    ?.focus({ preventScroll: true });
 
 /** Schwebt über dem Verlauf, damit sich beim Öffnen nichts verschiebt. */
 export function Aktionen({ chat, n, className }: { chat: Chat; n: Nachricht; className: string }) {
@@ -50,13 +58,26 @@ function Auswahl({ chat, n, className }: { chat: Chat; n: Nachricht; className: 
     el.style.top = `${oben - nachricht.top}px`;
   }, [verlauf, loeschen]);
 
+  // Tastatur und Screenreader arbeiten im Menü weiter, auch wenn darin der Knopf verschwindet.
+  useEffect(() => menue.current?.focus({ preventScroll: true }), [loeschen]);
+
+  /** Schließt und gibt den Fokus zurück, normalerweise an die Nachricht. */
+  const schliesse = (danach?: HTMLElement | null) => {
+    const el = menue.current;
+    if (el?.contains(document.activeElement)) {
+      if (danach) danach.focus({ preventScroll: true });
+      else fokussiereNachricht(el);
+    }
+    schliessen();
+  };
+
   useEffect(() => {
     const tippen = (e: PointerEvent) => {
       const ziel = e.target as Element;
       // Die Nachricht selbst schaltet beim Klick um.
       if (!menue.current?.contains(ziel) && !ziel.closest('[aria-expanded="true"]')) schliessen();
     };
-    const taste = (e: KeyboardEvent) => e.key === 'Escape' && schliessen();
+    const taste = (e: KeyboardEvent) => e.key === 'Escape' && schliesse();
     document.addEventListener('pointerdown', tippen);
     document.addEventListener('keydown', taste);
     return () => {
@@ -67,32 +88,49 @@ function Auswahl({ chat, n, className }: { chat: Chat; n: Nachricht; className: 
 
   useEffect(() => {
     if (kopiert !== 'ja') return;
-    const t = setTimeout(schliessen, 800);
+    const t = setTimeout(schliesse, 800);
     return () => clearTimeout(t);
     // Nur nach dem Kopieren, nicht bei jedem Neuzeichnen des Verlaufs.
   }, [kopiert]);
 
-  const zeile = 'flex h-11 w-full items-center gap-3 px-4 text-left active:bg-tint/8';
-  const entferne = (weg: () => void) => () => {
-    weg();
+  const meine = (e: string) => !!n.reaktionen[e]?.includes(chat.ich);
+  const zeile =
+    'flex h-11 w-full items-center gap-3 px-4 text-left hover:bg-tint/8 focus-visible:-outline-offset-2 active:bg-tint/8';
+  const entferne = (weg: Promise<void>, danach?: HTMLElement | null) => {
+    chat.versuche(weg);
     if (chat.antwortAuf?.id === n.id) chat.setAntwortAuf(undefined);
-    schliessen();
+    schliesse(danach);
   };
 
   return (
-    <div ref={menue} className={`absolute top-0 z-10 w-max overflow-hidden ${className}`}>
+    <div
+      ref={menue}
+      role="dialog"
+      aria-label={`Nachricht von ${mitglied(n.von).name}`}
+      tabIndex={-1}
+      className={`absolute top-0 z-10 w-max overflow-hidden outline-none ${className}`}
+      onBlur={(e) => {
+        const neu = e.relatedTarget;
+        // Die Nachricht selbst schaltet beim Klick um.
+        if (neu && !menue.current?.contains(neu) && !neu.matches('[aria-expanded="true"]'))
+          schliessen();
+      }}
+    >
       {loeschen ? (
         <div className="py-1.5" role="group" aria-label="Nachricht löschen">
           <p className="px-4 py-2 font-semibold">Nachricht löschen?</p>
           {n.von === chat.ich && !n.geloescht && (
-            <button className={zeile} onClick={entferne(() => loescheFuerAlle(n.id))}>
+            <button className={zeile} onClick={() => entferne(loescheFuerAlle(n.id))}>
               Für alle löschen
             </button>
           )}
-          <button className={zeile} onClick={entferne(() => loescheFuerMich(n.id, chat.ich))}>
+          <button
+            className={zeile}
+            onClick={() => entferne(loescheFuerMich(n.id), verlauf.current)}
+          >
             Nur für mich löschen
           </button>
-          <button className={`${zeile} text-soft`} onClick={schliessen}>
+          <button className={`${zeile} text-soft`} onClick={() => schliesse()}>
             Abbrechen
           </button>
         </div>
@@ -103,11 +141,12 @@ function Auswahl({ chat, n, className }: { chat: Chat; n: Nachricht; className: 
               {EMOJIS.map((e) => (
                 <button
                   key={e}
-                  className="grid h-11 w-10 place-items-center text-xl active:scale-90"
+                  className="grid h-11 w-10 place-items-center rounded-full text-xl focus-visible:-outline-offset-2 active:scale-90 aria-pressed:bg-eigene"
                   aria-label={`Mit ${e} reagieren`}
+                  aria-pressed={meine(e)}
                   onClick={() => {
-                    reagiere(n.id, chat.ich, e);
-                    schliessen();
+                    chat.versuche(reagiere(chat.ich, n.id, e, !meine(e)));
+                    schliesse();
                   }}
                 >
                   {e}
@@ -120,8 +159,8 @@ function Auswahl({ chat, n, className }: { chat: Chat; n: Nachricht; className: 
               <button
                 className={zeile}
                 onClick={() => {
-                  chat.setAntwortAuf(n);
-                  schliessen();
+                  chat.setAntwortAuf(n.id);
+                  schliesse(document.querySelector<HTMLElement>('[data-textfeld]'));
                 }}
               >
                 <Reply size={18} /> Antworten
@@ -183,7 +222,11 @@ export function Reaktionen({
           aria-pressed={wer.includes(chat.ich)}
           aria-label={`${e} von ${wer.map((id) => mitglied(id).name).join(', ')}`}
           title={wer.map((id) => mitglied(id).name).join(', ')}
-          onClick={() => reagiere(n.id, chat.ich, e)}
+          onClick={(klick) => {
+            const meine = wer.includes(chat.ich);
+            if (meine && wer.length === 1) fokussiereNachricht(klick.currentTarget);
+            chat.versuche(reagiere(chat.ich, n.id, e, !meine));
+          }}
         >
           <span>{e}</span>
           <span>{wer.length}</span>
@@ -194,15 +237,28 @@ export function Reaktionen({
 }
 
 export function Zitat({ chat, n, className }: { chat: Chat; n: Nachricht; className: string }) {
-  const original = chat.finde(n.antwortAuf);
-  if (!original) return null;
+  const imVerlauf = chat.finde(n.antwortAuf);
+  const zitierte = useZitierte(n.antwortAuf, !imVerlauf);
+  const id = n.antwortAuf;
+  if (!id) return null;
+  const original = imVerlauf ?? zitierte;
+  const von = original ? mitglied(original.von).name : 'Frühere Nachricht';
+  const text = original ? kurzfassung(original) : '…';
+  const inhalt = (
+    <>
+      <span className="block font-semibold">{von}</span>
+      <span className="block truncate">{text}</span>
+    </>
+  );
+  // Was dieses Mitglied für sich gelöscht hat, steht nicht mehr im Verlauf.
+  if (original?.versteckt) return <div className={className}>{inhalt}</div>;
   return (
     <button
       className={`block w-full min-w-0 text-left ${className}`}
-      onClick={() => chat.springeZu(original.id)}
+      aria-label={`Antwort auf ${von}: ${text}`}
+      onClick={() => chat.springeZu(id)}
     >
-      <span className="block font-semibold">{mitglied(original.von).name}</span>
-      <span className="block truncate">{kurzfassung(original)}</span>
+      {inhalt}
     </button>
   );
 }
@@ -230,14 +286,17 @@ export function Eingabe({
   const textfeld = useRef<HTMLTextAreaElement>(null);
   const bereit = !!text.trim() || !!foto;
   const aufnahme = useAufnahme();
-  const hinweis = fehler || aufnahme.fehler;
+  const hinweis = fehler || aufnahme.fehler || chat.fehler;
 
   function abschicken() {
     if (!bereit) return;
+    const antwortAuf = chat.antwortAuf?.id;
     setFehler('');
+    chat.vergissFehler();
     setText('');
+    chat.setAntwortAuf(undefined);
     textfeld.current?.focus();
-    sendeText(chat.ich, text.trim());
+    sendeText(chat.ich, text.trim(), antwortAuf);
   }
 
   async function sendeAufnahme() {
@@ -263,7 +322,7 @@ export function Eingabe({
   return (
     <form
       className={className}
-      data-entwurf={bereit || undefined}
+      data-entwurf={bereit || !!chat.antwortAuf || undefined}
       onSubmit={(e) => {
         e.preventDefault();
         abschicken();
@@ -279,7 +338,10 @@ export function Eingabe({
             type="button"
             className="grid size-9 place-items-center"
             aria-label="Antwort verwerfen"
-            onClick={() => chat.setAntwortAuf(undefined)}
+            onClick={() => {
+              chat.setAntwortAuf(undefined);
+              textfeld.current?.focus();
+            }}
           >
             <X size={18} />
           </button>
@@ -348,6 +410,7 @@ export function Eingabe({
         <input ref={datei} type="file" accept="image/*" hidden onChange={uebernimm} />
         <textarea
           ref={textfeld}
+          data-textfeld
           rows={1}
           value={text}
           maxLength={TEXT_HOECHSTENS}

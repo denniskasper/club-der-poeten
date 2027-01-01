@@ -1,10 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { tagIso, verlaufTagText } from '@cdp/regeln/datum';
-import { useZustand } from '@/domain/store';
 import { letzteLuecke } from '@/server/verbindung';
 import type { MitgliedId, Nachricht } from '@cdp/regeln/typen';
 import { markiereGelesen, setzeImChat, zeigeUngelesen } from './gelesen';
-import { ladeAeltere, vergissAeltere, type Verlauf } from './nachrichten';
+import { ladeAeltere, ladeBis, useZitierte, vergissAeltere, type Verlauf } from './nachrichten';
 import { useUngesendete } from './postausgang';
 
 export type Eintrag =
@@ -26,10 +25,12 @@ const minuten = (a: string, b: string) => (Date.parse(b) - Date.parse(a)) / 60_0
 /** `frisch`: Der Verlauf ist auf dem Stand des Servers, und das Laden ist weder nötig noch gescheitert. */
 export function useChat(ich: MitgliedId, daten: Verlauf, frisch: boolean) {
   const { nachrichten, ungelesen } = daten;
-  const { versteckt } = useZustand();
   const verlauf = useRef<HTMLDivElement>(null);
   const [aktiv, setAktiv] = useState<string>();
-  const [antwortAuf, setAntwortAuf] = useState<Nachricht>();
+  const [antwortAuf, setAntwortAuf] = useState<string>();
+  const [fehler, setFehler] = useState('');
+  /** Dorthin geht es, sobald die Nachricht im Verlauf steht. */
+  const [ziel, setZiel] = useState<string>();
   const ungesendete = useUngesendete(ich, nachrichten);
 
   /** Wo die Trennlinie steht. Sie bleibt auch nach dem Lesen, bis wieder etwas ungelesen ist. */
@@ -44,6 +45,16 @@ export function useChat(ich: MitgliedId, daten: Verlauf, frisch: boolean) {
   const geprueft = useRef(0);
   const gezeigt = useRef(ungelesen);
   const letzte = useRef<string>(undefined);
+  /** Wie hoch der Verlauf zuletzt war. */
+  const hoehe = useRef(0);
+  /** Der laufende Sprung zu einem Zitat. */
+  const sprung = useRef({ id: '', bis: 0 });
+  const offen = useRef(true);
+
+  const findeElement = (id: string) =>
+    verlauf.current?.querySelector(`[data-nachricht="${CSS.escape(id)}"]`);
+  const springtZu = () =>
+    performance.now() < sprung.current.bis ? findeElement(sprung.current.id) : undefined;
 
   const untenVon = (nachricht: Element) =>
     nachricht.getBoundingClientRect().bottom - verlauf.current!.getBoundingClientRect().top;
@@ -105,10 +116,13 @@ export function useChat(ich: MitgliedId, daten: Verlauf, frisch: boolean) {
     const eigeneNeu = unterste?.von === ich && unterste.id !== letzte.current;
     letzte.current = unterste?.id;
     const linie = zurLinie.current ? el.querySelector('[data-neu]') : null;
-    const fest =
-      anker.current && el.querySelector(`[data-nachricht="${CSS.escape(anker.current.id)}"]`);
+    const fest = anker.current && findeElement(anker.current.id);
+    if (linie || eigeneNeu) sprung.current.bis = 0;
+    const sprungziel = springtZu();
     if (linie)
       el.scrollTop += linie.getBoundingClientRect().top - el.getBoundingClientRect().top - 72;
+    // Kommt während des Sprungs etwas dazu, geht es sofort ans Ziel. Sonst käme er woanders an.
+    else if (sprungziel) sprungziel.scrollIntoView({ block: 'center' });
     else if (amEnde.current || eigeneNeu) el.scrollTop = el.scrollHeight;
     else if (fest) {
       // Wer weiter oben liest, bleibt dort, egal ob davor oder danach etwas dazukommt.
@@ -122,16 +136,6 @@ export function useChat(ich: MitgliedId, daten: Verlauf, frisch: boolean) {
     // Nur wenn sich am Verlauf etwas ändert, nicht bei jedem Neuzeichnen.
   }, [daten, frisch, neu, ungesendete.map((u) => u.nachricht.id + u.gescheitert).join()]);
 
-  // Mit Tastatur oder Hinweis wird der Verlauf niedriger. Wer unten war, bleibt unten.
-  useEffect(() => {
-    const el = verlauf.current!;
-    const beobachter = new ResizeObserver(() => {
-      if (amEnde.current) el.scrollTop = el.scrollHeight;
-    });
-    beobachter.observe(el);
-    return () => beobachter.disconnect();
-  }, []);
-
   useEffect(() => {
     document.addEventListener('visibilitychange', lies);
     return () => document.removeEventListener('visibilitychange', lies);
@@ -139,14 +143,53 @@ export function useChat(ich: MitgliedId, daten: Verlauf, frisch: boolean) {
 
   useEffect(() => {
     setzeImChat(true);
+    offen.current = true;
     return () => {
       setzeImChat(false);
+      offen.current = false;
       // Im Entwicklungsmodus hängt React die Seite sofort wieder ein.
       queueMicrotask(() => {
         if (!verlauf.current) vergissAeltere();
       });
     };
   }, []);
+
+  // Mit Tastatur, Navigation oder Hinweis wird der Verlauf niedriger. Wer unten war, bleibt unten.
+  useEffect(() => {
+    const el = verlauf.current!;
+    const beobachter = new ResizeObserver(() => {
+      hoehe.current = el.clientHeight;
+      // Beim Sprung zu einem Zitat schließt sich die Tastatur. Das darf ihn nicht abbrechen.
+      if (amEnde.current && !springtZu()) el.scrollTop = el.scrollHeight;
+      else merkeStelle();
+    });
+    beobachter.observe(el);
+    return () => beobachter.disconnect();
+  }, []);
+
+  useEffect(() => {
+    const el = ziel && findeElement(ziel);
+    if (!el) return;
+    setZiel(undefined);
+    sprung.current = { id: ziel, bis: performance.now() + 1000 };
+    // Weite Wege dauerten so lange, dass unterwegs etwas dazukäme und der Sprung woanders endete.
+    const hoch = verlauf.current!.clientHeight;
+    const weit = Math.abs(untenVon(el)) > 5 * hoch;
+    const ruhig = weit || matchMedia('(prefers-reduced-motion: reduce)').matches;
+    // Mit Tastatur und Screenreader geht es dort weiter.
+    el.querySelector<HTMLElement>('[aria-haspopup]')?.focus({ preventScroll: true });
+    el.scrollIntoView({ block: 'center', behavior: ruhig ? 'auto' : 'smooth' });
+  }, [ziel, nachrichten]);
+
+  /** Sagt im Chat Bescheid, wenn der Server nicht erreichbar war oder abgelehnt hat. */
+  const versuche = (aktion: Promise<unknown>) => {
+    setFehler('');
+    aktion.catch(() => setFehler('Das hat nicht geklappt. Versuche es gleich noch einmal.'));
+  };
+  const finde = (id?: string) => nachrichten.find((n) => n.id === id);
+  const beantwortete = finde(antwortAuf);
+  // Kam sehr viel dazu, steht sie vielleicht nicht mehr im geladenen Verlauf.
+  const nachgeladen = useZitierte(antwortAuf, !beantwortete);
 
   const eintraege: Eintrag[] = [];
   let vorher: Nachricht | undefined;
@@ -155,14 +198,18 @@ export function useChat(ich: MitgliedId, daten: Verlauf, frisch: boolean) {
     const text = `${neuText}, sie beginnen weiter oben`;
     eintraege.push({ typ: 'neu', id: 'neu', text, weiterOben: true });
   }
+  /** Ist die erste neue für dieses Mitglied gelöscht, steht die Linie vor der nächsten. */
+  let linieFehlt = false;
   const reiheEin = (n: Nachricht, ungesendet?: 'unterwegs' | 'gescheitert') => {
     const tag = n.zeit.slice(0, 10);
     const neuerTag = vorher?.zeit.slice(0, 10) !== tag;
     if (neuerTag) eintraege.push({ typ: 'tag', id: `tag-${tag}`, text: verlaufTagText(tag) });
-    if (n.id === neu?.ab) eintraege.push({ typ: 'neu', id: 'neu', text: neuText });
+    const neuAb = linieFehlt;
+    linieFehlt = false;
+    if (neuAb) eintraege.push({ typ: 'neu', id: 'neu', text: neuText });
     const anfang =
       neuerTag ||
-      n.id === neu?.ab ||
+      neuAb ||
       vorher?.von !== n.von ||
       !!(vorher.terminId ?? vorher.ausgabeId ?? vorher.zahlungId) ||
       !!(n.terminId ?? n.ausgabeId ?? n.zahlungId) ||
@@ -170,7 +217,11 @@ export function useChat(ich: MitgliedId, daten: Verlauf, frisch: boolean) {
     eintraege.push({ typ: 'nachricht', id: n.id, nachricht: n, anfang, ungesendet });
     vorher = n;
   };
-  for (const n of nachrichten) if (!versteckt[ich]?.includes(n.id)) reiheEin(n);
+  for (const n of nachrichten) {
+    if (n.id === neu?.ab) linieFehlt = true;
+    if (!n.versteckt) reiheEin(n);
+  }
+  linieFehlt = false;
   // Ungesendetes steht immer unten, auch wenn es älter ist als das, was andere geschrieben haben.
   for (const { nachricht: n, gescheitert } of ungesendete) {
     const zeit = vorher && vorher.zeit > n.zeit ? vorher.zeit : n.zeit;
@@ -181,6 +232,8 @@ export function useChat(ich: MitgliedId, daten: Verlauf, frisch: boolean) {
     ich,
     verlauf,
     beimScrollen: () => {
+      // Hat sich die Höhe gerade geändert, ist niemand weggescrollt.
+      if (verlauf.current?.clientHeight !== hoehe.current) return;
       merkeStelle();
       lies();
       ladeBeiBedarf();
@@ -192,13 +245,21 @@ export function useChat(ich: MitgliedId, daten: Verlauf, frisch: boolean) {
     aktiv,
     umschalten: (id: string) => setAktiv((a) => (a === id ? undefined : id)),
     schliessen: () => setAktiv(undefined),
-    antwortAuf,
+    /** Immer auf dem neuesten Stand, auch wenn sie inzwischen jemand gelöscht hat. */
+    antwortAuf: beantwortete ?? nachgeladen,
     setAntwortAuf,
-    finde: (id?: string) => nachrichten.find((n) => n.id === id),
-    springeZu: (id: string) =>
-      verlauf.current
-        ?.querySelector(`[data-nachricht="${id}"]`)
-        ?.scrollIntoView({ block: 'center', behavior: 'smooth' }),
+    fehler,
+    versuche,
+    vergissFehler: () => setFehler(''),
+    finde,
+    springeZu: (id: string) => {
+      setZiel(id);
+      if (finde(id)) return;
+      const geladen = ladeBis(id, () => offen.current);
+      versuche(geladen);
+      // Sonst spränge der Chat irgendwann später von selbst.
+      geladen.catch(() => setZiel(undefined));
+    },
   };
 }
 

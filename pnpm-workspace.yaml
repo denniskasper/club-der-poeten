@@ -3,3 +3,7 @@ packages:
   - packages/*
 allowBuilds:
   esbuild: true
+overrides:
+  # Nur drizzle-kit braucht dieses Paket, und es verlangt ein esbuild mit bekannter Lücke. Weg damit,
+  # sobald drizzle-kit ohne auskommt.
+  '@esbuild-kit/core-utils>esbuild': ^0.25.12

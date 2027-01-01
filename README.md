@@ -46,7 +46,9 @@ darin nur `['chat', 'gelesen']`. Was andere nicht erfahren sollen, geht mit `aen
 allein an die Geräte eines Mitglieds.
 
 `GET /api/nachrichten` liefert nur den neuesten Teil des Chats, bei viel Ungelesenem bis zu 500
-Nachrichten. Ältere kommen beim Hochscrollen dazu. In Playwright legt `server.schreibeAls(…)` auch tausende auf einmal an.
+Nachrichten. Ältere kommen beim Hochscrollen dazu und beim Sprung zu einem Zitat. Meldet der Server
+eine Änderung, lädt die App alles Geladene neu, denn auch weiter oben kann jemand reagieren oder
+löschen. In Playwright legt `server.schreibeAls(…)` auch tausende auf einmal an.
 
 Zeitabhängiges im Server fragt `uhr.jetzt()`, nie `new Date()`. In Playwright stellt
 `server.stelleUhr(…)` diese Uhr, in Servertests `PUT /api/test/uhr`.
@@ -71,9 +73,9 @@ Inhalte und E-Mail-Adressen enthalten.
 
 ## Verschlüsseln
 
-Texte im Chat kann der Server nicht lesen. Der Schlüssel entsteht in der App des ersten Mitglieds,
-liegt in `src/geraet/schluesselspeicher.ts` und wandert als QR-Code auf andere Geräte. Der Server
-kennt davon Version und Kennung.
+Texte und Reaktionen im Chat kann der Server nicht lesen. Der Schlüssel entsteht in der App des
+ersten Mitglieds, liegt in `src/geraet/schluesselspeicher.ts` und wandert als QR-Code auf andere
+Geräte. Der Server kennt davon Version und Kennung.
 
 Für jedes Mitglied bewahrt der Server außerdem den Schlüssel auf, verschlüsselt mit dessen
 Wiederherstellungscode. Den Code erzeugt und prüft `@cdp/regeln/wiederherstellung` auf dem Gerät, der
@@ -82,7 +84,8 @@ Server bekommt ihn nie. Gibt es einmal einen neuen Schlüssel, enthält der alte
 Für einen weiteren verschlüsselten Inhalt verschlüsselt die App mit `verschluessle` aus
 `@cdp/regeln/verschluesselung` und `aktuellerSchluessel()`. Der Server prüft ihn mit
 `Verschluesselt(…)` und speichert Version und Daten. Was er dabei nie sehen darf, prüft
-`apps/server/test/chat.test.ts`.
+`apps/server/test/chat.test.ts`. Gibt es nur wenige mögliche Inhalte, verrät sie schon ihre Länge.
+`alsReaktion` füllt sie deshalb auf.
 
 Web Crypto und Kamera gibt es im Browser nur über HTTPS oder auf `localhost`.
 

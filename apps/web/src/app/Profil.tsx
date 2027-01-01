@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { mitglied } from '@/domain/mitglieder';
 import { useZugriff } from '@/server/schluessel';
 import { meldeAb, SERVER_FEHLT, useAngemeldet } from '@/server/zugang';
-import { Bild, Kopf } from './bausteine';
+import { Bild, Fehler, Kopf } from './bausteine';
 import { SICHTBAR } from './bereiche';
 import { useIch } from './ich';
 
@@ -55,11 +55,7 @@ export function Profil() {
             <span className="font-semibold">Abmelden</span>
           </button>
         </div>
-        {fehler && (
-          <p role="alert" className="mt-4 font-semibold">
-            {fehler}
-          </p>
-        )}
+        {fehler && <Fehler className="mt-4">{fehler}</Fehler>}
       </div>
     </>
   );

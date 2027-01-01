@@ -16,7 +16,7 @@ import { SERVER_FEHLT } from '@/server/zugang';
 import { antwortVon, festgelegterZeitraum, hatOffeneAntwort } from '@cdp/regeln/termine';
 import type { Ausgabe, Nachricht, Termin } from '@cdp/regeln/typen';
 import { Abstimmung, Antwortknoepfe, Bild, farbeVon, Ort, Rueckmeldung } from './bausteine';
-import { IM_CHAT, IM_TERMIN, SICHTBAR } from './bereiche';
+import { IM_TERMIN, SICHTBAR } from './bereiche';
 import { useBreit } from './breit';
 import { SoBekommstDuDenCode } from './Geraet';
 import { useIch } from './ich';
@@ -142,7 +142,7 @@ function Gespraech({
             )}
           </div>
         )}
-        {!chat.eintraege.length && (
+        {!chat.eintraege.length && !chat.aeltere && (
           <p className="pt-7 text-center text-[17px] text-soft">
             Noch keine Nachrichten. Schreib die erste.
           </p>
@@ -213,7 +213,7 @@ function Gespraech({
                   <Zitat
                     chat={chat}
                     n={n}
-                    className="border-b border-ink/10 px-4 py-2 text-[15px] text-soft"
+                    className="border-b border-ink/10 px-4 py-2 text-[15px] text-soft focus-visible:-outline-offset-2"
                   />
                   {n.sprache ? (
                     <Abspieler
@@ -259,7 +259,7 @@ function Gespraech({
                   n={n}
                   className="mt-1.5"
                   knopf="h-8 rounded-full bg-surface px-2.5"
-                  eigene="bg-eigene font-semibold"
+                  eigene="font-semibold aria-pressed:bg-eigene"
                 />
                 <Aktionen
                   chat={chat}
@@ -273,7 +273,7 @@ function Gespraech({
       </div>
       <Eingabe
         chat={chat}
-        className="border-t border-line px-3 py-2 lg:py-3"
+        className="px-3 py-2 lg:py-3"
         feld="rounded-[22px] bg-surface px-4 py-2.5"
         knopf="rounded-full text-accent"
         senden="rounded-full bg-accent text-on-accent"
@@ -299,7 +299,7 @@ function NichtGesendet({ id }: { id: string }) {
   );
 }
 
-/** Antippen öffnet die Aktionen, sobald der Chat welche hat. */
+/** Antippen öffnet die Aktionen. */
 function Blase({
   chat,
   n,
@@ -312,10 +312,11 @@ function Blase({
   fest: boolean;
   children: ReactNode;
 }) {
-  if (!IM_CHAT.aktionen || fest) return children;
+  if (fest) return children;
   return (
     <button
-      className="block w-full text-left hover:bg-tint/8"
+      className="block w-full text-left hover:bg-tint/8 focus-visible:-outline-offset-2"
+      aria-haspopup="dialog"
       aria-expanded={chat.aktiv === n.id}
       onClick={() => chat.umschalten(n.id)}
     >

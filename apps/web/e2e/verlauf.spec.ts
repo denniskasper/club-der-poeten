@@ -121,6 +121,48 @@ test('bei viel Ungelesenem öffnet der Chat an der Trennlinie, und gelesen ist e
   await expect(page).toHaveTitle('Club der Poeten');
 });
 
+test('wer ungelesen weggeht und zurückkommt, ist wieder an der Trennlinie', async ({
+  page,
+  server,
+}) => {
+  const schluessel = await oeffneChat(page);
+  await startLink(page).click();
+  await server.schreibeAls('Jonte', schluessel, viele(300));
+  await server.meldeAlles();
+  await expect(page).toHaveTitle('(300) Club der Poeten');
+  for (let i = 0; i < 2; i++) {
+    await chatLink(page).click();
+    await expect(linie(page)).toHaveText('300 neue Nachrichten');
+    await expect(nachricht(page, 'Nachricht 1')).toBeInViewport();
+    await expect(page).toHaveTitle('(300) Club der Poeten');
+    await startLink(page).click();
+    await expect(verlauf(page)).toHaveCount(0);
+  }
+  expect((await (await page.request.get('/api/gelesen')).json()).anzahl).toBe(300);
+});
+
+test('wird der Verlauf gleich nach dem Scrollen niedriger, bleibt man trotzdem am Ende', async ({
+  page,
+  server,
+}) => {
+  const schluessel = await oeffneChat(page);
+  await server.schreibeAls('Jonte', schluessel, viele(40));
+  await page.reload();
+  await verlauf(page).evaluate((el) => el.scrollTo({ top: el.scrollHeight }));
+  await allesGelesen(page);
+  // Das Scroll-Ereignis kommt erst, wenn der Hinweis schon da ist.
+  await verlauf(page).evaluate((el) => {
+    el.scrollTop -= 1;
+    const hinweis = document.createElement('div');
+    hinweis.style.cssText = 'height: 150px; flex-shrink: 0';
+    el.before(hinweis);
+  });
+  await expect(nachricht(page, 'Nachricht 40')).toBeInViewport({ ratio: 1 });
+  await server.schreibeAls('Jonte', schluessel, ['Ganz neu']);
+  await server.meldeAlles();
+  await expect(nachricht(page, 'Ganz neu')).toBeInViewport({ ratio: 1 });
+});
+
 test('was in einem anderen Tab ankommt, ist ungelesen, bis man zurückkommt', async ({
   page,
   server,
@@ -198,6 +240,8 @@ test('mit mehreren tausend Nachrichten öffnet der Chat schnell und blättert oh
   await schreibe(page, 'Von mir');
   await expect(nachricht(page, 'Von mir')).toBeVisible();
   await expect.poll(() => ungesendete(page)).toBe(0);
+  // Am Handy ist die Navigation beim Schreiben weg.
+  await page.getByRole('textbox', { name: 'Nachricht' }).blur();
   // Ohne Neuladen, die App kennt also noch den Verlauf von vorher.
   await startLink(page).click();
   await server.schreibeAls('Jonte', schluessel, viele(5000));
@@ -313,6 +357,33 @@ test('was nicht gesendet wurde, ist markiert, übersteht ein Neuladen und kommt 
   await page.reload();
   await expect(nachricht(page, 'Kommt das an?')).toHaveCount(1);
   await expect(verlauf(page).getByText('Nicht gesendet')).toHaveCount(0);
+});
+
+test('eine nicht gesendete Antwort weiß auch nach dem Neuladen, worauf sie antwortet', async ({
+  page,
+}) => {
+  await oeffneChat(page);
+  await schreibe(page, 'Wer kommt mit?');
+  await expect.poll(() => ungesendete(page)).toBe(0);
+  await nachricht(page, 'Wer kommt mit?').click();
+  await page.getByRole('button', { name: 'Antworten' }).click();
+  await page.route('**/api/nachrichten', (r) =>
+    r.request().method() === 'POST' ? r.abort() : r.fallback(),
+  );
+  await schreibe(page, 'Ich!');
+  const zitat = verlauf(page).getByRole('button', { name: 'Antwort auf Merle: Wer kommt mit?' });
+  await expect(verlauf(page).getByText('Nicht gesendet')).toBeVisible();
+  await expect(zitat).toBeVisible();
+  await page.reload();
+  await expect(verlauf(page).getByText('Nicht gesendet')).toBeVisible();
+  await expect(zitat).toBeVisible();
+
+  await page.unroute('**/api/nachrichten');
+  await page.getByRole('button', { name: 'Erneut senden' }).click();
+  await expect.poll(() => ungesendete(page)).toBe(0);
+  await page.reload();
+  await expect(nachricht(page, 'Ich!')).toBeVisible();
+  await expect(zitat).toBeVisible();
 });
 
 test('fehlte nur die Antwort, verschwindet die Markierung von selbst', async ({ page }) => {

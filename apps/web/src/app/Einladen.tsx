@@ -6,7 +6,7 @@ import { useRef, useState } from 'react';
 import { mitglied } from '@/domain/mitglieder';
 import { abfragen, Ablehnung, frage, sende } from '@/server/anfrage';
 import { SERVER_FEHLT } from '@/server/zugang';
-import { beschriftung, Bild, Kopf } from './bausteine';
+import { beschriftung, Bild, Fehler, Kopf } from './bausteine';
 import { useIch } from './ich';
 
 /** „Gilt bis morgen um 18:30“ */
@@ -67,11 +67,7 @@ export function Einladen() {
         >
           {zeigeNeu ? 'Noch einen Link erstellen' : 'Einladungslink erstellen'}
         </button>
-        {fehler && (
-          <p role="alert" className="mt-4 font-semibold">
-            {fehler}
-          </p>
-        )}
+        {fehler && <Fehler className="mt-4">{fehler}</Fehler>}
         {isSuccess && offen.length > 0 && (
           <section className="mt-12">
             <h2 id="offen" className="mb-2 text-2xl font-bold tracking-tight">
