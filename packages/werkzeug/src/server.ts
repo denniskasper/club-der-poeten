@@ -7,11 +7,20 @@ import { ARBEITSKOPIE } from './datenbank.ts';
 
 export const APP = join(ARBEITSKOPIE, 'apps/web');
 
+/**
+ * Jeder Testprozess sucht in seinem eigenen Tausend. Sonst nimmt ein anderer den Port in dem Moment,
+ * bevor der Server ihn belegt.
+ */
+const { TEST_PARALLEL_INDEX, VITEST_POOL_ID } = process.env;
+const ersterPort = 20_000 + (Number(TEST_PARALLEL_INDEX ?? VITEST_POOL_ID ?? 0) % 12) * 1000;
+const vergeben = new Set<number>();
+
 export async function freierPort(): Promise<number> {
   while (true) {
     // Unterhalb der Ports, die das System selbst vergibt. Sonst nimmt sich ein anderer Test oder eine
     // Verbindung den Port, bevor der Server ihn belegt.
-    const port = randomInt(20_000, 32_000);
+    const port = randomInt(ersterPort, ersterPort + 1000);
+    if (vergeben.has(port)) continue;
     const server = createServer().listen(port, '127.0.0.1');
     const frei = await once(server, 'listening').then(
       () => true,
@@ -23,6 +32,7 @@ export async function freierPort(): Promise<number> {
     if (!frei) continue;
     server.close();
     await once(server, 'close');
+    vergeben.add(port);
     return port;
   }
 }
