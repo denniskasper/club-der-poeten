@@ -42,6 +42,8 @@ export interface Termin {
   /** Steht das Datum von Anfang an fest, gibt es genau einen, und er ist festgelegt. */
   zeitraeume: Zeitraum[];
   festgelegt?: string;
+  /** Wann die Abstimmung begann, ISO 8601 in UTC. Nur, solange nichts festgelegt ist. */
+  abstimmungSeit?: string;
   /** Ausdrücklich gegebene Zu- und Absagen. */
   antworten: Partial<Record<MitgliedId, Antwort>>;
   /** Wie viele es sind. Die Kommentare selbst lädt die Terminseite. */

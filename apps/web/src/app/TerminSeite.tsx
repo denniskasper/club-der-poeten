@@ -1,12 +1,11 @@
 import { useState } from 'react';
 import { nochTageText, wannText, zeitraumText } from '@cdp/regeln/datum';
 import { MITGLIEDER, mitglied, useMitglieder } from '@/domain/mitglieder';
-import { schlageVor } from '@/domain/store';
-import { sageAb, useTermine } from '@/domain/termine';
+import { sageAb, schlageVor, useTermine } from '@/domain/termine';
 import { SERVER_FEHLT } from '@/server/zugang';
-import { festgelegterZeitraum, rueckmeldungen } from '@cdp/regeln/termine';
+import { festgelegterZeitraum, rueckmeldungen, stehtZurWahl } from '@cdp/regeln/termine';
 import type { Mitglied, Termin } from '@cdp/regeln/typen';
-import { Abstimmung, Antwortknoepfe, Bild, Fehler, Kopf, Ort } from './bausteine';
+import { Abstimmung, Antwortknoepfe, Bild, Fehler, Kopf, Ort, warumNicht } from './bausteine';
 import { pruefeDaten, type Eingabe } from '@cdp/regeln/kalender';
 import { IM_TERMIN, SICHTBAR } from './bereiche';
 import { Datumswahl } from './Datumswahl';
@@ -70,7 +69,7 @@ export function TerminSeite({ id }: { id: string }) {
           ) : (
             <section className="mt-10">
               <h2 className="mb-5 text-2xl font-bold tracking-tight">Wann kannst du?</h2>
-              <Abstimmung termin={termin} festlegen={organisiert}>
+              <Abstimmung termin={termin} festlegen>
                 <Vorschlag termin={termin} />
               </Abstimmung>
             </section>
@@ -113,11 +112,31 @@ function Leute({ termin }: { termin: Termin }) {
 }
 
 function Vorschlag({ termin }: { termin: Termin }) {
-  const ich = useIch();
   const [offen, setOffen] = useState(false);
   const [daten, setDaten] = useState<Eingabe[]>([]);
   const [fehler, setFehler] = useState('');
+  const [laeuft, setLaeuft] = useState(false);
   const modus = termin.art === 'ausflug' ? 'zeitraeume' : 'tage';
+
+  async function vorschlagen() {
+    if (laeuft) return;
+    const ergebnis = pruefeDaten(daten, modus);
+    if (typeof ergebnis === 'string') return setFehler(ergebnis);
+    const doppelt = ergebnis.find((d) => stehtZurWahl(termin.zeitraeume, d));
+    if (doppelt) return setFehler(`${zeitraumText(doppelt)} steht schon zur Wahl.`);
+    setLaeuft(true);
+    setFehler('');
+    try {
+      await schlageVor(termin.id, ergebnis);
+      setDaten([]);
+      setOffen(false);
+    } catch (grund) {
+      setFehler(warumNicht(grund));
+    } finally {
+      setLaeuft(false);
+    }
+  }
+
   if (!offen)
     return (
       <button className="h-11 font-semibold text-accent" onClick={() => setOffen(true)}>
@@ -131,22 +150,16 @@ function Vorschlag({ termin }: { termin: Termin }) {
       className="space-y-4 rounded-3xl bg-surface p-5"
       onSubmit={(e) => {
         e.preventDefault();
-        const ergebnis = pruefeDaten(daten, modus);
-        if (typeof ergebnis === 'string') return setFehler(ergebnis);
-        const doppelt = ergebnis.find((d) =>
-          termin.zeitraeume.some((z) => zeitraumText(z) === zeitraumText(d)),
-        );
-        if (doppelt) return setFehler(`${zeitraumText(doppelt)} steht schon zur Wahl.`);
-        schlageVor(termin.id, ich, ergebnis);
-        setDaten([]);
-        setFehler('');
-        setOffen(false);
+        void vorschlagen();
       }}
     >
       <Datumswahl modus={modus} daten={daten} aendere={setDaten} />
       {fehler && <Fehler>{fehler}</Fehler>}
       <div className="flex gap-2">
-        <button className="h-12 flex-1 rounded-full bg-accent font-semibold text-on-accent">
+        <button
+          disabled={laeuft}
+          className="h-12 flex-1 rounded-full bg-accent font-semibold text-on-accent disabled:opacity-60"
+        >
           Vorschlagen
         </button>
         <button

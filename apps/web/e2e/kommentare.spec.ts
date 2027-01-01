@@ -146,6 +146,21 @@ test('was nicht ankam, bleibt im Textfeld und erscheint danach nur einmal', asyn
   await expect(bereich(page).getByText('Kommt das an?')).toHaveCount(1);
 });
 
+test('solange ein Kommentar angefangen ist, lädt Ziehen nach unten die Seite nicht neu', async ({
+  page,
+  server,
+}) => {
+  await treffen(page, server);
+  // Die Geste selbst gibt es in Playwright nicht. Ob der Browser neu lädt, entscheidet diese Regel.
+  const seite = page.locator('.verlauf').filter({ has: bereich(page) });
+  await expect(seite).toHaveCSS('overscroll-behavior-y', 'auto');
+  await feld(page).fill('Ich bringe');
+  await expect(seite).toHaveCSS('overscroll-behavior-y', 'contain');
+  await senden(page).click();
+  await expect(feld(page)).toHaveValue('');
+  await expect(seite).toHaveCSS('overscroll-behavior-y', 'auto');
+});
+
 test('ein Gerät ohne Zugang erklärt, wie es die Kommentare lesen kann', async ({
   page,
   browser,

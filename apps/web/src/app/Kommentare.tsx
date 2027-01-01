@@ -115,6 +115,7 @@ function Eingabe({ termin }: { termin: string }) {
   return (
     <form
       className="mt-5"
+      data-entwurf={!!text || undefined}
       onSubmit={(e) => {
         e.preventDefault();
         void abschicken();
