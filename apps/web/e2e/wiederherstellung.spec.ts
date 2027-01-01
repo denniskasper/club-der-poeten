@@ -179,6 +179,8 @@ test('wer den alten Code abhakt, während der neue entsteht, bekommt den neuen n
   await page.getByRole('button', { name: 'Neuen Code erstellen' }).click();
   await gespeichert;
   await karte(page).getByRole('button', { name: 'Ich habe ihn aufbewahrt' }).click();
+  // Sonst liest der Test vielleicht noch den alten.
+  await expect(karte(page)).toHaveCount(0);
   weiter();
   await expect(karte(page)).toBeVisible();
   expect(await liesCode(page)).not.toBe(alt);
