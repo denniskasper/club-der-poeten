@@ -6,14 +6,19 @@ import { ZodError } from 'zod';
 import { neueAenderungen } from './aenderungen.ts';
 import { anmeldung } from './bereiche/anmeldung.ts';
 import { chat } from './bereiche/chat.ts';
+import { dateien } from './bereiche/dateien.ts';
 import { einladungen } from './bereiche/einladungen.ts';
+import { geld } from './bereiche/geld.ts';
+import { kommentare } from './bereiche/kommentare.ts';
 import { mitglieder } from './bereiche/mitglieder.ts';
 import { schluessel } from './bereiche/schluessel.ts';
 import { termine } from './bereiche/termine.ts';
 import { testpost } from './bereiche/testpost.ts';
 import { testuhr } from './bereiche/testuhr.ts';
 import { wiederherstellung } from './bereiche/wiederherstellung.ts';
+import { zahlungen } from './bereiche/zahlungen.ts';
 import { zustand } from './bereiche/zustand.ts';
+import { neueDateien } from './dateien.ts';
 import { oeffneDatenbank } from './db/datenbank.ts';
 import type { Dienste } from './dienste.ts';
 import type { Einstellungen } from './einstellungen.ts';
@@ -42,10 +47,18 @@ const beiFehler: ErrorRequestHandler = (fehler, _req, res, _next) => {
 
 export async function starteServer(einstellungen: Einstellungen) {
   const { db, schliesse } = await oeffneDatenbank(einstellungen.DATABASE_URL);
+  const uhr = neueUhr();
+  const ablage = await neueDateien(db, uhr, einstellungen.DATEIEN ?? 'dateien').catch(
+    async (fehler) => {
+      await schliesse();
+      throw fehler;
+    },
+  );
   const app = express().disable('x-powered-by').set('trust proxy', einstellungen.PROXY);
   const http = createServer(app);
   const aenderungen = neueAenderungen(http, (anfrage) => sitzungVon(db, anfrage));
-  const dienste: Dienste = { db, uhr: neueUhr(), aenderungen, post: neuePost(einstellungen) };
+  const post = neuePost(einstellungen);
+  const dienste: Dienste = { db, uhr, aenderungen, post, dateien: ablage };
 
   const api = express.Router();
   api.use(express.json());
@@ -59,8 +72,12 @@ export async function starteServer(einstellungen: Einstellungen) {
   api.use(einladungen(dienste));
   api.use(schluessel(dienste));
   api.use(wiederherstellung(dienste));
+  api.use(dateien(dienste));
   api.use(chat(dienste));
   api.use(termine(dienste));
+  api.use(geld(dienste));
+  api.use(zahlungen(dienste));
+  api.use(kommentare(dienste));
   api.use((_req, res) => void res.status(404).json({ fehler: 'Nicht gefunden' }));
   app.use('/api', api);
   app.use(beiFehler);

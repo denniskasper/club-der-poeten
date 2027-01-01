@@ -29,6 +29,7 @@ export const EINSTELLUNGEN = z.object({
     .default([]),
   MAIL_URL: z.url({ protocol: /^smtps?$/ }).optional(),
   MAIL_VON: z.string().min(1).optional(),
+  DATEIEN: z.string().min(1).optional(),
   FASSUNG: z.string().min(1).default('unbekannt'),
 });
 
@@ -42,6 +43,7 @@ export function liesEinstellungen(umgebung: Record<string, string | undefined>):
     if (e.TESTPOST === 'an') falsch('TESTPOST');
     if (!e.MAIL_URL) falsch('MAIL_URL');
     if (!e.MAIL_VON) falsch('MAIL_VON');
+    if (!e.DATEIEN) falsch('DATEIEN');
   }).safeParse(umgebung);
   if (success) return data;
   // Nur die Namen: Die Werte können Zugangsdaten enthalten.

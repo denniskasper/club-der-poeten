@@ -8,25 +8,32 @@ import {
 } from '@cdp/regeln/schnittstelle';
 import { darfFestlegen, stehtZurWahl } from '@cdp/regeln/termine';
 import type { NeuesDatum, Termin } from '@cdp/regeln/typen';
-import { and, asc, eq, isNull } from 'drizzle-orm';
+import { and, asc, count, eq, isNull } from 'drizzle-orm';
 import { Router, type Response } from 'express';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import { antworten, nachrichten, stimmen, termine as tabelle, zeitraeume } from '../db/schema.ts';
+import {
+  antworten,
+  kommentare,
+  nachrichten,
+  stimmen,
+  termine as tabelle,
+  zeitraeume,
+} from '../db/schema.ts';
 import type { Dienste } from '../dienste.ts';
 import { sitzung } from '../zugang/sitzung.ts';
 
 const Text = (hoechstens: number) => z.string().trim().min(1).max(hoechstens);
 
 // `strictObject`, damit niemand annimmt, er könne für andere anlegen oder antworten.
-const Aenderbar = z.strictObject({
+const Angaben = z.strictObject({
+  id: z.uuid(),
   titel: Text(TERMIN_HOECHSTENS.titel),
   ort: Text(TERMIN_HOECHSTENS.ort).optional(),
   // Die App macht daraus einen Link, den alle antippen.
   kartenlink: Text(TERMIN_HOECHSTENS.kartenlink).refine(istKartenlink).optional(),
   notiz: Text(TERMIN_HOECHSTENS.notiz).optional(),
 });
-const Angaben = Aenderbar.extend({ id: z.uuid() });
 const NeuFest = Angaben.extend({
   tag: z.iso.date(),
   uhrzeit: z.enum(UHRZEITEN),
@@ -53,6 +60,13 @@ const NeuZurWahl = z.discriminatedUnion('art', [
   Angaben.extend({ art: z.literal('ausflug'), zeitraeume: ZurWahl.ausflug }),
 ]) satisfies z.ZodType<NeueAbstimmung>;
 const Neu = z.union([NeuFest, NeuZurWahl]);
+/** Was fehlt, bleibt. `null` leert eine Angabe. */
+const Aenderbar = z.strictObject({
+  titel: Angaben.shape.titel.optional(),
+  ort: Angaben.shape.ort.nullable(),
+  kartenlink: Angaben.shape.kartenlink.nullable(),
+  notiz: Angaben.shape.notiz.nullable(),
+});
 /** Welches Datum nach einer Änderung feststehen kann. Wie beim Anlegen hat ein Treffen eine Uhrzeit. */
 const Geaendert = {
   treffen: Aenderbar.extend({
@@ -140,7 +154,7 @@ export function termine({ db, uhr, aenderungen }: Dienste) {
 
   router.get('/termine', async (_req, res) => {
     // Alle Abfragen sehen denselben Stand.
-    const [alle, daten, gegeben, abgestimmt] = await db.transaction(
+    const [alle, daten, gegeben, abgestimmt, anzahlen] = await db.transaction(
       async (tx) => [
         await tx.select().from(tabelle).orderBy(asc(tabelle.angelegtAm), asc(tabelle.id)),
         await tx
@@ -154,6 +168,10 @@ export function termine({ db, uhr, aenderungen }: Dienste) {
           ),
         await tx.select().from(antworten),
         await tx.select().from(stimmen),
+        await tx
+          .select({ termin: kommentare.termin, anzahl: count() })
+          .from(kommentare)
+          .groupBy(kommentare.termin),
       ],
       { isolationLevel: 'repeatable read', accessMode: 'read only' },
     );
@@ -183,7 +201,7 @@ export function termine({ db, uhr, aenderungen }: Dienste) {
           antworten: Object.fromEntries(
             gegeben.filter((a) => a.termin === t.id).map((a) => [a.mitglied, a.antwort]),
           ),
-          kommentare: [],
+          kommentare: anzahlen.find((k) => k.termin === t.id)?.anzahl ?? 0,
           abgesagt: !!t.abgesagtAm,
         };
       }) satisfies Termin[],
@@ -233,13 +251,15 @@ export function termine({ db, uhr, aenderungen }: Dienste) {
       if (termin.organisator !== ich) return NUR_ORGANISATOR;
       const neu: GeaenderterTermin = Geaendert[termin.art].parse(req.body);
       if (termin.abgesagtAm) return ABGESAGT;
-      const { titel, ort = null, kartenlink = null, notiz = null, datum } = neu;
+      const { datum, ...angaben } = neu;
       if (datum) {
         const bisher = termin.daten.find((d) => d.festgelegt);
         if (!bisher) return [409, 'Über das Datum wird noch abgestimmt'] as const;
         if (!stehtZurWahl([alsDatum(bisher)], datum)) await verschiebe(tx, id, termin.daten, datum);
       }
-      await tx.update(tabelle).set({ titel, ort, kartenlink, notiz }).where(eq(tabelle.id, id));
+      // Ohne eine einzige Spalte wirft `set`.
+      if (Object.keys(angaben).length)
+        await tx.update(tabelle).set(angaben).where(eq(tabelle.id, id));
       return [204] as const;
     });
     beende(res, stand);

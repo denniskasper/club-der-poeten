@@ -17,8 +17,9 @@ Review and finish the work on ticket #{{NUMMER}}: {{TITEL}}. Another agent wrote
 
 1. Call the Skill tool with "code-review", with `origin/main` as the fixed point, `/tmp/spec.md` and `/tmp/ticket.md` as the spec, and `AGENTS.md` and `GLOSSARY.md` as the standards.
 2. Check yourself that each acceptance criterion holds, and that a test would fail without it.
-3. Fix the real problems and commit the fixes. Do not add anything the ticket does not ask for.
-4. These must pass: `{{PRUEFUNGEN}}`
-5. Call the Skill tool with "pr", and write the PR text in German to `/tmp/pr.md`. Say plainly what is open, what you decided, and what a human should try out. Leave out `Closes #{{NUMMER}}` and the "Generated with Claude Code" line: the script adds both.
+3. Look for what earlier reviews missed. Trace each in the code: a request fails or only its answer is lost; the app restarts or the page reloads with unsaved input; a list fails to load that another page needs; someone lacks the right or has left; an older version of the app is still open.
+4. Fix the real problems and commit the fixes. Do not add anything the ticket does not ask for.
+5. These must pass: `{{PRUEFUNGEN}}`
+6. Call the Skill tool with "pr", and write the PR text in German to `/tmp/pr.md`. Say plainly what is open, what you decided, and what a human should try out. Leave out `Closes #{{NUMMER}}` and the "Generated with Claude Code" line: the script adds both.
 
 When all of this is done and committed, output <promise>COMPLETE</promise>. If a criterion is not met and you cannot fix it, say why, and do not output it.

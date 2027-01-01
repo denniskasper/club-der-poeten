@@ -1,14 +1,16 @@
 import { Link, Outlet, useRouterState } from '@tanstack/react-router';
 import { CalendarDays, MessageCircle, Plus, Wallet } from 'lucide-react';
-import { zeitIso } from '@cdp/regeln/datum';
 import { zuKlaeren } from '@cdp/regeln/geld';
+import { useUngelesen } from '@/chat/gelesen';
 import { mitglied } from '@/domain/mitglieder';
-import { ungelesene, useZustand } from '@/domain/store';
+import { useZahlungen } from '@/domain/zahlungen';
 import { useZugriff } from '@/server/schluessel';
 import { Bild } from './bausteine';
 import { SICHTBAR } from './bereiche';
 import { useBreit } from './breit';
+import { useJetzt } from './heute';
 import { useIch } from './ich';
+import { Verbindungshinweis } from './Verbindung';
 import { useTastatur } from './tastatur';
 import { CodeHinweis } from './Wiederherstellung';
 
@@ -22,6 +24,7 @@ export function Rahmen() {
       <div className="mx-auto flex h-full max-w-[640px] flex-col lg:max-w-[1440px] lg:flex-row">
         {breit && <Seitenleiste />}
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+          <Verbindungshinweis />
           <CodeHinweis />
           <Outlet />
         </div>
@@ -44,9 +47,9 @@ function Zaehler({ anzahl }: { anzahl: number }) {
 /** Was in der Navigation hinter Chat und Geld als Zahl steht. */
 function useZahlen() {
   const ich = useIch();
-  const zustand = useZustand();
-  const neu = ungelesene(zustand, ich).length;
-  const klaeren = zuKlaeren(zustand.zahlungen, ich, zeitIso(new Date())).length;
+  const neu = useUngelesen();
+  const { data: zahlungen } = useZahlungen();
+  const klaeren = zuKlaeren(zahlungen ?? [], ich, useJetzt()).length;
   return {
     neu,
     klaeren,

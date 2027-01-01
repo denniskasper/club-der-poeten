@@ -39,6 +39,32 @@ const verfahren = (iv: Uint8Array<ArrayBuffer>, stelle: string) => ({
   additionalData: new TextEncoder().encode(stelle),
 });
 
+async function verschluessleBytes(
+  schluessel: Gruppenschluessel,
+  stelle: string,
+  klar: Uint8Array<ArrayBuffer>,
+): Promise<Uint8Array<ArrayBuffer>> {
+  const iv = crypto.getRandomValues(new Uint8Array(IV_BYTES));
+  const geheim = await crypto.subtle.encrypt(verfahren(iv, stelle), await lade(schluessel), klar);
+  const daten = new Uint8Array(IV_BYTES + geheim.byteLength);
+  daten.set(iv);
+  daten.set(new Uint8Array(geheim), IV_BYTES);
+  return daten;
+}
+
+const entschluessleBytes = async (
+  schluessel: Gruppenschluessel,
+  stelle: string,
+  daten: Uint8Array<ArrayBuffer>,
+) =>
+  new Uint8Array(
+    await crypto.subtle.decrypt(
+      verfahren(daten.slice(0, IV_BYTES), stelle),
+      await lade(schluessel),
+      daten.subarray(IV_BYTES),
+    ),
+  );
+
 /**
  * `stelle` sagt, wohin der Inhalt gehört, etwa `chat/<id>/<mitglied>`. Sie wird mit geprüft: Schiebt
  * der Server einen Inhalt jemand anderem unter, lässt er sich nicht mehr entschlüsseln.
@@ -48,12 +74,8 @@ export async function verschluessle(
   stelle: string,
   inhalt: unknown,
 ): Promise<Verschluesselt> {
-  const iv = crypto.getRandomValues(new Uint8Array(IV_BYTES));
   const klar = new TextEncoder().encode(JSON.stringify(inhalt));
-  const geheim = await crypto.subtle.encrypt(verfahren(iv, stelle), await lade(schluessel), klar);
-  const daten = new Uint8Array(IV_BYTES + geheim.byteLength);
-  daten.set(iv);
-  daten.set(new Uint8Array(geheim), IV_BYTES);
+  const daten = await verschluessleBytes(schluessel, stelle, klar);
   return { version: schluessel.version, daten: alsText(daten) };
 }
 
@@ -63,14 +85,26 @@ export async function entschluessle<T>(
   stelle: string,
   { daten }: Verschluesselt,
 ): Promise<T> {
-  const bytes = alsBytes(daten);
-  const klar = await crypto.subtle.decrypt(
-    verfahren(bytes.slice(0, IV_BYTES), stelle),
-    await lade(schluessel),
-    bytes.slice(IV_BYTES),
-  );
+  const klar = await entschluessleBytes(schluessel, stelle, alsBytes(daten));
   return JSON.parse(new TextDecoder().decode(klar)) as T;
 }
+
+/** Eine Datei gehört zu ihrer Kennung. Wozu sie gehört, sagt der `Dateiverweis` im Inhalt daneben. */
+const stelleDerDatei = (id: string) => `datei/${id}`;
+
+/** Für Fotos und Aufnahmen: Bytes statt JSON, sonst wie `verschluessle`. */
+export const verschluessleDatei = (
+  schluessel: Gruppenschluessel,
+  id: string,
+  klar: Uint8Array<ArrayBuffer>,
+) => verschluessleBytes(schluessel, stelleDerDatei(id), klar);
+
+/** Wirft wie `entschluessle`. */
+export const entschluessleDatei = (
+  schluessel: Gruppenschluessel,
+  id: string,
+  geheim: Uint8Array<ArrayBuffer>,
+) => entschluessleBytes(schluessel, stelleDerDatei(id), geheim);
 
 // Keine Webadresse: Sonst würde eine Kamera-App sie öffnen, und der Schlüssel stünde im Protokoll.
 const CODE = /^cdp:(\d{1,6})\.([\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})\.([\w-]{43})$/;

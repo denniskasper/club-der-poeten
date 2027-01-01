@@ -1,6 +1,6 @@
 import { PULS_MS, type Meldung, type Zustand } from '@cdp/regeln/schnittstelle';
 import { useQuery } from '@tanstack/react-query';
-import { useSyncExternalStore } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { abfragen, frage } from './anfrage';
 
 type Stand = 'wartet' | 'offen' | 'getrennt';
@@ -10,6 +10,8 @@ const HOECHSTENS_MS = 30_000;
 let stand: Stand = 'wartet';
 let aktuell: WebSocket | undefined;
 let versuche = 0;
+let verbunden = false;
+let luecke = 0;
 /** Bis dahin muss sich der Server gemeldet haben, sonst gilt die Verbindung als abgebrochen. */
 let frist = 0;
 let naechster: ReturnType<typeof setTimeout>;
@@ -23,21 +25,29 @@ function setze(neu: Stand) {
 
 /** Lädt neu, was der Server gemeldet hat, ohne `bereich` alles. */
 async function ladeNeu(bereich?: string) {
-  const filter = bereich ? { queryKey: [bereich] } : {};
+  const filter = bereich ? { queryKey: bereich.split('/') } : {};
   // Was noch zum ersten Mal lädt, ist vielleicht schon überholt. TanStack Query würde darauf warten
   // und die Meldung danach vergessen.
   await abfragen.cancelQueries({ ...filter, predicate: ({ state }) => state.data === undefined });
   await abfragen.invalidateQueries(filter);
 }
 
+/**
+ * Wann zuletzt keine Verbindung stand, gemessen mit `performance.now()`, weil jemand die Uhr des
+ * Geräts verstellen kann. Was davor geladen wurde, kann etwas verpasst haben.
+ */
+export const letzteLuecke = () => (verbunden ? luecke : performance.now());
+
 function verbinde() {
   clearTimeout(naechster);
+  verbunden = false;
   const ws = new WebSocket(`${location.origin.replace(/^http/, 'ws')}/api/ws`);
   aktuell = ws;
 
   const trenne = () => {
     if (ws !== aktuell) return;
     aktuell = undefined;
+    verbunden = false;
     clearTimeout(wache);
     ws.close();
     setze('getrennt');
@@ -59,6 +69,8 @@ function verbinde() {
   ws.onopen = () => {
     if (ws !== aktuell) return;
     versuche = 0;
+    verbunden = true;
+    luecke = performance.now();
     erwarteEtwasIn(2.5 * PULS_MS);
     setze('offen');
     // Was sich ohne Verbindung geändert hat, hat niemand gemeldet.
@@ -97,27 +109,56 @@ export function starteVerbindung() {
     clearTimeout(wache);
     const alte = aktuell;
     aktuell = undefined;
+    verbunden = false;
     alte?.close();
     versuche = 0;
     setze('wartet');
   };
 }
 
-/** Erreichbar ist der Server erst, wenn auch seine Datenbank antwortet. */
-export function useVerbindung(): Stand {
-  const socket = useSyncExternalStore(
+const useSocket = () =>
+  useSyncExternalStore(
     (h) => {
       hoerer.add(h);
       return () => hoerer.delete(h);
     },
     () => stand,
   );
+
+const useOnline = () =>
+  useSyncExternalStore(
+    (h) => {
+      addEventListener('online', h);
+      addEventListener('offline', h);
+      return () => {
+        removeEventListener('online', h);
+        removeEventListener('offline', h);
+      };
+    },
+    () => navigator.onLine,
+  );
+
+/** Ob gerade Neues ankommen kann. Eine kurze Unterbrechung, etwa beim Aufwachen, zählt nicht. */
+export function useNetz(): 'da' | 'getrennt' | 'offline' {
+  const online = useOnline();
+  const socket = useSocket();
+  // Erreichbar ist der Server erst, wenn auch seine Datenbank antwortet.
   const zustand = useQuery({
     queryKey: ['zustand'],
     queryFn: () => frage<Zustand>('/zustand'),
     retry: false,
     refetchInterval: ({ state }) => (state.status === 'error' ? 5000 : 30_000),
   });
-  if (socket === 'getrennt' || zustand.isError) return 'getrennt';
-  return socket === 'offen' && zustand.isSuccess ? 'offen' : 'wartet';
+  const getrennt = socket === 'getrennt' || zustand.isError;
+  const [lange, setLange] = useState(false);
+  useEffect(() => {
+    if (!getrennt) return;
+    const frist = setTimeout(() => setLange(true), 2000);
+    return () => {
+      clearTimeout(frist);
+      setLange(false);
+    };
+  }, [getrennt]);
+  if (!online) return 'offline';
+  return getrennt && lange ? 'getrennt' : 'da';
 }

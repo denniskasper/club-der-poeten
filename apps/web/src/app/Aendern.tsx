@@ -5,7 +5,14 @@ import { Navigate, useRouter } from '@tanstack/react-router';
 import { useState } from 'react';
 import { aendere, useTermine } from '@/domain/termine';
 import { SERVER_FEHLT } from '@/server/zugang';
-import { pruefeAngaben, titelFehlt, Titelfeld, useAngaben, WeitereFelder } from './Angaben';
+import {
+  nurGeaendertes,
+  pruefeAngaben,
+  titelFehlt,
+  Titelfeld,
+  useAngaben,
+  WeitereFelder,
+} from './Angaben';
 import { Fehler, Kopf, warumNicht } from './bausteine';
 import { Datumswahl } from './Datumswahl';
 import { useIch } from './ich';
@@ -44,11 +51,12 @@ function Formular({ termin }: { termin: Termin }) {
   const [laeuft, setLaeuft] = useState(false);
 
   const modus = termin.art === 'ausflug' ? 'zeitraum' : 'ein';
-  const neuesDatum =
+  const stehtFest = (daten: Eingabe[]) =>
     !!fest &&
-    !daten.some(({ von, bis, uhrzeit }) =>
+    daten.some(({ von, bis, uhrzeit }) =>
       stehtZurWahl([fest], { von, bis, uhrzeit: uhrzeit || undefined }),
     );
+  const neuesDatum = !!fest && !stehtFest(daten);
 
   async function speichern() {
     if (laeuft) return;
@@ -58,10 +66,13 @@ function Formular({ termin }: { termin: Termin }) {
     if (typeof datum === 'string') return setFehler(datum);
     const geprueft = pruefeAngaben(angaben.felder);
     if (typeof geprueft === 'string') return setFehler(geprueft);
+    const hier = router.history.location;
     setLaeuft(true);
     setFehler('');
     try {
-      await aendere(termin.id, { ...geprueft, datum: datum[0] });
+      await aendere(termin.id, { ...nurGeaendertes(geprueft, termin), datum: datum[0] });
+      // Wer inzwischen selbst weitergegangen ist, bleibt dort.
+      if (router.history.location !== hier) return;
       if (router.history.canGoBack()) router.history.back();
       else await router.navigate({ to: '/termin/$id', params: { id: termin.id }, replace: true });
     } catch (grund) {
@@ -83,7 +94,11 @@ function Formular({ termin }: { termin: Termin }) {
       <Titelfeld {...angaben} />
       {fest && (
         <div className="lg:col-start-2 lg:row-span-2 lg:row-start-1">
-          <Datumswahl modus={modus} daten={daten} aendere={setGewaehlt} />
+          <Datumswahl
+            modus={modus}
+            daten={daten}
+            aendere={(neu) => setGewaehlt(stehtFest(neu) ? undefined : neu)}
+          />
         </div>
       )}
       <div className="space-y-6">

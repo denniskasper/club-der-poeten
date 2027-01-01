@@ -319,3 +319,74 @@ test('eine Antwort auf das alte Datum zählt nicht für das neue', async ({
   await expect(gruppeAus(tarek!, 'Antwort fehlt 2')).toBeVisible();
   await tarek!.context().close();
 });
+
+test('wer beim Speichern schon zurückgeht, landet nicht noch eine Seite weiter hinten', async ({
+  page,
+  browser,
+  server,
+}) => {
+  await gruppe(page, browser, server);
+  await planePizza(page);
+  const adresse = page.url();
+  // Erst vom Start aus gibt es in der App eine Seite, auf die sie zu weit zurückgehen könnte.
+  await page.goto('/');
+  await page.getByRole('link', { name: 'Pizza essen' }).first().click();
+  await expect(page).toHaveURL(adresse);
+  await aendern(page).click();
+  await feld(page, 'Titel').fill('Nudeln essen');
+  let weiter = () => {};
+  const langsam = new Promise<void>((fertig) => (weiter = fertig));
+  await page.route('**/api/termine/*', async (r) => {
+    await langsam;
+    await r.continue();
+  });
+  await knopf(page, 'Änderungen speichern').click();
+  await expect(knopf(page, 'Änderungen speichern')).toBeDisabled();
+  await knopf(page, 'Zurück').click();
+  await expect(page).toHaveURL(adresse);
+  await expect(titel(page)).toHaveText('Pizza essen');
+  weiter();
+  await expect(titel(page)).toHaveText('Nudeln essen');
+  await page.waitForTimeout(500);
+  await expect(page).toHaveURL(adresse);
+});
+
+test('ein länger offenes Formular überschreibt keine neuere Notiz', async ({
+  page,
+  browser,
+  server,
+}) => {
+  await gruppe(page, browser, server);
+  await planePizza(page);
+  const adresse = page.url();
+  const api = adresse.replace('/termin/', '/api/termine/');
+  /** Merle ändert etwas auf einem anderen Gerät. */
+  const anderswo = async (data: object) =>
+    expect((await page.request.put(api, { data })).status()).toBe(204);
+
+  // Was sie hier nicht selbst ändert, folgt dem neuen Stand.
+  await aendern(page).click();
+  await feld(page, 'Ort').fill('Trattoria am Park');
+  await knopf(page, 'Sonntag, 11. Mai').click();
+  await knopf(page, 'Samstag, 10. Mai').click();
+  const montag = { von: '2031-05-12', bis: '2031-05-12', uhrzeit: '19:30' };
+  await anderswo({ notiz: 'Erst um acht', ort: 'Biergarten', datum: montag });
+  await expect(feld(page, 'Notiz')).toHaveValue('Erst um acht');
+  await expect(feld(page, 'Ort')).toHaveValue('Trattoria am Park');
+  await expect(knopf(page, 'Montag, 12. Mai')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByText(WARNUNG)).toHaveCount(0);
+
+  // Ohne Verbindung erfährt das Formular nichts davon und schickt trotzdem nur den Titel.
+  await page.routeWebSocket('**/api/ws', () => {});
+  await page.goto(adresse);
+  await aendern(page).click();
+  await feld(page, 'Titel').fill('Nudeln essen');
+  await anderswo({ notiz: 'Bringt Stühle mit' });
+  await expect(feld(page, 'Notiz')).toHaveValue('Erst um acht');
+  const anfrage = page.waitForRequest((a) => a.method() === 'PUT');
+  await knopf(page, 'Änderungen speichern').click();
+  expect((await anfrage).postDataJSON()).toEqual({ titel: 'Nudeln essen' });
+  await expect(titel(page)).toHaveText('Nudeln essen');
+  await expect(page.getByText('Bringt Stühle mit')).toBeVisible();
+  await expect(page.getByText('Montag, 12. Mai um 19:30')).toBeVisible();
+});

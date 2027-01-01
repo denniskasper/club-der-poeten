@@ -1,9 +1,7 @@
 import { Link } from '@tanstack/react-router';
-import { ArrowUp } from 'lucide-react';
 import { useState } from 'react';
-import { nochTageText, uhrzeit, verlaufTagText, wannText, zeitraumText } from '@cdp/regeln/datum';
+import { nochTageText, wannText, zeitraumText } from '@cdp/regeln/datum';
 import { MITGLIEDER, mitglied, useMitglieder } from '@/domain/mitglieder';
-import { kommentiere } from '@/domain/store';
 import { oeffne, sageAb, schlageVor, useTermine } from '@/domain/termine';
 import { SERVER_FEHLT } from '@/server/zugang';
 import { festgelegterZeitraum, rueckmeldungen, stehtZurWahl } from '@cdp/regeln/termine';
@@ -12,10 +10,10 @@ import {
   Abstimmung,
   Antwortknoepfe,
   Bild,
-  farbeVon,
   Fehler,
   Kopf,
   Ort,
+  useSenden,
   warumNicht,
 } from './bausteine';
 import { pruefeDaten, type Eingabe } from '@cdp/regeln/kalender';
@@ -24,6 +22,7 @@ import { Datumswahl } from './Datumswahl';
 import { TerminGeld } from './Geld';
 import { useHeute } from './heute';
 import { useIch } from './ich';
+import { Kommentare } from './Kommentare';
 
 export function TerminSeite({ id }: { id: string }) {
   const ich = useIch();
@@ -101,7 +100,7 @@ export function TerminSeite({ id }: { id: string }) {
 
           {SICHTBAR.geld && <TerminGeld termin={termin} />}
         </div>
-        {IM_TERMIN.kommentare && <Kommentare termin={termin} />}
+        {IM_TERMIN.kommentare && <Kommentare key={termin.id} termin={termin.id} />}
         {organisiert && !termin.abgesagt && (
           <div className="mt-14 border-t border-line pt-4 lg:col-start-1">
             {zeitraum && <Oeffnen termin={termin} />}
@@ -209,63 +208,6 @@ function Vorschlag({ termin }: { termin: Termin }) {
   );
 }
 
-function Kommentare({ termin }: { termin: Termin }) {
-  const ich = useIch();
-  const [text, setText] = useState('');
-  return (
-    <section className="mt-14 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:mt-5">
-      <h2 className="mb-4 text-2xl font-bold tracking-tight">Kommentare</h2>
-      {termin.kommentare.length === 0 && (
-        <p className="text-soft">
-          Noch keine. Hier passt alles hin, was nur diesen Termin betrifft.
-        </p>
-      )}
-      <ul className="space-y-5">
-        {termin.kommentare.map((k) => (
-          <li key={k.id} className="flex gap-2.5">
-            <Bild m={mitglied(k.von)} />
-            <div className="min-w-0">
-              <p className="flex items-baseline gap-2 text-[15px]">
-                <span className="font-bold" style={{ color: farbeVon(k.von) }}>
-                  {mitglied(k.von).name}
-                </span>
-                <span className="text-[13px] text-soft">
-                  {verlaufTagText(k.zeit)}, {uhrzeit(k.zeit)}
-                </span>
-              </p>
-              <p className="text-[17px] leading-[1.45] wrap-anywhere">{k.text}</p>
-            </div>
-          </li>
-        ))}
-      </ul>
-      <form
-        className="mt-5 flex gap-2"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (!text.trim()) return;
-          kommentiere(termin.id, ich, text.trim());
-          setText('');
-        }}
-      >
-        <input
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          placeholder="Kommentar"
-          aria-label="Kommentar"
-          className="h-11 min-w-0 flex-1 rounded-full bg-surface px-4 placeholder:text-soft"
-        />
-        <button
-          disabled={!text.trim()}
-          aria-label="Kommentar senden"
-          className="grid size-11 shrink-0 place-items-center rounded-full bg-accent text-on-accent disabled:opacity-35"
-        >
-          <ArrowUp size={20} />
-        </button>
-      </form>
-    </section>
-  );
-}
-
 function Oeffnen({ termin }: { termin: Termin }) {
   const abgestimmt = termin.zeitraeume.some((z) => Object.keys(z.stimmen).length > 0);
   return (
@@ -299,20 +241,7 @@ function Nachfrage({
   tue: () => Promise<void>;
 }) {
   const [sicher, setSicher] = useState(false);
-  const [laeuft, setLaeuft] = useState(false);
-  const [fehler, setFehler] = useState('');
-
-  async function bestaetigt() {
-    setLaeuft(true);
-    setFehler('');
-    try {
-      await tue();
-    } catch (grund) {
-      setFehler(warumNicht(grund));
-    } finally {
-      setLaeuft(false);
-    }
-  }
+  const { laeuft, fehler, sende } = useSenden();
 
   if (!sicher)
     return (
@@ -327,7 +256,7 @@ function Nachfrage({
         <button
           disabled={laeuft}
           className="h-12 flex-1 rounded-full bg-ink font-semibold text-ground disabled:opacity-60"
-          onClick={() => void bestaetigt()}
+          onClick={() => void sende(tue)}
         >
           {tat}
         </button>

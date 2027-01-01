@@ -96,10 +96,23 @@ it('ändert Titel, Ort, Kartenlink und Notiz, und die Antworten bleiben', async 
   expect(await lies(tarek, pizza)).toEqual({ ...vorher, ...neu });
   expect(vorher.antworten).toEqual({ [vonMerle]: 'dabei', [vonTarek]: 'nichtDabei' });
 
-  // Was fehlt, ist danach leer.
-  expect((await aendere(merle, pizza, { titel: 'Nudeln essen' })).status).toBe(204);
+  // Was fehlt, bleibt. So überschreibt ein Gerät nichts, was es gar nicht ändern wollte.
+  expect((await aendere(merle, pizza, { notiz: 'Drinnen' })).status).toBe(204);
+  expect((await aendere(merle, pizza, { titel: 'Nudeln' })).status).toBe(204);
+  expect((await aendere(merle, pizza, {})).status).toBe(204);
+  expect(await lies(tarek, pizza)).toEqual({
+    ...vorher,
+    ...neu,
+    titel: 'Nudeln',
+    notiz: 'Drinnen',
+  });
+
+  // `null` leert eine Angabe.
+  const leer = { ort: null, kartenlink: null, notiz: null };
+  expect((await aendere(merle, pizza, leer)).status).toBe(204);
   const ohne = await lies(tarek, pizza);
-  for (const feld of ['ort', 'kartenlink', 'notiz']) expect(ohne).not.toHaveProperty(feld);
+  for (const feld of Object.keys(leer)) expect(ohne).not.toHaveProperty(feld);
+  expect(ohne.titel).toBe('Nudeln');
   expect(ohne.antworten).toEqual(vorher.antworten);
 
   // Auch während der Abstimmung, und die Stimmen bleiben.
@@ -124,7 +137,7 @@ it('fragt nach einer Änderung des Datums alle neu', async () => {
 
   const alt = (await lies(tarek, pizza)).festgelegt;
   const naechste = await tarek.hoereZu();
-  expect((await aendere(merle, pizza, { titel, datum: SONNTAG })).status).toBe(204);
+  expect((await aendere(merle, pizza, { datum: SONNTAG })).status).toBe(204);
   expect(await naechste()).toEqual(AENDERUNG);
   expect(fest(await lies(tarek, pizza))).toMatchObject(SONNTAG);
   expect(await offen(pizza)).toEqual(['Merle', 'Tarek']);
@@ -243,7 +256,7 @@ it('lehnt ab, was nicht zum Termin passt', async () => {
   const vorher = await lies(merle, pizza);
   const titel = 'Nudeln essen';
   for (const falsch of [
-    {},
+    { titel: null },
     { titel: ' ' },
     { titel: 'x'.repeat(101) },
     { titel, kartenlink: 'javascript:alert(1)' },
