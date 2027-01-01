@@ -1,49 +1,59 @@
 import { Link } from '@tanstack/react-router';
 import { useState, type ReactNode } from 'react';
-import { uhrzeit, verlaufTagText, zeitIso } from '@cdp/regeln/datum';
+import { uhrzeit, verlaufTagText } from '@cdp/regeln/datum';
 import { euroText, liesBetrag, wegText } from '@cdp/regeln/geld';
 import { mitglied } from '@/domain/mitglieder';
-import {
-  bestaetige,
-  frageErneut,
-  frageSpaeter,
-  meldeNichts,
-  meldeTeilbetrag,
-  nimmZahlungZurueck,
-  stelleInChat,
-  useZustand,
-} from '@/domain/store';
+import { stelleInChat } from '@/domain/store';
+import { handle, useZahlungen } from '@/domain/zahlungen';
+import type { NeueAktion } from '@cdp/regeln/schnittstelle';
 import type { Foto, Zahlung } from '@cdp/regeln/typen';
-import { Bild, Fehler, feldStil } from './bausteine';
+import { Bild, Fehler, feldStil, useSenden } from './bausteine';
 import { BelegBild, BelegWahl } from './Beleg';
+import { IM_GELD } from './bereiche';
+import { useJetzt } from './heute';
 import { useIch } from './ich';
 
 const haupt =
   'h-11 flex-auto whitespace-nowrap rounded-full bg-accent px-4 text-[15px] font-semibold text-on-accent active:scale-[.98] disabled:opacity-35';
 const neben =
-  'h-11 flex-auto whitespace-nowrap rounded-full bg-tint/12 px-4 text-[15px] font-semibold';
-const leise = 'h-11 text-[15px] font-semibold text-soft';
+  'h-11 flex-auto whitespace-nowrap rounded-full bg-tint/12 px-4 text-[15px] font-semibold disabled:opacity-35';
+const leise = 'h-11 text-[15px] font-semibold text-soft disabled:opacity-35';
 
 /** Alles zu einer Zahlung, solange sich die beiden noch nicht einig sind. */
 export function Klaerung({ zahlung: z }: { zahlung: Zahlung }) {
   const ich = useIch();
+  const jetzt = useJetzt();
+  /** Der Empfänger will doch schon vor der nächsten Nachfrage antworten. */
+  const [dochJetzt, setDochJetzt] = useState(false);
   const empfaenger = z.an === ich;
   // Wartet nur die Bestätigung, reicht dem Zahler der Hinweis bei der Schuld.
   if (z.status === 'offen' && !empfaenger) return null;
   if (z.status === 'offen')
-    return z.wiederAb && z.wiederAb > zeitIso(new Date()) ? <Spaeter z={z} /> : <Frage z={z} />;
+    return z.wiederAb && z.wiederAb > jetzt && !dochJetzt ? (
+      <Spaeter z={z} andereAntwort={() => setDochJetzt(true)} />
+    ) : (
+      <Frage z={z} spaeter={() => setDochJetzt(false)} />
+    );
   return empfaenger ? <WartetAufZahler z={z} /> : <Widerspruch z={z} />;
+}
+
+/** Was eins der beiden Mitglieder antwortet. */
+function useHandeln(z: Zahlung) {
+  const { laeuft, fehler, sende } = useSenden();
+  return { laeuft, fehler, tu: (aktion: NeueAktion) => sende(() => handle(z.id, aktion)) };
 }
 
 function Kasten({
   z,
   ruhig,
   text,
+  fehler,
   children,
 }: {
   z: Zahlung;
   ruhig?: boolean;
   text: ReactNode;
+  fehler: string;
   children: ReactNode;
 }) {
   const andere = mitglied(z.an === useIch() ? z.von : z.an);
@@ -57,12 +67,14 @@ function Kasten({
         <div className="min-w-0 flex-1 self-center leading-snug wrap-anywhere">{text}</div>
       </div>
       {children}
+      {fehler && <Fehler className="mt-3">Deine Antwort ist nicht angekommen. {fehler}</Fehler>}
     </section>
   );
 }
 
 /** Der Empfänger sagt, ob und wie viel angekommen ist. */
-function Frage({ z }: { z: Zahlung }) {
+function Frage({ z, spaeter }: { z: Zahlung; spaeter: () => void }) {
+  const { laeuft, fehler: misslungen, tu } = useHandeln(z);
   const von = mitglied(z.von).name;
   const [schritt, setSchritt] = useState<'ja' | 'nein' | 'betrag'>('ja');
   const [eingabe, setEingabe] = useState('');
@@ -73,12 +85,14 @@ function Frage({ z }: { z: Zahlung }) {
     if (!betrag) return setFehler('Gib einen Betrag ein, zum Beispiel 48,50.');
     if (betrag >= z.betrag)
       return setFehler(`Eingetragen sind ${euroText(z.betrag)}. Gib einen kleineren Betrag ein.`);
-    meldeTeilbetrag(z.id, betrag);
+    setFehler('');
+    void tu({ aktion: 'teilbetrag', betrag });
   }
 
   return (
     <Kasten
       z={z}
+      fehler={misslungen}
       text={
         <>
           {von} hat dir laut Eintrag <strong className="font-semibold">{euroText(z.betrag)}</strong>{' '}
@@ -94,7 +108,11 @@ function Frage({ z }: { z: Zahlung }) {
       )}
       {schritt === 'ja' && (
         <div className="flex flex-wrap gap-2">
-          <button className={haupt} onClick={() => bestaetige(z.id)}>
+          <button
+            disabled={laeuft}
+            className={haupt}
+            onClick={() => void tu({ aktion: 'bestaetigen' })}
+          >
             Ja, bestätigen
           </button>
           <button className={neben} onClick={() => setSchritt('nein')}>
@@ -104,13 +122,23 @@ function Frage({ z }: { z: Zahlung }) {
       )}
       {schritt === 'nein' && (
         <div className="grid gap-2" role="group" aria-label="Was ist los?">
-          <button className={neben} onClick={() => frageSpaeter(z.id)}>
+          <button
+            disabled={laeuft}
+            className={neben}
+            onClick={() =>
+              void tu({ aktion: 'nochNichtDa' }).then((geklappt) => geklappt && spaeter())
+            }
+          >
             Noch nicht da, frag in 2 Tagen
           </button>
           <button className={neben} onClick={() => setSchritt('betrag')}>
             Betrag stimmt nicht
           </button>
-          <button className={neben} onClick={() => meldeNichts(z.id)}>
+          <button
+            disabled={laeuft}
+            className={neben}
+            onClick={() => void tu({ aktion: 'nichtsBekommen' })}
+          >
             Nichts bekommen
           </button>
           <button className={leise} onClick={() => setSchritt('ja')}>
@@ -141,7 +169,9 @@ function Frage({ z }: { z: Zahlung }) {
           </label>
           {fehler && <Fehler className="mt-2">{fehler}</Fehler>}
           <div className="mt-4 flex flex-wrap gap-2">
-            <button className={haupt}>{von} fragen</button>
+            <button disabled={laeuft} className={haupt}>
+              {von} fragen
+            </button>
             <button type="button" className={neben} onClick={() => setSchritt('nein')}>
               Abbrechen
             </button>
@@ -152,10 +182,12 @@ function Frage({ z }: { z: Zahlung }) {
   );
 }
 
-function Spaeter({ z }: { z: Zahlung }) {
+function Spaeter({ z, andereAntwort }: { z: Zahlung; andereAntwort: () => void }) {
+  const { laeuft, fehler, tu } = useHandeln(z);
   return (
     <Kasten
       z={z}
+      fehler={fehler}
       ruhig
       text={
         <>
@@ -167,10 +199,14 @@ function Spaeter({ z }: { z: Zahlung }) {
       }
     >
       <div className="flex flex-wrap gap-2">
-        <button className={neben} onClick={() => bestaetige(z.id)}>
+        <button
+          disabled={laeuft}
+          className={neben}
+          onClick={() => void tu({ aktion: 'bestaetigen' })}
+        >
           Jetzt angekommen
         </button>
-        <button className={neben} onClick={() => frageSpaeter(z.id, true)}>
+        <button className={neben} onClick={andereAntwort}>
           Andere Antwort
         </button>
       </div>
@@ -181,9 +217,11 @@ function Spaeter({ z }: { z: Zahlung }) {
 /** Der Empfänger hat widersprochen und kann es sich noch anders überlegen. */
 function WartetAufZahler({ z }: { z: Zahlung }) {
   const von = mitglied(z.von).name;
+  const { laeuft, fehler, tu } = useHandeln(z);
   return (
     <Kasten
       z={z}
+      fehler={fehler}
       ruhig
       text={
         <>
@@ -194,7 +232,11 @@ function WartetAufZahler({ z }: { z: Zahlung }) {
         </>
       }
     >
-      <button className={`${neben} w-full`} onClick={() => bestaetige(z.id)}>
+      <button
+        disabled={laeuft}
+        className={`${neben} w-full`}
+        onClick={() => void tu({ aktion: 'bestaetigen' })}
+      >
         Doch alles angekommen
       </button>
       <InDenChat z={z} />
@@ -209,9 +251,13 @@ function Widerspruch({ z }: { z: Zahlung }) {
   const [fragt, setFragt] = useState(false);
   const [nachweis, setNachweis] = useState<Foto | undefined>(z.nachweis);
   const [sicher, setSicher] = useState(false);
+  const { laeuft, fehler, tu } = useHandeln(z);
+  // Der Nachweis geht noch nicht mit, siehe `IM_GELD`.
+  const frageErneut = () => void tu({ aktion: 'nochEinmalFragen' });
   return (
     <Kasten
       z={z}
+      fehler={fehler}
       text={
         teil ? (
           <>
@@ -233,7 +279,7 @@ function Widerspruch({ z }: { z: Zahlung }) {
         <div data-entwurf className="space-y-4">
           <BelegWahl art="Nachweis" beleg={nachweis} setBeleg={setNachweis} />
           <div className="flex flex-wrap gap-2">
-            <button className={haupt} onClick={() => frageErneut(z.id, nachweis)}>
+            <button disabled={laeuft} className={haupt} onClick={frageErneut}>
               {an} fragen
             </button>
             <button className={neben} onClick={() => setFragt(false)}>
@@ -244,11 +290,19 @@ function Widerspruch({ z }: { z: Zahlung }) {
       ) : (
         <div className="flex flex-wrap gap-2">
           {teil && (
-            <button className={haupt} onClick={() => bestaetige(z.id, z.angekommen)}>
+            <button
+              disabled={laeuft}
+              className={haupt}
+              onClick={() => void tu({ aktion: 'zustimmen', betrag: z.angekommen! })}
+            >
               Ja, zustimmen
             </button>
           )}
-          <button className={teil ? neben : haupt} onClick={() => setFragt(true)}>
+          <button
+            disabled={laeuft}
+            className={teil ? neben : haupt}
+            onClick={() => (IM_GELD.nachweise ? setFragt(true) : frageErneut())}
+          >
             {teil ? 'Nein, widersprechen' : 'Noch einmal fragen'}
           </button>
         </div>
@@ -256,8 +310,9 @@ function Widerspruch({ z }: { z: Zahlung }) {
       <InDenChat z={z} />
       {!fragt && (
         <button
+          disabled={laeuft}
           className={`${leise} mt-1 block ${sicher ? 'text-ink' : ''}`}
-          onClick={() => (sicher ? nimmZahlungZurueck(z.id) : setSicher(true))}
+          onClick={() => (sicher ? void tu({ aktion: 'zurueckziehen' }) : setSicher(true))}
         >
           {sicher ? 'Wirklich zurückziehen' : 'Zahlung zurückziehen'}
         </button>
@@ -276,7 +331,7 @@ function InDenChat({ z }: { z: Zahlung }) {
         Steht im Chat
       </Link>
     );
-  if ((z.ablehnungen ?? 0) < 2) return null;
+  if (!IM_GELD.imChat || (z.ablehnungen ?? 0) < 2) return null;
   if (!sicher)
     return (
       <button className="mt-1 block h-11 font-semibold text-accent" onClick={() => setSicher(true)}>
@@ -303,7 +358,7 @@ function InDenChat({ z }: { z: Zahlung }) {
 /** Die Karte im Chat zeigt immer den aktuellen Stand. */
 export function KlaerungKarte({ zahlungId, von }: { zahlungId: string; von: string }) {
   const ich = useIch();
-  const z = useZustand().zahlungen.find((x) => x.id === zahlungId);
+  const z = useZahlungen().data?.find((x) => x.id === zahlungId);
   if (!z) return <p className="text-center text-[15px] text-soft">Zahlung zurückgezogen</p>;
   const zahler = mitglied(z.von).name;
   const an = mitglied(z.an).name;

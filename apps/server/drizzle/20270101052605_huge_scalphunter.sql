@@ -1,0 +1,1 @@
+ALTER TABLE "mitglieder" ADD COLUMN "gelesen_bis" bigint DEFAULT 0 NOT NULL;

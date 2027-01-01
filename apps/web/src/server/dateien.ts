@@ -3,7 +3,7 @@ import { entschluessleDatei, verschluessleDatei } from '@cdp/regeln/verschluesse
 import { queryOptions, useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { schluesselspeicher } from '@/geraet/schluesselspeicher';
-import { abfragen, Ablehnung, frageBytes, sende } from './anfrage';
+import { abfragen, Ablehnung, frageBytes, sende, zeitgrenze } from './anfrage';
 import { aktuellerSchluessel } from './schluessel';
 
 /** Dieses Gerät hat den Schlüssel nicht, oder die Datei ist verändert. */
@@ -28,20 +28,29 @@ const abfrage = (datei: Dateiverweis) =>
       !(fehler instanceof Unlesbar || (fehler instanceof Ablehnung && fehler.status < 500)),
   });
 
+/** Eine Datei, wie sie zum Server geht. */
+export interface Paket {
+  datei: Dateiverweis;
+  geheim: Uint8Array<ArrayBuffer>;
+}
+
 /**
- * Verschlüsselt die Datei und lädt sie hoch. Der Verweis gehört in den verschlüsselten Inhalt, und
- * dem Server nennt man `id` daneben, damit er sie mit ihm löscht. Mit derselben `id` lässt sich das
- * Hochladen wiederholen.
+ * Verschlüsselt die Datei. Der Verweis gehört in den verschlüsselten Inhalt, und dem Server nennt man
+ * `id` daneben, damit er sie mit ihm löscht.
  */
-export async function ladeHoch(id: string, inhalt: Blob): Promise<Dateiverweis> {
+export async function packe(id: string, inhalt: Blob): Promise<Paket> {
   const schluessel = aktuellerSchluessel();
   const klar = new Uint8Array(await inhalt.arrayBuffer());
   const geheim = await verschluessleDatei(schluessel, id, klar);
-  await sende('PUT', `/dateien/${id}?version=${schluessel.version}`, geheim);
-  const datei = { id, version: schluessel.version, typ: inhalt.type };
+  return { datei: { id, version: schluessel.version, typ: inhalt.type }, geheim };
+}
+
+/** Mit derselben `id` lässt sich das Hochladen wiederholen. */
+export async function ladeHoch({ datei, geheim }: Paket, inhalt: Blob) {
+  const pfad = `/dateien/${datei.id}?version=${datei.version}`;
+  await sende('PUT', pfad, geheim, { signal: zeitgrenze(geheim.length) });
   // Was von diesem Gerät kommt, muss es nicht erst wieder laden.
   abfragen.setQueryData(abfrage(datei).queryKey, inhalt);
-  return datei;
 }
 
 /** Lädt und entschlüsselt die Datei, sobald `an` gilt. */

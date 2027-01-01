@@ -20,6 +20,8 @@ export const mitglieder = pgTable('mitglieder', {
   /** Immer klein geschrieben. */
   email: text().notNull().unique(),
   dabeiSeit: timestamp('dabei_seit', { withTimezone: true }).notNull(),
+  /** Die `nummer` der letzten gelesenen Nachricht. Andere Mitglieder erfahren sie nicht. */
+  gelesenBis: bigint('gelesen_bis', { mode: 'number' }).notNull().default(0),
 });
 
 // Einladungslinks, Codes und Sitzungen sind Geheimnisse. Hier steht davon nur ein Hash.
@@ -94,7 +96,7 @@ export const nachrichten = pgTable('nachrichten', {
     .references(() => mitglieder.id),
   zeit: timestamp({ withTimezone: true }).notNull(),
   antwortAuf: uuid('antwort_auf').references((): AnyPgColumn => nachrichten.id),
-  /** Beides fehlt bei einer Terminkarte und sobald die Nachricht für alle gelöscht ist. */
+  /** Beides fehlt bei Terminkarte und Ausgabe und sobald die Nachricht für alle gelöscht ist. */
   version: integer().references(() => schluessel.version),
   /** Verschlüsselt, siehe `Verschluesselt`. */
   daten: text(),
@@ -104,6 +106,8 @@ export const nachrichten = pgTable('nachrichten', {
     .references(() => dateien.id),
   /** Gesetzt, wenn die Nachricht eine Terminkarte ist. */
   termin: uuid().references(() => termine.id),
+  /** Gesetzt, wenn die Nachricht eine neue Ausgabe meldet. */
+  ausgabe: uuid().references(() => ausgaben.id),
 });
 
 /** Eine Zeile je Mitglied, mit allen seinen Emojis zu dieser Nachricht. */
@@ -151,6 +155,8 @@ export const termine = pgTable('termine', {
     .notNull()
     .references(() => mitglieder.id),
   angelegtAm: timestamp('angelegt_am', { withTimezone: true }).notNull(),
+  /** Wann der Organisator die Abstimmung zuletzt wieder geöffnet hat. */
+  geoeffnetAm: timestamp('geoeffnet_am', { withTimezone: true }),
   abgesagtAm: timestamp('abgesagt_am', { withTimezone: true }),
 });
 
@@ -203,6 +209,82 @@ export const antworten = pgTable(
     antwort: text({ enum: ['dabei', 'nichtDabei'] }).notNull(),
   },
   (t) => [primaryKey({ columns: [t.termin, t.mitglied] })],
+);
+
+export const ausgaben = pgTable('ausgaben', {
+  /** Vergibt das Gerät. Sie ist mit verschlüsselt, und doppelt Gesendetes fällt daran auf. */
+  id: uuid().primaryKey(),
+  /** In Cent. */
+  betrag: integer().notNull(),
+  bezahltVon: uuid('bezahlt_von')
+    .notNull()
+    .references(() => mitglieder.id),
+  termin: uuid().references(() => termine.id),
+  eingetragenVon: uuid('eingetragen_von')
+    .notNull()
+    .references(() => mitglieder.id),
+  zeit: timestamp({ withTimezone: true }).notNull(),
+  /** Der Titel. Beides fehlt, sobald die Ausgabe gelöscht ist. */
+  version: integer().references(() => schluessel.version),
+  /** Verschlüsselt, siehe `Verschluesselt`. */
+  daten: text(),
+});
+
+/** Unter wem eine Ausgabe geteilt wird. Wie viel jeder trägt, sagen die gemeinsamen Regeln. */
+export const beteiligte = pgTable(
+  'beteiligte',
+  {
+    ausgabe: uuid()
+      .notNull()
+      .references(() => ausgaben.id),
+    mitglied: uuid()
+      .notNull()
+      .references(() => mitglieder.id),
+  },
+  (t) => [primaryKey({ columns: [t.ausgabe, t.mitglied] })],
+);
+
+/** Eine als beglichen eingetragene Schuld. Was wann geht, sagen die gemeinsamen Regeln. */
+export const zahlungen = pgTable(
+  'zahlungen',
+  {
+    /** Vergibt das Gerät. Sie ist mit verschlüsselt, und doppelt Gesendetes fällt daran auf. */
+    id: uuid().primaryKey(),
+    von: uuid()
+      .notNull()
+      .references(() => mitglieder.id),
+    an: uuid()
+      .notNull()
+      .references(() => mitglieder.id),
+    /** In Cent, wie alle Beträge. Nach einer Einigung der Teilbetrag. */
+    betrag: integer().notNull(),
+    art: text({ enum: ['bar', 'paypal', 'anders'] }).notNull(),
+    /** Die freiwillige Angabe zu „anders“. */
+    version: integer().references(() => schluessel.version),
+    /** Verschlüsselt, siehe `Verschluesselt`. */
+    daten: text(),
+    /** Leer, sobald der Betrag gilt. */
+    status: text({ enum: ['offen', 'ungeklaert', 'teilbetrag'] }),
+    /** Bis dahin fragt die App den Empfänger nicht noch einmal. */
+    wiederAb: timestamp('wieder_ab', { withTimezone: true }),
+    /** Was laut Empfänger angekommen ist, nur beim Teilbetrag. */
+    angekommen: integer(),
+    /** Der zuerst eingetragene Betrag, falls sich beide auf weniger geeinigt haben. */
+    eingetragen: integer(),
+    /** Wie oft der Empfänger widersprochen hat. */
+    ablehnungen: integer().notNull().default(0),
+    eingetragenVon: uuid('eingetragen_von')
+      .notNull()
+      .references(() => mitglieder.id),
+    zeit: timestamp({ withTimezone: true }).notNull(),
+    /** Zurückgezogen oder rückgängig gemacht. Die Zeile bleibt gegen Wiederholtes. */
+    geloescht: boolean().notNull().default(false),
+  },
+  (t) => [
+    uniqueIndex('zahlungen_eine_unbestaetigte')
+      .on(t.von, t.an)
+      .where(sql`${t.status} IS NOT NULL AND NOT ${t.geloescht}`),
+  ],
 );
 
 /** Was zu einem Termin gesagt wird. Im Chat erscheint davon nur die Anzahl. */

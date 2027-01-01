@@ -1,4 +1,5 @@
 import type { Gruppenschluessel } from '@cdp/regeln/verschluesselung';
+import { neuesFach } from './fach';
 
 /** Wo dieses Gerät seine Schlüssel aufbewahrt. Native Apps bekommen hier später ihre eigene Lösung. */
 export interface Schluesselspeicher {
@@ -7,30 +8,7 @@ export interface Schluesselspeicher {
   bewahre(schluessel: Gruppenschluessel): Promise<void>;
 }
 
-const FACH = 'schluessel';
-
-const ergebnis = <T>(anfrage: IDBRequest<T>) =>
-  new Promise<T>((fertig, fehler) => {
-    anfrage.onsuccess = () => fertig(anfrage.result);
-    anfrage.onerror = () => fehler(anfrage.error);
-  });
-
-async function mitFach<T>(modus: IDBTransactionMode, tu: (fach: IDBObjectStore) => IDBRequest<T>) {
-  const oeffnen = indexedDB.open('club-der-poeten', 1);
-  oeffnen.onupgradeneeded = () => oeffnen.result.createObjectStore(FACH, { keyPath: 'version' });
-  const db = await ergebnis(oeffnen);
-  try {
-    const vorgang = db.transaction(FACH, modus, { durability: 'strict' });
-    const gespeichert = new Promise<void>((fertig, fehler) => {
-      vorgang.oncomplete = () => fertig();
-      vorgang.onabort = () => fehler(vorgang.error);
-    });
-    const [antwort] = await Promise.all([ergebnis(tu(vorgang.objectStore(FACH))), gespeichert]);
-    return antwort;
-  } finally {
-    db.close();
-  }
-}
+const mitFach = neuesFach('club-der-poeten', 'schluessel', { keyPath: 'version' });
 
 export const schluesselspeicher: Schluesselspeicher = {
   alle: () => mitFach<Gruppenschluessel[]>('readonly', (fach) => fach.getAll()),

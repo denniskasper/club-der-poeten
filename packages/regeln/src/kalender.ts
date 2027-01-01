@@ -14,8 +14,11 @@ export interface Eingabe {
   uhrzeit: string;
 }
 
-/** ein: ein fester Tag. tage: mehrere Tage zur Wahl. zeitraeume: jeweils erster und letzter Tag. */
-export type Modus = 'ein' | 'tage' | 'zeitraeume';
+/**
+ * ein: ein fester Tag. tage: mehrere Tage zur Wahl. zeitraum: ein fester mit erstem und letztem Tag.
+ * zeitraeume: mehrere davon zur Wahl.
+ */
+export type Modus = 'ein' | 'tage' | 'zeitraum' | 'zeitraeume';
 
 export const sortiert = (daten: Eingabe[]) =>
   [...daten].sort((a, b) => (a.von + a.uhrzeit).localeCompare(b.von + b.uhrzeit) || a.id - b.id);
@@ -23,7 +26,9 @@ export const sortiert = (daten: Eingabe[]) =>
 /** Gibt die Daten zurück oder sagt, was noch fehlt. */
 export function pruefeDaten(daten: Eingabe[], modus: Modus): NeuesDatum[] | string {
   if (!daten.length)
-    return modus === 'zeitraeume' ? 'Wähle im Kalender einen Zeitraum.' : 'Wähle ein Datum.';
+    return modus === 'ein' || modus === 'tage'
+      ? 'Wähle ein Datum.'
+      : 'Wähle im Kalender einen Zeitraum.';
   if (daten.some((d) => !d.bis)) return 'Wähle noch den letzten Tag des Zeitraums.';
   if (modus === 'ein' && !daten[0]!.uhrzeit) return 'Wähle eine Uhrzeit.';
   const schluessel = daten.map((d) => d.von + d.bis + d.uhrzeit);
@@ -51,7 +56,8 @@ export function tippeAn(daten: Eingabe[], tag: string, modus: Modus): Eingabe[] 
       ? daten.filter((d) => d.von !== tag)
       : [...daten, { id, von: tag, bis: tag, uhrzeit }];
   const angefangen = daten.find((d) => !d.bis);
-  if (!angefangen) return [...daten, { id, von: tag, bis: '', uhrzeit: '' }];
+  if (!angefangen)
+    return [...(modus === 'zeitraum' ? [] : daten), { id, von: tag, bis: '', uhrzeit: '' }];
   const fertig = tag < angefangen.von ? { ...angefangen, von: tag } : { ...angefangen, bis: tag };
   return daten.map((d) => (d === angefangen ? fertig : d));
 }

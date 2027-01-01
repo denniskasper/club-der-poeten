@@ -14,7 +14,6 @@ import { Abstimmung, Antwortknoepfe, Ort, Profilbild, Rueckmeldung } from './bau
 import { useHeute } from './heute';
 import { useIch } from './ich';
 import { InstallierenHinweis } from './Installieren';
-import { Verbindungshinweis } from './Verbindung';
 
 /** Was auf mich wartet, steht vor dem, was schon beantwortet ist. */
 function useUebersicht(termine: Termin[]) {
@@ -35,7 +34,6 @@ export function Start() {
         <Profilbild />
       </header>
       <InstallierenHinweis className="mt-2" />
-      <Verbindungshinweis className="mt-4" />
       {termine ? <Uebersicht termine={termine} /> : isError && <Fehlt />}
     </div>
   );

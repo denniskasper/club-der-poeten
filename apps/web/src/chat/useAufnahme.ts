@@ -29,7 +29,6 @@ export interface Aufnahmestand {
 }
 
 interface Aufnahme {
-  id: string;
   pegel: number[];
   /** In Sekunden, bis jetzt oder bis zum Ende. */
   dauer: () => number;
@@ -46,6 +45,16 @@ export function zuBalken(pegel: number[], anzahl = BALKEN): number[] {
     const bis = Math.max(ab + 1, Math.floor(((i + 1) * pegel.length) / anzahl));
     return Math.round((Math.max(...pegel.slice(ab, bis), 0) / lautester) * 100);
   });
+}
+
+/**
+ * Lässt den Bildschirm an, bis man die zurückgegebene Funktion aufruft. Sonst schaltet ihn das Handy
+ * bald ab, und die Aufnahme bricht ab. Kann oder will der Browser das nicht, geht es ohne weiter.
+ */
+function halteWach(): () => void {
+  const sperre = (async () => navigator.wakeLock.request('screen'))().catch(() => undefined);
+  // Auch wenn er erst zustimmt, wenn die Aufnahme schon vorbei ist.
+  return () => void sperre.then((s) => s?.release()).catch(() => {});
 }
 
 function fehlertext(grund: unknown) {
@@ -110,7 +119,6 @@ export function useAufnahme() {
       let dauer: number | undefined;
       const stuecke: Blob[] = [];
       const a: Aufnahme = {
-        id: crypto.randomUUID(),
         pegel: [],
         dauer: () => dauer ?? (performance.now() - beginn) / 1000,
         halte(ende) {
@@ -120,6 +128,7 @@ export function useAufnahme() {
           if (recorder.state !== 'inactive') recorder.stop();
           spuren.forEach((s) => s.stop());
           void ton.close();
+          lassSchlafen();
           zeige(ende);
         },
         ton: new Promise((fertig) => {
@@ -142,6 +151,7 @@ export function useAufnahme() {
         else zeige();
       }, 100);
       recorder.start();
+      const lassSchlafen = halteWach();
       aktuell.current = a;
       zeige();
     } catch (grund) {
@@ -152,22 +162,21 @@ export function useAufnahme() {
     }
   }
 
-  /**
-   * Beendet die Aufnahme und gibt sie mit ihrer Kennung zurück. Sie bleibt da, bis `verwirf` sie
-   * entfernt, und lässt sich so auch ein zweites Mal senden.
-   */
-  async function beende(): Promise<{ id: string; ton: Tondatei } | undefined> {
+  /** Beendet die Aufnahme und gibt sie her. Beim zweiten Antippen gibt es nichts mehr. */
+  async function beende(): Promise<Tondatei | undefined> {
     const a = aktuell.current;
     if (!a) return;
     a.halte('fertig');
+    // Ab hier wird sie gesendet, auch wenn jemand gleich den Chat verlässt.
+    aktuell.current = undefined;
     const blob = await a.ton;
+    setStand(undefined);
     if (!blob.size) {
-      verwirf();
       setFehler('Die Aufnahme ist leer. Nimm sie noch einmal auf.');
       return;
     }
     const dauer = Math.min(HOECHSTENS, Math.max(1, Math.round(a.dauer())));
-    return { id: a.id, ton: { blob, dauer, pegel: zuBalken(a.pegel) } };
+    return { blob, dauer, pegel: zuBalken(a.pegel) };
   }
 
   return { stand, fehler, starte, beende, verwirf, vergissFehler: () => setFehler('') };

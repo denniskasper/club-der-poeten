@@ -13,14 +13,8 @@ import { mitglied } from '@/domain/mitglieder';
 import type { Nachricht } from '@cdp/regeln/typen';
 import { FOTO_FEHLER, verkleinere, type Bilddatei } from '@/foto';
 import { Vorschau } from './Foto';
-import {
-  EMOJIS,
-  loescheFuerAlle,
-  loescheFuerMich,
-  reagiere,
-  sendeNachricht,
-  useZitierte,
-} from './nachrichten';
+import { EMOJIS, loescheFuerAlle, loescheFuerMich, reagiere, useZitierte } from './nachrichten';
+import { sendeNachricht } from './postausgang';
 import { Aufnahmeleiste, halteAlleAn } from './Sprache';
 import { useAufnahme } from './useAufnahme';
 import type { Chat } from './useChat';
@@ -295,7 +289,6 @@ export function Eingabe({
   const textfeld = useRef<HTMLTextAreaElement>(null);
   const bereit = !!text.trim() || !!foto;
   const aufnahme = useAufnahme();
-  const [sendetAufnahme, setSendetAufnahme] = useState(false);
   const mikrofon = useRef<HTMLButtonElement>(null);
   const nimmtAuf = !!aufnahme.stand;
   const nahmAuf = useRef(false);
@@ -314,63 +307,26 @@ export function Eingabe({
   }, [mikrofonAn, setNimmtAuf]);
   const hinweis = fehler || aufnahme.fehler || chat.fehler;
 
-  const [laeuft, setLaeuft] = useState(false);
-  const fotoLaeuft = laeuft && !!foto;
-  /** Was zuletzt nicht ankam. Vielleicht fehlte nur die Antwort, dann hat der Server es schon. */
-  const gescheitert = useRef<{
-    id: string;
-    text: string;
-    foto?: Bilddatei;
-    antwortAuf?: string;
-  }>(undefined);
-
-  async function abschicken() {
-    if (!bereit || laeuft || verkleinert) return;
-    const neu = text.trim();
+  function abschicken() {
+    if (!bereit || verkleinert) return;
     const antwortAuf = chat.antwortAuf?.id;
-    const alt = gescheitert.current;
-    const dasselbe = alt?.text === neu && alt.foto === foto && alt.antwortAuf === antwortAuf;
-    const id = dasselbe ? alt.id : crypto.randomUUID();
-    setLaeuft(true);
     setFehler('');
     aufnahme.vergissFehler();
     chat.vergissFehler();
     setText('');
     chat.setAntwortAuf(undefined);
     textfeld.current?.focus();
-    try {
-      await sendeNachricht(chat.ich, id, { text: neu, foto, antwortAuf });
-      gescheitert.current = undefined;
-      setFoto((f) => (f === foto ? undefined : f));
-    } catch {
-      gescheitert.current = { id, text: neu, foto, antwortAuf };
-      chat.setAntwortAuf((a) => a ?? antwortAuf);
-      // Inzwischen Getipptes bleibt darunter stehen.
-      setText((t) => [neu, t].filter(Boolean).join('\n'));
-      const was = foto ? 'Das Foto' : 'Die Nachricht';
-      setFehler(`${was} wurde nicht gesendet. Versuche es gleich noch einmal.`);
-    } finally {
-      setLaeuft(false);
-    }
+    setFoto(undefined);
+    sendeNachricht(chat.ich, { text: text.trim(), foto, antwortAuf });
   }
 
   async function sendeAufnahme() {
-    if (sendetAufnahme) return;
     const antwortAuf = chat.antwortAuf?.id;
-    setSendetAufnahme(true);
-    setFehler('');
+    const ton = await aufnahme.beende();
+    if (!ton) return;
     chat.vergissFehler();
-    try {
-      const fertig = await aufnahme.beende();
-      if (!fertig) return;
-      await sendeNachricht(chat.ich, fertig.id, { ton: fertig.ton, antwortAuf });
-      aufnahme.verwirf();
-      chat.setAntwortAuf((a) => (a === antwortAuf ? undefined : a));
-    } catch {
-      setFehler('Die Sprachnachricht wurde nicht gesendet. Versuche es gleich noch einmal.');
-    } finally {
-      setSendetAufnahme(false);
-    }
+    chat.setAntwortAuf(undefined);
+    sendeNachricht(chat.ich, { ton, antwortAuf });
   }
 
   function oeffne(auswahl: HTMLInputElement) {
@@ -402,7 +358,7 @@ export function Eingabe({
       data-entwurf={bereit || !!fotoKommt || !!chat.antwortAuf || undefined}
       onSubmit={(e) => {
         e.preventDefault();
-        void abschicken();
+        abschicken();
       }}
     >
       {chat.antwortAuf && (
@@ -427,7 +383,6 @@ export function Eingabe({
       {foto && (
         <Vorschau
           foto={foto}
-          sendet={laeuft}
           entferne={() => {
             setFoto(undefined);
             textfeld.current?.focus();
@@ -442,11 +397,7 @@ export function Eingabe({
       {aufnahme.stand && (
         <Aufnahmeleiste
           stand={aufnahme.stand}
-          sendet={sendetAufnahme}
-          verwirf={() => {
-            setFehler('');
-            aufnahme.verwirf();
-          }}
+          verwirf={aufnahme.verwirf}
           sende={sendeAufnahme}
           feld={feld}
           senden={senden}
@@ -462,7 +413,7 @@ export function Eingabe({
               type="button"
               className={`grid size-11 shrink-0 place-items-center pointer-fine:hidden ${knopf}`}
               aria-label="Foto aufnehmen"
-              disabled={laeuft || verkleinert}
+              disabled={verkleinert}
               onClick={() => oeffne(kamera.current!)}
             >
               <Camera size={22} />
@@ -471,7 +422,7 @@ export function Eingabe({
               type="button"
               className={`grid size-11 shrink-0 place-items-center ${knopf}`}
               aria-label="Foto auswählen"
-              disabled={laeuft || verkleinert}
+              disabled={verkleinert}
               onClick={() => oeffne(datei.current!)}
             >
               <ImagePlus size={22} />
@@ -503,7 +454,7 @@ export function Eingabe({
             const tastatur = matchMedia('(pointer: fine)').matches;
             if (e.key === 'Enter' && !e.shiftKey && tastatur && !e.nativeEvent.isComposing) {
               e.preventDefault();
-              void abschicken();
+              abschicken();
             }
           }}
         />
@@ -513,7 +464,7 @@ export function Eingabe({
             key="senden"
             type="submit"
             aria-label="Senden"
-            disabled={!bereit || fotoLaeuft || verkleinert}
+            disabled={!bereit || verkleinert}
             className={`grid h-11 min-w-11 shrink-0 place-items-center disabled:opacity-40 ${senden}`}
           >
             {sendenInhalt}

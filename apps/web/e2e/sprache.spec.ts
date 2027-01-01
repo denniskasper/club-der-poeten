@@ -44,8 +44,52 @@ const mikrofonAn = (page: Page) =>
     ),
   );
 
+/** Zählt, wie oft die App den Bildschirm wach halten wollte und wie oft sie es gerade tut. */
+const merkeBildschirm = (page: Page) =>
+  page.addInitScript(() => {
+    const bildschirm = { gefragt: 0, wach: 0 };
+    const request = async () => {
+      bildschirm.gefragt++;
+      bildschirm.wach++;
+      return { release: async () => void bildschirm.wach-- };
+    };
+    Object.assign(window, { bildschirm });
+    Object.defineProperty(navigator, 'wakeLock', { value: { request }, configurable: true });
+  });
+const bildschirm = (page: Page) =>
+  page.evaluate(
+    () => (window as unknown as { bildschirm: { gefragt: number; wach: number } }).bildschirm,
+  );
+const WACH = { gefragt: 1, wach: 1 };
+const FREI = { gefragt: 1, wach: 0 };
+
+const nichtGesendet = (page: Page) => verlauf(page).getByText('Nicht gesendet');
+const sendeErneut = (page: Page) => page.getByRole('button', { name: 'Erneut senden' }).click();
+/** Was auf dem Gerät noch auf das Senden wartet: Nachrichten und Aufnahmen. */
+const abgelegt = (page: Page) =>
+  page.evaluate(async () => {
+    const dateien = await new Promise<Uint8Array[]>((fertig, fehler) => {
+      const oeffnen = indexedDB.open('club-der-poeten-ungesendet', 1);
+      oeffnen.onupgradeneeded = () => oeffnen.result.createObjectStore('fotos');
+      oeffnen.onerror = () => fehler(oeffnen.error);
+      oeffnen.onsuccess = () => {
+        const anfrage = oeffnen.result.transaction('fotos').objectStore('fotos').getAll();
+        anfrage.onsuccess = () => {
+          oeffnen.result.close();
+          fertig(anfrage.result);
+        };
+      };
+    });
+    return {
+      nachrichten: Object.keys(localStorage).filter((n) => n.startsWith('ungesendet/')).length,
+      dateien: dateien.map((d) => String.fromCharCode(...d.slice(0, 2000))),
+    };
+  });
+const LEER = { nachrichten: 0, dateien: [] };
+
 async function oeffneChat(page: Page) {
   await merkeMikrofon(page);
+  await merkeBildschirm(page);
   await page.goto('/chat');
   await expect(verlauf(page)).toBeVisible();
   const aufbewahrt = page.getByRole('button', { name: 'Ich habe ihn aufbewahrt' });
@@ -63,6 +107,8 @@ async function sendeAufnahme(page: Page, bis?: string) {
   await nimmAuf(page, bis);
   await senden(page).click();
   await expect(angaben(page)).toHaveCount(vorher + 1);
+  // Erst wenn der Server sie hat, lässt sich das Menü öffnen.
+  await expect(angaben(page).last()).toBeEnabled();
 }
 
 /** Zu jeder Sprachnachricht, ob sie gerade läuft. */
@@ -101,6 +147,7 @@ test('eine Sprachnachricht kommt verschlüsselt an und lässt sich abspielen und
   );
   await sendeAufnahme(page, '0:03');
   expect(await mikrofonAn(page)).toEqual([false]);
+  await expect.poll(() => bildschirm(page)).toEqual(FREI);
   await expect(leiste(page)).toHaveCount(0);
   await expect(mikrofon(page)).toBeFocused();
 
@@ -174,6 +221,7 @@ test('ohne Text steht beim Textfeld ein Mikrofon, und eine Aufnahme lässt sich 
   await expect(textfeld(page)).toBeHidden();
   await expect(leiste(page)).toContainText('0:02');
   expect(await mikrofonAn(page)).toEqual([true]);
+  expect(await bildschirm(page)).toEqual(WACH);
   // Solange etwas aufgenommen ist, lädt keine neue Version die Seite neu.
   await expect(page.locator('[data-entwurf]')).toHaveCount(1);
   // Der Ton des Mikrofons schlägt aus.
@@ -192,6 +240,7 @@ test('ohne Text steht beim Textfeld ein Mikrofon, und eine Aufnahme lässt sich 
   await expect(mikrofon(page)).toBeFocused();
   await expect(textfeld(page)).toBeVisible();
   expect(await mikrofonAn(page)).toEqual([false]);
+  await expect.poll(() => bildschirm(page)).toEqual(FREI);
   await expect(angaben(page)).toHaveCount(0);
   expect(uploads).toBe(0);
 });
@@ -203,10 +252,12 @@ test('nach zwei Minuten endet die Aufnahme und lässt sich noch senden', async (
   await page.clock.fastForward(110_000);
   await expect(leiste(page)).toContainText('1:5');
   expect(await mikrofonAn(page)).toEqual([true]);
+  expect(await bildschirm(page)).toEqual(WACH);
   await page.clock.fastForward(10_000);
   await expect(page.getByText('Mehr als 2 Minuten gehen nicht.')).toBeVisible();
   await expect(leiste(page)).toContainText('2:0');
   expect(await mikrofonAn(page)).toEqual([false]);
+  await expect.poll(() => bildschirm(page)).toEqual(FREI);
   await senden(page).click();
   await expect(angaben(page)).toHaveAccessibleName('Sprachnachricht, 120 Sekunden');
   await expect(leiste(page)).toHaveCount(0);
@@ -222,6 +273,7 @@ test('wer den Chat verlässt, verwirft die Aufnahme, und das Mikrofon geht aus',
   await zumStart.click();
   await expect(verlauf(page)).toHaveCount(0);
   await expect.poll(() => mikrofonAn(page)).toEqual([false]);
+  await expect.poll(() => bildschirm(page)).toEqual(FREI);
   await zuChat.click();
   await expect(mikrofon(page)).toBeVisible();
   await expect(leiste(page)).toHaveCount(0);
@@ -241,6 +293,7 @@ test('wer den Chat verlässt, verwirft die Aufnahme, und das Mikrofon geht aus',
   await expect(verlauf(page)).toHaveCount(0);
   await page.evaluate(() => window.dispatchEvent(new Event('erlaubt')));
   await expect.poll(() => mikrofonAn(page)).toEqual([false, false]);
+  expect(await bildschirm(page)).toEqual(FREI);
 });
 
 test('liegt die App im Hintergrund, geht das Mikrofon aus, und das Bisherige bleibt', async ({
@@ -256,8 +309,44 @@ test('liegt die App im Hintergrund, geht das Mikrofon aus, und das Bisherige ble
   });
   await expect(page.getByText('Die Aufnahme wurde unterbrochen.')).toBeVisible();
   expect(await mikrofonAn(page)).toEqual([false]);
+  await expect.poll(() => bildschirm(page)).toEqual(FREI);
   await senden(page).click();
   await expect(angaben(page)).toHaveCount(1);
+});
+
+test('hält der Browser den Bildschirm nicht wach, läuft die Aufnahme trotzdem', async ({
+  page,
+}) => {
+  const fehler: Error[] = [];
+  page.on('pageerror', (f) => fehler.push(f));
+  await oeffneChat(page);
+  for (const wie of ['fehlt', 'lehnt ab'] as const) {
+    await page.evaluate((wie) => {
+      const request = () => Promise.reject(new DOMException('', 'NotAllowedError'));
+      const value = wie === 'fehlt' ? undefined : { request };
+      Object.defineProperty(navigator, 'wakeLock', { value, configurable: true });
+    }, wie);
+    await sendeAufnahme(page, '0:01');
+  }
+  await expect(page.getByRole('alert')).toHaveCount(0);
+
+  // Stimmt er erst zu, wenn die Aufnahme schon vorbei ist, bleibt der Bildschirm nicht an.
+  await page.evaluate(() => {
+    const frei = new Promise((fertig) => window.addEventListener('wach', fertig));
+    const { bildschirm } = window as unknown as { bildschirm: { gefragt: number; wach: number } };
+    const request = async () => {
+      await frei;
+      bildschirm.gefragt++;
+      bildschirm.wach++;
+      return { release: async () => void bildschirm.wach-- };
+    };
+    Object.defineProperty(navigator, 'wakeLock', { value: { request }, configurable: true });
+  });
+  await nimmAuf(page, '0:01');
+  await verwerfen(page).click();
+  await page.evaluate(() => window.dispatchEvent(new Event('wach')));
+  await expect.poll(() => bildschirm(page)).toEqual(FREI);
+  expect(fehler).toEqual([]);
 });
 
 test('es läuft immer nur eine Sprachnachricht, und beim Aufnehmen keine', async ({ page }) => {
@@ -327,35 +416,90 @@ test('es läuft immer nur eine Sprachnachricht, und beim Aufnehmen keine', async
   await expect.poll(() => laufende(page)).toEqual([true, false]);
 });
 
-test('scheitert das Senden, bleibt die Aufnahme da und kommt beim zweiten Mal nur einmal an', async ({
+test('eine nicht gesendete Sprachnachricht bleibt erhalten, kommt nur einmal an und zählt als ungelesen', async ({
   page,
+  browser,
+  server,
 }) => {
   await oeffneChat(page);
-  await page.route('**/api/dateien/*', (r) => r.abort());
+  const tarek = await neuesMitglied(page, browser, server, 'Tarek');
+  await tarek.goto('/');
+  const navigation = (p: Page, name: RegExp) =>
+    p.getByRole('navigation').getByRole('link', { name });
+
+  // Das Senden scheitert erst, wenn der Chat schon verlassen ist.
+  let brichAb = () => {};
+  const abbruch = new Promise<void>((fertig) => (brichAb = fertig));
+  await page.route('**/api/dateien/*', async (r) => {
+    await abbruch;
+    await r.abort();
+  });
   await nimmAuf(page);
-  await senden(page).click();
-  const fehler = page
-    .getByRole('alert')
-    .filter({ hasText: 'Sprachnachricht wurde nicht gesendet' });
-  await expect(fehler).toBeVisible();
-  await expect(leiste(page)).toContainText('0:02');
-  expect(await mikrofonAn(page)).toEqual([false]);
+  // Zweimal getippt ist trotzdem nur eine Nachricht.
+  await senden(page).dblclick();
+  await expect(leiste(page)).toHaveCount(0);
+  await expect(page.getByRole('status').getByText('Sprachnachricht wird gesendet')).toBeVisible();
+  await expect(angaben(page)).toHaveCount(1);
+  await expect(angaben(page)).toBeDisabled();
+  await navigation(page, /^Start/).click();
+  await expect(verlauf(page)).toHaveCount(0);
+  brichAb();
+  await navigation(page, /^Chat/).click();
+  await expect(nichtGesendet(page)).toBeVisible();
+
+  // Auf dem Gerät liegt sie nicht lesbar.
+  const liegt = await abgelegt(page);
+  expect(liegt.nachrichten).toBe(1);
+  expect(liegt.dateien).toHaveLength(1);
+  expect(liegt.dateien[0]!.length).toBeGreaterThan(1000);
+  for (const wort of ['webm', 'Opus']) expect(liegt.dateien[0]).not.toContain(wort);
+
+  // Auch nach dem Neuladen ist sie da und lässt sich anhören.
+  await page.reload();
+  await expect(nichtGesendet(page)).toBeVisible();
+  await expect(angaben(page)).toHaveAccessibleName(/, [23] Sekunden$/);
+  await abspielen(page).click();
+  await expect.poll(() => gespielt(page)).toBeGreaterThan(5);
   await page.unroute('**/api/dateien/*');
 
   // Jetzt kommt alles an, nur die Antwort des Servers geht verloren.
+  let gespeichert = 0;
+  await page.routeWebSocket('**/api/ws', () => {});
+  await page.reload();
+  await expect(nichtGesendet(page)).toBeVisible();
   await page.route('**/api/nachrichten', async (r) => {
-    if (r.request().method() !== 'POST') return r.fallback();
-    await r.fetch();
+    if (r.request().method() !== 'POST') return r.fulfill({ json: [] });
+    gespeichert = (await r.fetch()).status();
     await r.abort();
   });
-  await senden(page).click();
-  await expect(senden(page)).toBeEnabled();
-  await expect(fehler).toBeVisible();
+  await sendeErneut(page);
+  await expect.poll(() => gespeichert).toBe(201);
+  await expect(nichtGesendet(page)).toBeVisible();
   await page.unroute('**/api/nachrichten');
-  await senden(page).click();
-  await expect(leiste(page)).toHaveCount(0);
-  await expect(fehler).toHaveCount(0);
+  await sendeErneut(page);
+  await expect.poll(() => abgelegt(page)).toEqual(LEER);
+  await expect(nichtGesendet(page)).toHaveCount(0);
+  await page.reload();
   await expect(angaben(page)).toHaveCount(1);
+  await expect(angaben(page)).toBeEnabled();
+
+  await expect(navigation(tarek, /^Chat/)).toHaveAccessibleName('Chat, 1 ungelesen');
+  await navigation(tarek, /^Chat/).click();
+  await expect(verlauf(tarek).getByText('1 neue Nachricht')).toBeVisible();
+  await abspielen(tarek).click();
+  await expect.poll(() => gespielt(tarek)).toBeGreaterThan(5);
+  await tarek.context().close();
+});
+
+test('eine verworfene Sprachnachricht bleibt nicht auf dem Gerät liegen', async ({ page }) => {
+  await oeffneChat(page);
+  await page.route('**/api/dateien/*', (r) => r.abort());
+  await nimmAuf(page, '0:01');
+  await senden(page).click();
+  await expect(nichtGesendet(page)).toBeVisible();
+  await page.getByRole('button', { name: 'Verwerfen' }).click();
+  await expect(angaben(page)).toHaveCount(0);
+  await expect.poll(() => abgelegt(page)).toEqual(LEER);
 });
 
 test('auf eine Sprachnachricht lässt sich antworten, auch mit einer', async ({ page }) => {

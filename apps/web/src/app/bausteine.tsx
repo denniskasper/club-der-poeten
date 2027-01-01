@@ -8,7 +8,7 @@ import { antworte, legeFest, stimmeAb } from '@/domain/termine';
 import { Ablehnung } from '@/server/anfrage';
 import { SERVER_FEHLT } from '@/server/zugang';
 import { antwortVon, besterZeitraum, rueckmeldungen, zaehle } from '@cdp/regeln/termine';
-import type { Antwort, Mitglied, Stimme, Termin, Zeitraum } from '@cdp/regeln/typen';
+import type { Antwort, Ausgabe, Mitglied, Stimme, Termin, Zeitraum } from '@cdp/regeln/typen';
 import { useDarfFestlegen } from './heute';
 import { useIch } from './ich';
 
@@ -71,6 +71,10 @@ export function Kopf({ titel }: { titel: string }) {
     </header>
   );
 }
+
+/** Wofür das Geld war, soweit dieses Gerät es lesen kann. */
+export const Ausgabentitel = ({ ausgabe: a }: { ausgabe: Ausgabe }) =>
+  a.unlesbar ? <span className="font-normal text-soft italic">Titel nicht lesbar</span> : a.titel;
 
 /** Der eigene Weg zum Profil. Am Computer steht er in der Seitenleiste. */
 export function Profilbild() {
@@ -181,6 +185,27 @@ export const warumNicht = (grund: unknown) =>
     ? 'Hier hat sich gerade etwas geändert. Sieh dir den neuen Stand an.'
     : SERVER_FEHLT;
 
+/** Für Knöpfe, die etwas zum Server schicken: höchstens eins auf einmal, und mit dem Grund, wenn es nicht klappt. */
+export function useSenden() {
+  const [laeuft, setLaeuft] = useState(false);
+  const [fehler, setFehler] = useState('');
+  async function sende(tu: () => Promise<unknown>) {
+    if (laeuft) return false;
+    setLaeuft(true);
+    setFehler('');
+    try {
+      await tu();
+      return true;
+    } catch (grund) {
+      setFehler(warumNicht(grund));
+      return false;
+    } finally {
+      setLaeuft(false);
+    }
+  }
+  return { laeuft, fehler, sende };
+}
+
 /** Zeigt sofort, was gewählt ist, und nimmt es zurück, wenn es nicht ankommt. */
 function GesendeteWahl<T extends string>({
   sende,
@@ -226,7 +251,7 @@ export function Antwortknoepfe({ termin }: { termin: Termin }) {
     <GesendeteWahl<Antwort>
       name={`Antwort zu ${termin.titel}`}
       wert={antwortVon(termin, ich)}
-      sende={(antwort) => antworte(termin.id, antwort)}
+      sende={(antwort) => antworte(termin.id, antwort, termin.festgelegt)}
       misslungen="Deine Antwort ist nicht angekommen."
       optionen={[
         { wert: 'dabei', text: 'Dabei' },

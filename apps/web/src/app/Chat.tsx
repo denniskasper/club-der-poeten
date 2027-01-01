@@ -1,21 +1,30 @@
 import { Link } from '@tanstack/react-router';
-import { Wallet } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { CircleAlert, Wallet } from 'lucide-react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { Fotobild } from '@/chat/Foto';
 import { Abspieler } from '@/chat/Sprache';
 import { Aktionen, Eingabe, Reaktionen, Zitat } from '@/chat/teile';
-import { useNachrichten } from '@/chat/nachrichten';
+import { useNachrichten, type Verlauf } from '@/chat/nachrichten';
+import { sendeErneut, verwirf } from '@/chat/postausgang';
 import { useChat, type Chat as ChatStand } from '@/chat/useChat';
 import { uhrzeit, wannText } from '@cdp/regeln/datum';
 import { anteile, euroText } from '@cdp/regeln/geld';
 import { mitglied, useMitglieder } from '@/domain/mitglieder';
-import { useZustand } from '@/domain/store';
+import { useAusgaben } from '@/domain/ausgaben';
 import { useTermine } from '@/domain/termine';
 import { useZugriff } from '@/server/schluessel';
 import { SERVER_FEHLT } from '@/server/zugang';
 import { antwortVon, festgelegterZeitraum, hatOffeneAntwort } from '@cdp/regeln/termine';
 import type { Ausgabe, Nachricht, Termin } from '@cdp/regeln/typen';
-import { Abstimmung, Antwortknoepfe, Bild, farbeVon, Ort, Rueckmeldung } from './bausteine';
+import {
+  Abstimmung,
+  Antwortknoepfe,
+  Ausgabentitel,
+  Bild,
+  farbeVon,
+  Ort,
+  Rueckmeldung,
+} from './bausteine';
 import { IM_TERMIN, SICHTBAR } from './bereiche';
 import { useBreit } from './breit';
 import { SoBekommstDuDenCode } from './Geraet';
@@ -44,16 +53,46 @@ function Inhalt() {
   return zugriff.isError ? <Getrennt /> : null;
 }
 
+/**
+ * Karte und Termin laden getrennt, ebenso Zeile und Ausgabe. Beide zusammen zu zeigen, hält den
+ * Verlauf unten. Auf die Ausgaben wartet der Chat nicht, solange fehlen nur ihre Zeilen. Fehlt noch
+ * etwas, gilt nichts als gelesen, sonst wäre es auch das, was noch niemand sieht.
+ */
+function mitKarten(verlauf: Verlauf, termine: Termin[], ausgaben: Ausgabe[] = []) {
+  const ids = new Set([...termine, ...ausgaben].map((x) => x.id));
+  const da = verlauf.nachrichten.filter((n) => {
+    const id = n.terminId ?? n.ausgabeId;
+    return !id || n.geloescht || ids.has(id);
+  });
+  if (da.length === verlauf.nachrichten.length) return { verlauf, vollstaendig: true };
+  const ungelesen = { anzahl: 0, ab: null };
+  return { verlauf: { ...verlauf, nachrichten: da, ungelesen }, vollstaendig: false };
+}
+
 function Geladen() {
   const nachrichten = useNachrichten();
   const termine = useTermine();
-  if (nachrichten.data && termine.data) {
-    // Karte und Termin laden getrennt. Beide zusammen zu zeigen, hält den Verlauf unten.
-    const ids = new Set(termine.data.map((t) => t.id));
-    const da = nachrichten.data.filter((n) => !n.terminId || ids.has(n.terminId));
-    return <Gespraech nachrichten={da} termine={termine.data} />;
+  const ausgaben = useAusgaben();
+  const daten = useMemo(
+    () =>
+      nachrichten.data && termine.data && mitKarten(nachrichten.data, termine.data, ausgaben.data),
+    [nachrichten.data, termine.data, ausgaben.data],
+  );
+  if (daten && termine.data) {
+    const { isError, isFetching, isPaused } = nachrichten;
+    const frisch = daten.vollstaendig && !isFetching && !isPaused && !isError;
+    return (
+      <Gespraech
+        daten={daten.verlauf}
+        termine={termine.data}
+        ausgaben={ausgaben.data ?? []}
+        frisch={frisch}
+      />
+    );
   }
-  return nachrichten.isError || termine.isError ? <Getrennt /> : null;
+  return [nachrichten, termine].some((a) => !a.data && (a.isError || a.isPaused)) ? (
+    <Getrennt />
+  ) : null;
 }
 
 const Getrennt = () => (
@@ -90,12 +129,21 @@ function OhneZugang() {
   );
 }
 
-function Gespraech({ nachrichten, termine }: { nachrichten: Nachricht[]; termine: Termin[] }) {
+function Gespraech({
+  daten,
+  termine,
+  ausgaben,
+  frisch,
+}: {
+  daten: Verlauf;
+  termine: Termin[];
+  ausgaben: Ausgabe[];
+  frisch: boolean;
+}) {
   const ich = useIch();
-  const { ausgaben } = useZustand();
   // Kommt jemand Neues erst nach seiner Nachricht an, steht dann doch der Name da.
   useMitglieder();
-  const chat = useChat(ich, nachrichten);
+  const chat = useChat(ich, daten, frisch);
   return (
     <>
       <div
@@ -103,10 +151,21 @@ function Gespraech({ nachrichten, termine }: { nachrichten: Nachricht[]; termine
         role="log"
         aria-label="Chat"
         tabIndex={0}
-        className="verlauf px-4 pb-5 focus-visible:-outline-offset-2 lg:px-5"
+        className="verlauf px-4 pb-5 [overflow-anchor:none] focus-visible:-outline-offset-2 lg:px-5"
         onScroll={chat.beimScrollen}
       >
-        {!chat.eintraege.length && (
+        {chat.aeltere && (
+          <div className="grid h-13 place-items-center text-[15px] text-soft">
+            {chat.aeltere.stand === 'fehler' ? (
+              <button className="h-11 font-semibold text-accent" onClick={chat.aeltere.lade}>
+                Ältere Nachrichten laden
+              </button>
+            ) : (
+              chat.aeltere.stand && 'Ältere Nachrichten werden geladen …'
+            )}
+          </div>
+        )}
+        {!chat.eintraege.length && !chat.aeltere && (
           <p className="pt-7 text-center text-[17px] text-soft">
             Noch keine Nachrichten. Schreib die erste.
           </p>
@@ -122,7 +181,7 @@ function Gespraech({ nachrichten, termine }: { nachrichten: Nachricht[]; termine
             return (
               <p
                 key={e.id}
-                data-neu
+                data-neu={e.weiterOben ? undefined : ''}
                 className="mt-6 flex items-center gap-3 text-[15px] font-semibold text-accent before:h-px before:flex-1 before:bg-accent after:h-px after:flex-1 after:bg-accent"
               >
                 {e.text}
@@ -172,7 +231,7 @@ function Gespraech({ nachrichten, termine }: { nachrichten: Nachricht[]; termine
                   </p>
                 )}
                 <div
-                  className={`max-w-full overflow-hidden rounded-[18px] ${eigene ? 'bg-eigene' : 'bg-surface'} ${e.anfang ? (eigene ? 'rounded-tr-md' : 'rounded-tl-md') : ''}`}
+                  className={`max-w-full overflow-hidden rounded-[18px] ${e.ungesendet === 'unterwegs' ? 'opacity-60' : ''} ${eigene ? 'bg-eigene' : 'bg-surface'} ${e.anfang ? (eigene ? 'rounded-tr-md' : 'rounded-tl-md') : ''}`}
                 >
                   <Zitat
                     chat={chat}
@@ -182,12 +241,14 @@ function Gespraech({ nachrichten, termine }: { nachrichten: Nachricht[]; termine
                   {n.sprache ? (
                     <Abspieler
                       sprache={n.sprache}
+                      inhalt={e.datei}
                       gesperrt={chat.nimmtAuf}
+                      fest={!!e.ungesendet}
                       offen={chat.aktiv === n.id}
                       umschalten={() => chat.umschalten(n.id)}
                     />
                   ) : (
-                    <Blase chat={chat} n={n}>
+                    <Blase chat={chat} n={n} fest={!!e.ungesendet}>
                       {n.geloescht && (
                         <span className="block px-4 py-2.5 text-soft italic">
                           {eigene
@@ -200,7 +261,9 @@ function Gespraech({ nachrichten, termine }: { nachrichten: Nachricht[]; termine
                           Dieses Gerät kann diese Nachricht nicht lesen
                         </span>
                       )}
-                      {n.foto && <Fotobild foto={n.foto} name={`Foto von ${m.name}`} />}
+                      {n.foto && (
+                        <Fotobild foto={n.foto} inhalt={e.datei} name={`Foto von ${m.name}`} />
+                      )}
                       {n.text && (
                         // Unter einem Foto wird der Text nie breiter als das Foto.
                         <span
@@ -212,6 +275,15 @@ function Gespraech({ nachrichten, termine }: { nachrichten: Nachricht[]; termine
                     </Blase>
                   )}
                 </div>
+                {e.ungesendet === 'unterwegs' &&
+                  (n.foto || n.sprache ? (
+                    <p role="status" className="px-1 pt-1 text-sm text-soft">
+                      {n.foto ? 'Foto' : 'Sprachnachricht'} wird gesendet …
+                    </p>
+                  ) : (
+                    <span className="sr-only">Wird gesendet</span>
+                  ))}
+                {e.ungesendet === 'gescheitert' && <NichtGesendet id={n.id} />}
                 <Reaktionen
                   chat={chat}
                   n={n}
@@ -240,13 +312,43 @@ function Gespraech({ nachrichten, termine }: { nachrichten: Nachricht[]; termine
   );
 }
 
-/** Antippen öffnet die Aktionen. */
-function Blase({ chat, n, children }: { chat: ChatStand; n: Nachricht; children: ReactNode }) {
+function NichtGesendet({ id }: { id: string }) {
   return (
+    <p className="flex w-max max-w-[calc(100vw-2rem)] flex-wrap items-center justify-end gap-x-3 px-1 text-sm">
+      <span className="flex items-center gap-1.5 font-semibold text-aufnahme">
+        <CircleAlert size={16} aria-hidden />
+        Nicht gesendet
+      </span>
+      <button className="h-11 font-semibold text-accent" onClick={() => sendeErneut(id)}>
+        Erneut senden
+      </button>
+      <button className="h-11 text-soft" onClick={() => verwirf(id)}>
+        Verwerfen
+      </button>
+    </p>
+  );
+}
+
+/** Antippen öffnet die Aktionen. */
+function Blase({
+  chat,
+  n,
+  fest,
+  children,
+}: {
+  chat: ChatStand;
+  n: Nachricht;
+  /** Noch nicht gesendet, dann gibt es darauf auch keine Aktionen. */
+  fest: boolean;
+  children: ReactNode;
+}) {
+  return (
+    // Immer derselbe Knopf. Sonst verschwände ein Foto kurz, sobald es gesendet ist.
     <button
-      className="block w-full text-left hover:bg-tint/8 focus-visible:-outline-offset-2"
-      aria-haspopup="dialog"
-      aria-expanded={chat.aktiv === n.id}
+      className="block w-full text-left focus-visible:-outline-offset-2 enabled:hover:bg-tint/8"
+      disabled={fest}
+      aria-haspopup={fest ? undefined : 'dialog'}
+      aria-expanded={fest ? undefined : chat.aktiv === n.id}
       onClick={() => chat.umschalten(n.id)}
     >
       {children}
@@ -257,7 +359,7 @@ function Blase({ chat, n, children }: { chat: ChatStand; n: Nachricht; children:
 function Ausgabezeile({ ausgabe: a }: { ausgabe?: Ausgabe }) {
   const ich = useIch();
   if (!a) return <p className="text-center text-[15px] text-soft">Ausgabe gelöscht</p>;
-  const meins = a.bezahltVon !== ich && anteile(a).find((t) => t.id === ich);
+  const meins = anteile(a).find((t) => t.id === ich);
   return (
     <Link
       to="/geld"
@@ -266,7 +368,8 @@ function Ausgabezeile({ ausgabe: a }: { ausgabe?: Ausgabe }) {
       <Wallet size={20} className="shrink-0 text-accent" />
       <span className="min-w-0 wrap-anywhere">
         {a.bezahltVon === ich ? 'Du hast' : `${mitglied(a.bezahltVon).name} hat`}{' '}
-        <span className="font-semibold">{euroText(a.betrag)}</span> bezahlt: {a.titel}
+        <span className="font-semibold">{euroText(a.betrag)}</span> bezahlt:{' '}
+        <Ausgabentitel ausgabe={a} />
         {meins && (
           <span className="block text-[15px] text-soft">Dein Anteil: {euroText(meins.betrag)}</span>
         )}

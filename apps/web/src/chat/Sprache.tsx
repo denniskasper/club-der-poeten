@@ -35,12 +35,18 @@ export function halteAlleAn() {
 /** Der runde Knopf spielt ab, der Rest öffnet wie bei jeder Nachricht das Menü. */
 export function Abspieler({
   sprache,
+  inhalt,
   gesperrt,
+  fest,
   offen,
   umschalten,
 }: {
   sprache: Sprachinhalt;
+  /** Gesetzt, solange sie nur auf diesem Gerät liegt. */
+  inhalt?: Blob;
   gesperrt: boolean;
+  /** Noch nicht gesendet, dann gibt es darauf auch keine Aktionen. */
+  fest: boolean;
   offen: boolean;
   umschalten: () => void;
 }) {
@@ -53,8 +59,8 @@ export function Abspieler({
   const { datei, dauer, pegel } = sprache;
   // Schon vor dem Antippen geladen: Das iPhone spielt nur ab, was direkt danach beginnt.
   const [platz, nah] = useNah<HTMLDivElement>();
-  const { data, isError, failureCount } = useDatei(datei, nah);
-  const src = useAdresse(data);
+  const { data, isError, failureCount } = useDatei(datei, nah && !inhalt);
+  const src = useAdresse(inhalt ?? data);
   const laedt = wartet && !src && !isError;
 
   async function spiele() {
@@ -113,10 +119,11 @@ export function Abspieler({
         </button>
         <button
           type="button"
-          aria-haspopup="dialog"
-          aria-expanded={offen}
+          disabled={fest}
+          aria-haspopup={fest ? undefined : 'dialog'}
+          aria-expanded={fest ? undefined : offen}
           aria-label={`Sprachnachricht, ${dauer} ${dauer === 1 ? 'Sekunde' : 'Sekunden'}`}
-          className="flex h-15 min-w-0 flex-1 items-center gap-3 pr-4 pl-3 hover:bg-tint/8"
+          className="flex h-15 min-w-0 flex-1 items-center gap-3 pr-4 pl-3 enabled:hover:bg-tint/8"
           onClick={umschalten}
         >
           <Balken pegel={pegel} anteil={stelle / dauer} />
@@ -148,14 +155,12 @@ export function Abspieler({
 /** Ersetzt beim Aufnehmen das Textfeld. */
 export function Aufnahmeleiste({
   stand,
-  sendet,
   verwirf,
   sende,
   feld,
   senden,
 }: {
   stand: Aufnahmestand;
-  sendet: boolean;
   verwirf: () => void;
   sende: () => void;
   feld: string;
@@ -170,19 +175,16 @@ export function Aufnahmeleiste({
   return (
     <div data-entwurf>
       <p role="status" className="text-[15px] not-empty:pb-2">
-        {sendet
-          ? 'Sprachnachricht wird gesendet …'
-          : stand.ende === 'voll'
-            ? `Mehr als ${HOECHSTENS / 60} Minuten gehen nicht. Schick die Aufnahme ab oder lösche sie.`
-            : stand.ende === 'unterbrochen' &&
-              'Die Aufnahme wurde unterbrochen. Schick sie ab oder lösche sie.'}
+        {stand.ende === 'voll'
+          ? `Mehr als ${HOECHSTENS / 60} Minuten gehen nicht. Schick die Aufnahme ab oder lösche sie.`
+          : stand.ende === 'unterbrochen' &&
+            'Die Aufnahme wurde unterbrochen. Schick sie ab oder lösche sie.'}
       </p>
       <div className="flex items-center gap-2">
         <button
           type="button"
           aria-label="Aufnahme löschen"
-          disabled={sendet}
-          className="grid size-11 shrink-0 place-items-center rounded-full text-soft disabled:opacity-40"
+          className="grid size-11 shrink-0 place-items-center rounded-full text-soft"
           onClick={verwirf}
         >
           <Trash2 size={22} />
@@ -203,8 +205,7 @@ export function Aufnahmeleiste({
         <button
           type="button"
           aria-label="Sprachnachricht senden"
-          disabled={sendet}
-          className={`grid size-11 shrink-0 place-items-center disabled:opacity-40 ${senden}`}
+          className={`grid size-11 shrink-0 place-items-center ${senden}`}
           onClick={sende}
         >
           <ArrowUp size={20} />

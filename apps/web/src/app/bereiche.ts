@@ -12,7 +12,7 @@ export const SICHTBAR: Record<Bereich, boolean> = {
   chat: true,
 
   // Geld und „Ausgabe eintragen“
-  geld: false,
+  geld: true,
 
   // Profil und „Leute einladen“
   profil: true,
@@ -24,6 +24,15 @@ export const SICHTBAR: Record<Bereich, boolean> = {
 /** Was Termine schon können. Auch hier folgt der Rest dem Prototyp. */
 export const IM_TERMIN: Record<'kommentare', boolean> = {
   kommentare: true,
+};
+
+/** Was unter „Geld“ schon geht. Auch hier folgt der Rest dem Prototyp. */
+export const IM_GELD: Record<'belege' | 'nachweise' | 'imChat', boolean> = {
+  belege: false,
+  // Ein Bild, wenn der Zahler noch einmal fragt
+  nachweise: false,
+  // Nach dem zweiten Widerspruch in den Chat stellen
+  imChat: false,
 };
 
 /** Was der Chat neben Texten kann. */

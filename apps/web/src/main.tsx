@@ -9,6 +9,7 @@ import {
 import { QueryClientProvider } from '@tanstack/react-query';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
+import { Aendern } from './app/Aendern';
 import { AusgabeNeu } from './app/AusgabeNeu';
 import { SICHTBAR } from './app/bereiche';
 import { Chat } from './app/Chat';
@@ -44,6 +45,14 @@ const termin = createRoute({
     return <TerminSeite id={termin.useParams().id} />;
   },
 });
+const aendern = createRoute({
+  getParentRoute: () => wurzel,
+  path: '/termin/$id/aendern',
+  beforeLoad: nurWenn('termine'),
+  component: function TerminAendern() {
+    return <Aendern id={aendern.useParams().id} />;
+  },
+});
 const ausgabe = createRoute({
   getParentRoute: () => wurzel,
   path: '/ausgabe',
@@ -68,6 +77,7 @@ const router = createRouter({
       component: Chat,
     }),
     termin,
+    aendern,
     ausgabe,
     createRoute({
       getParentRoute: () => wurzel,
