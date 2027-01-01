@@ -1,13 +1,7 @@
 import { ChevronLeft, ChevronRight, Plus, X } from 'lucide-react';
 import { useState } from 'react';
 import { lies, monatText, tagIso, verlaufTagText, zeitraumText } from '@cdp/regeln/datum';
-import { sortiert, tippeAn, type Eingabe, type Modus } from '@cdp/regeln/kalender';
-
-/** Jede Viertelstunde von 08:00 bis 23:45, nachts trifft sich niemand. */
-const UHRZEITEN = Array.from({ length: 16 * 4 }, (_, i) => {
-  const stunde = String(8 + Math.floor(i / 4)).padStart(2, '0');
-  return `${stunde}:${String((i % 4) * 15).padStart(2, '0')}`;
-});
+import { sortiert, tippeAn, UHRZEITEN, type Eingabe, type Modus } from '@cdp/regeln/kalender';
 
 export function Datumswahl({
   modus,

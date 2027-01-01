@@ -59,8 +59,9 @@ async function alsNachricht(
   schluessel: Gruppenschluessel[],
   gesendet: GesendeteNachricht,
 ): Promise<Nachricht> {
-  const { id, von, zeit, inhalt, antwortAuf, versteckt } = gesendet;
+  const { id, von, zeit, inhalt, antwortAuf, terminId, versteckt } = gesendet;
   const n = { id, von, zeit: zeitIso(new Date(zeit)), reaktionen: {} };
+  if (terminId) return { ...n, terminId };
   if (!inhalt) {
     // Gelöschtes bleibt auch nicht im Speicher dieses Geräts.
     for (const stelle of gelesen.keys())

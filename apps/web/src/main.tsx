@@ -9,7 +9,6 @@ import {
 import { QueryClientProvider } from '@tanstack/react-query';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { Anfang } from './app/Anfang';
 import { AusgabeNeu } from './app/AusgabeNeu';
 import { SICHTBAR } from './app/bereiche';
 import { Chat } from './app/Chat';
@@ -60,7 +59,7 @@ const router = createRouter({
     createRoute({
       getParentRoute: () => wurzel,
       path: '/',
-      component: SICHTBAR.termine ? Start : Anfang,
+      component: Start,
     }),
     createRoute({
       getParentRoute: () => wurzel,

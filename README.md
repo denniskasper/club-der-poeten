@@ -50,6 +50,11 @@ Was der Server nach `nurMitglieder` einhängt, ist nur mit Sitzung erreichbar, u
 sagt, wer fragt. In Servertests legt `mitglied('Merle')` ein angemeldetes Mitglied an. In Playwright
 ist `page` als Merle angemeldet.
 
+Ein Termin steht mit einer eigenen Zeile in `nachrichten` im Chat. Sie trägt statt eines
+verschlüsselten Inhalts nur die Kennung des Termins, und die Terminkarte zeigt immer dessen aktuellen
+Stand. In Playwright holt `neuesMitglied(…)` aus `e2e/gruppe.ts` weitere Mitglieder dazu, deren Gerät
+den Chat schon lesen kann.
+
 Den Service Worker gibt es nur in der gebauten App, nicht mit `pnpm dev`. Er speichert allein die
 Dateien der App, nie eine Antwort des Servers. Für eine neue Version lädt die Seite von selbst
 neu, beim Verlassen der App oder beim Wechsel der Seite, aber nur, wenn nichts offen ist. Was beim

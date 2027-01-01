@@ -1,7 +1,8 @@
 import { devices, type Page } from '@playwright/test';
 import { expect, GAST, test } from './hilfe';
 
-const drin = (page: Page) => page.getByRole('heading', { name: 'Der Server ist erreichbar.' });
+const drin = (page: Page) =>
+  page.getByRole('heading', { name: 'Nichts geplant. Leg das nächste Treffen an.' });
 
 /** Danach öffnet der Service Worker die App auch ohne Netz. */
 async function oeffne(page: Page, pfad = '/') {

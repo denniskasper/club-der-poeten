@@ -39,6 +39,7 @@ export function chat({ db, uhr, aenderungen }: Dienste) {
         antwortAuf: tabelle.antwortAuf,
         version: tabelle.version,
         daten: tabelle.daten,
+        termin: tabelle.termin,
         reaktionen: sql<GesendeteReaktion[]>`(
           SELECT coalesce(json_agg(json_build_object('von', r.von, 'inhalt',
             json_build_object('version', r.version, 'daten', r.daten))
@@ -56,6 +57,7 @@ export function chat({ db, uhr, aenderungen }: Dienste) {
     return {
       ...rest,
       ...(version && daten && { inhalt: { version, daten } }),
+      ...(n.termin && { terminId: n.termin }),
       ...(n.antwortAuf && { antwortAuf: n.antwortAuf }),
       reaktionen: n.reaktionen,
     };
@@ -107,6 +109,7 @@ export function chat({ db, uhr, aenderungen }: Dienste) {
       // Gesperrt, damit nicht gleichzeitig jemand die Nachricht löscht.
       const [n] = await tx.select().from(tabelle).where(eq(tabelle.id, nachricht)).for('share');
       if (!n) return 'unbekannt';
+      if (n.termin) return 'termin';
       if (!n.daten) return 'geloescht';
       await tx
         .insert(reaktionen)
@@ -115,6 +118,8 @@ export function chat({ db, uhr, aenderungen }: Dienste) {
       return 'gespeichert';
     });
     if (stand === 'unbekannt') return unbekannt(res);
+    if (stand === 'termin')
+      return void res.status(409).json({ fehler: 'Auf eine Terminkarte reagiert niemand' });
     if (stand === 'geloescht')
       return void res.status(409).json({ fehler: 'Diese Nachricht ist gelöscht' });
     aenderungen.melde('chat');
@@ -138,6 +143,9 @@ export function chat({ db, uhr, aenderungen }: Dienste) {
     if (!n) return unbekannt(res);
     if (n.von !== sitzung(res).ich.id)
       return void res.status(403).json({ fehler: 'Das ist nicht deine Nachricht' });
+    // Die Karte gehört zum Termin. Den sagt man ab.
+    if (n.termin)
+      return void res.status(409).json({ fehler: 'Eine Terminkarte lässt sich nicht löschen' });
     await db.transaction(async (tx) => {
       const leer = { version: null, daten: null, antwortAuf: null };
       await tx.update(tabelle).set(leer).where(eq(tabelle.id, id));

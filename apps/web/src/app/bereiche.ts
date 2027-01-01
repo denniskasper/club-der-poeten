@@ -6,7 +6,7 @@ type Bereich = 'termine' | 'chat' | 'geld' | 'profil' | 'geraet';
  */
 export const SICHTBAR: Record<Bereich, boolean> = {
   // Start mit Terminen, Terminseite und „Termin anlegen“
-  termine: false,
+  termine: true,
 
   // Chat
   chat: true,
@@ -19,6 +19,14 @@ export const SICHTBAR: Record<Bereich, boolean> = {
 
   // „Gerät hinzufügen“ und Wiederherstellungscode
   geraet: true,
+};
+
+/** Was Termine schon können. Auch hier folgt der Rest dem Prototyp. */
+export const IM_TERMIN: Record<'ausflug' | 'abstimmen' | 'kommentare', boolean> = {
+  ausflug: false,
+  // Ein Treffen mit mehreren Daten zur Wahl
+  abstimmen: false,
+  kommentare: false,
 };
 
 /** Was der Chat schon kann. Der Rest folgt dem Prototyp, ist aber noch nicht mit dem Server verbunden. */

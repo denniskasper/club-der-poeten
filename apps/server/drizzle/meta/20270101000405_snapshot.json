@@ -1,9 +1,75 @@
 {
-  "id": "68ba2c63-4876-47cc-be5c-fd31959be124",
-  "prevId": "9b7d72a7-a049-4dd8-903d-75ae1dda7fa4",
+  "id": "ed46fcfa-1824-425f-aaee-084d90081619",
+  "prevId": "23bb7ebb-a40c-42dc-a065-e90cb6dec326",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
+    "public.antworten": {
+      "name": "antworten",
+      "schema": "",
+      "columns": {
+        "termin": {
+          "name": "termin",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "mitglied": {
+          "name": "mitglied",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "antwort": {
+          "name": "antwort",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "antworten_termin_termine_id_fk": {
+          "name": "antworten_termin_termine_id_fk",
+          "tableFrom": "antworten",
+          "tableTo": "termine",
+          "columnsFrom": [
+            "termin"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "antworten_mitglied_mitglieder_id_fk": {
+          "name": "antworten_mitglied_mitglieder_id_fk",
+          "tableFrom": "antworten",
+          "tableTo": "mitglieder",
+          "columnsFrom": [
+            "mitglied"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "antworten_termin_mitglied_pk": {
+          "name": "antworten_termin_mitglied_pk",
+          "columns": [
+            "termin",
+            "mitglied"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.codes": {
       "name": "codes",
       "schema": "",
@@ -249,6 +315,12 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
+        },
+        "termin": {
+          "name": "termin",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {},
@@ -288,6 +360,19 @@
           ],
           "columnsTo": [
             "version"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "nachrichten_termin_termine_id_fk": {
+          "name": "nachrichten_termin_termine_id_fk",
+          "tableFrom": "nachrichten",
+          "tableTo": "termine",
+          "columnsFrom": [
+            "termin"
+          ],
+          "columnsTo": [
+            "id"
           ],
           "onDelete": "no action",
           "onUpdate": "no action"
@@ -511,6 +596,87 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.termine": {
+      "name": "termine",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "art": {
+          "name": "art",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "titel": {
+          "name": "titel",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "ort": {
+          "name": "ort",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "kartenlink": {
+          "name": "kartenlink",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "notiz": {
+          "name": "notiz",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "organisator": {
+          "name": "organisator",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "angelegt_am": {
+          "name": "angelegt_am",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "abgesagt_am": {
+          "name": "abgesagt_am",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "termine_organisator_mitglieder_id_fk": {
+          "name": "termine_organisator_mitglieder_id_fk",
+          "tableFrom": "termine",
+          "tableTo": "mitglieder",
+          "columnsFrom": [
+            "organisator"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.versteckte_nachrichten": {
       "name": "versteckte_nachrichten",
       "schema": "",
@@ -630,6 +796,88 @@
           ],
           "columnsTo": [
             "version"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.zeitraeume": {
+      "name": "zeitraeume",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "termin": {
+          "name": "termin",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "von": {
+          "name": "von",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "bis": {
+          "name": "bis",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "uhrzeit": {
+          "name": "uhrzeit",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "festgelegt": {
+          "name": "festgelegt",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        }
+      },
+      "indexes": {
+        "zeitraeume_ein_festgelegter": {
+          "name": "zeitraeume_ein_festgelegter",
+          "columns": [
+            {
+              "expression": "termin",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"zeitraeume\".\"festgelegt\"",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "zeitraeume_termin_termine_id_fk": {
+          "name": "zeitraeume_termin_termine_id_fk",
+          "tableFrom": "zeitraeume",
+          "tableTo": "termine",
+          "columnsFrom": [
+            "termin"
+          ],
+          "columnsTo": [
+            "id"
           ],
           "onDelete": "no action",
           "onUpdate": "no action"
