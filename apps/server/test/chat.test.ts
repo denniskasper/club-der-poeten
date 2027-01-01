@@ -2,11 +2,14 @@ import { randomUUID } from 'node:crypto';
 import { connect, createServer, type AddressInfo } from 'node:net';
 import { once } from 'node:events';
 import {
+  alsReaktion,
   stelleAmTermin,
+  stelleDerReaktion,
   stelleImChat,
   type GesendeteNachricht,
   type Ich,
   type Nachrichteninhalt,
+  type Reaktionsinhalt,
 } from '@cdp/regeln/schnittstelle';
 import {
   entschluessle,
@@ -24,11 +27,29 @@ const melde = (client: Client, { version, kennung }: Gruppenschluessel) =>
   client.sende('POST', '/api/schluessel', { version, kennung });
 
 /** Verschlüsselt und sendet wie die App. */
-async function schreibe(client: Client, schluessel: Gruppenschluessel, text: string) {
+async function schreibe(
+  client: Client,
+  schluessel: Gruppenschluessel,
+  text: string,
+  antwortAuf?: string,
+) {
   const id = randomUUID();
   const ich = await json<Ich>(client.hole('/api/ich'));
-  const inhalt = await verschluessle(schluessel, stelleImChat(id, ich.id), { text });
-  return client.sende('POST', '/api/nachrichten', { id, inhalt });
+  const inhalt = await verschluessle(schluessel, stelleImChat(id, ich.id, antwortAuf), { text });
+  return client.sende('POST', '/api/nachrichten', { id, inhalt, antwortAuf });
+}
+
+/** Verschlüsselt und reagiert wie die App. Es gelten danach genau diese Emojis. */
+async function reagiere(
+  client: Client,
+  schluessel: Gruppenschluessel,
+  nachricht: string,
+  emojis: string[],
+) {
+  const ich = await json<Ich>(client.hole('/api/ich'));
+  const stelle = stelleDerReaktion(nachricht, ich.id);
+  const inhalt = await verschluessle(schluessel, stelle, alsReaktion(emojis));
+  return client.sende('PUT', `/api/nachrichten/${nachricht}/reaktion`, { inhalt });
 }
 
 /** Merle ist das erste Mitglied, und ihr Gerät hat den Schlüssel schon angemeldet. */
@@ -161,7 +182,10 @@ it('bekommt weder Text noch Schlüssel zu sehen: nicht in der Leitung, in Adress
 
   const text = 'Geheimtreffen am Leuchtturm';
   expect((await melde(ueberLeitung, schluessel)).status).toBe(204);
-  expect((await schreibe(ueberLeitung, schluessel, text)).status).toBe(201);
+  const gesendet = await schreibe(ueberLeitung, schluessel, text);
+  expect(gesendet.status).toBe(201);
+  const { id } = await json<GesendeteNachricht>(Promise.resolve(gesendet));
+  expect((await reagiere(ueberLeitung, schluessel, id, ['😮'])).status).toBe(204);
   const termin = randomUUID();
   const treffen = { id: termin, titel: 'Zelten', tag: '2031-05-10', uhrzeit: '18:00' };
   expect((await merle.sende('POST', '/api/termine', treffen)).status).toBe(201);
@@ -198,23 +222,152 @@ it('bekommt weder Text noch Schlüssel zu sehen: nicht in der Leitung, in Adress
     datenbank: gespeichert.join('\n'),
     protokoll: protokoll.join('\n'),
   };
-  // Die Probe greift: Verschlüsselt ist beides überall angekommen, und es gab ein Protokoll.
+  // Die Probe greift: Verschlüsselt ist alles überall angekommen, und es gab ein Protokoll.
   const verschluesselt = [...angekommen.matchAll(/"daten":"([\w-]+)"/g)];
-  expect(verschluesselt).toHaveLength(2);
+  expect(verschluesselt).toHaveLength(3);
   for (const [, daten] of verschluesselt) expect(gesehen.datenbank).toContain(daten);
   expect(gesehen.protokoll).toContain('42P01');
   expect(gesehen.protokoll).toMatch(/chat\.ts:\d+/);
   expect(gesehen.protokoll).toMatch(/kommentare\.ts:\d+/);
 
   const bytes = Buffer.from(schluessel.geheimnis, 'base64url');
-  const verraeter = [text, 'Leuchtturm', kommentar, 'Ahornbaum', schluessel.geheimnis].flatMap(
-    (wort) => [
-      wort,
-      Buffer.from(wort).toString('base64url').slice(0, -2),
-      Buffer.from(wort).toString('hex'),
-    ],
-  );
+  const verraeter = [
+    text,
+    'Leuchtturm',
+    '😮',
+    kommentar,
+    'Ahornbaum',
+    schluessel.geheimnis,
+  ].flatMap((wort) => [
+    wort,
+    Buffer.from(wort).toString('latin1'),
+    Buffer.from(wort).toString('base64url').slice(0, -2),
+    Buffer.from(wort).toString('hex'),
+  ]);
   verraeter.push(bytes.toString('hex'), bytes.toString('base64'), bytes.toString('latin1'));
   for (const [wo, inhalt] of Object.entries(gesehen))
     for (const wort of verraeter) expect(inhalt.includes(wort), `${wo}: ${wort}`).toBe(false);
+});
+
+it('sagt, worauf eine Nachricht antwortet, und gibt auch eine einzelne heraus', async () => {
+  const { merle, tarek, schluessel, hole } = await gruppe();
+  const frage = await json<GesendeteNachricht>(schreibe(merle, schluessel, 'Wer kommt mit?'));
+  expect(frage).not.toHaveProperty('antwortAuf');
+  expect((await schreibe(tarek, schluessel, 'Ich!', frage.id)).status).toBe(201);
+  expect(await verlauf(merle)).toMatchObject([{ id: frage.id }, { antwortAuf: frage.id }]);
+  expect(await json(tarek.hole(`/api/nachrichten/${frage.id}`))).toEqual(frage);
+
+  expect((await hole(`/api/nachrichten/${frage.id}`)).status).toBe(401);
+  expect((await tarek.hole(`/api/nachrichten/${randomUUID()}`)).status).toBe(404);
+  expect((await tarek.hole('/api/nachrichten/keine-id')).status).toBe(400);
+  expect((await schreibe(tarek, schluessel, 'Worauf?', randomUUID())).status).toBe(409);
+  expect(await verlauf(merle)).toHaveLength(2);
+});
+
+it('gibt Reaktionen verschlüsselt an alle weiter, bis das Mitglied sie zurücknimmt', async () => {
+  const { merle, tarek, schluessel, hole, sende } = await gruppe();
+  const { id } = await json<GesendeteNachricht>(schreibe(merle, schluessel, 'Wer kommt mit?'));
+  const { id: vonTarek } = await json<Ich>(tarek.hole('/api/ich'));
+  const pfad = `/api/nachrichten/${id}/reaktion`;
+  const gelesen = async () => {
+    const [n] = await verlauf(merle);
+    return Promise.all(
+      n!.reaktionen.map(async ({ von, inhalt }) => {
+        const stelle = stelleDerReaktion(id, von);
+        return { von, ...(await entschluessle<Reaktionsinhalt>(schluessel, stelle, inhalt)) };
+      }),
+    );
+  };
+
+  const naechste = await merle.hoereZu();
+  expect((await reagiere(tarek, schluessel, id, ['👍'])).status).toBe(204);
+  expect(await naechste()).toEqual({ art: 'aenderung', bereich: 'chat' });
+  expect(await gelesen()).toMatchObject([{ von: vonTarek, emojis: ['👍'] }]);
+
+  // Eine Reaktion ersetzt nur die eigene, nie die eines anderen Mitglieds.
+  await reagiere(merle, schluessel, id, ['🎉']);
+  await reagiere(tarek, schluessel, id, ['👍', '❤️']);
+  // Wer länger dabei ist, steht vorn.
+  expect(await gelesen()).toMatchObject([
+    { emojis: ['🎉'] },
+    { von: vonTarek, emojis: ['👍', '❤️'] },
+  ]);
+  // Auch an der Länge ist nicht zu erkennen, womit jemand reagiert.
+  const [n] = await verlauf(merle);
+  expect(new Set(n!.reaktionen.map((r) => r.inhalt.daten.length)).size).toBe(1);
+
+  expect((await tarek.sende('DELETE', pfad)).status).toBe(204);
+  expect(await naechste()).toEqual({ art: 'aenderung', bereich: 'chat' });
+  expect(await gelesen()).toMatchObject([{ emojis: ['🎉'] }]);
+
+  const inhalt = await verschluessle(schluessel, 'x', {});
+  expect((await sende('PUT', pfad, { inhalt })).status).toBe(401);
+  expect((await sende('DELETE', pfad)).status).toBe(401);
+  expect((await hole(pfad)).status).toBe(401);
+  for (const falsch of [{ emoji: '👍' }, { inhalt, emoji: '👍' }, { inhalt: '👍' }])
+    expect((await tarek.sende('PUT', pfad, falsch)).status).toBe(400);
+  const unbekannt = { inhalt: { ...inhalt, version: 2 } };
+  expect((await tarek.sende('PUT', pfad, unbekannt)).status).toBe(409);
+  expect((await reagiere(tarek, schluessel, randomUUID(), ['👍'])).status).toBe(404);
+});
+
+it('löscht für alle nur, wer gesendet hat, und entfernt dann den Inhalt', async () => {
+  const { merle, tarek, schluessel, datenbank, sende } = await gruppe();
+  const eigene = {
+    id: randomUUID(),
+    inhalt: await verschluessle(schluessel, 'x', { text: 'Ups' }),
+  };
+  const pfad = `/api/nachrichten/${eigene.id}`;
+  await merle.sende('POST', '/api/nachrichten', eigene);
+  await reagiere(tarek, schluessel, eigene.id, ['😮']);
+  await schreibe(tarek, schluessel, 'Was denn?', eigene.id);
+
+  expect((await sende('DELETE', pfad)).status).toBe(401);
+  expect((await tarek.sende('DELETE', pfad)).status).toBe(403);
+  expect(await verlauf(merle)).toMatchObject([{ inhalt: eigene.inhalt }, {}]);
+
+  const naechste = await tarek.hoereZu();
+  expect((await merle.sende('DELETE', pfad)).status).toBe(204);
+  expect(await naechste()).toEqual({ art: 'aenderung', bereich: 'chat' });
+  const { id: von } = await json<Ich>(merle.hole('/api/ich'));
+  const geloescht = { id: eigene.id, von, zeit: expect.any(String), reaktionen: [] };
+  expect(await verlauf(tarek)).toEqual([
+    geloescht,
+    expect.objectContaining({ antwortAuf: eigene.id }),
+  ]);
+  const pg = new Pg({ connectionString: datenbank.url });
+  await pg.connect();
+  onTestFinished(() => pg.end());
+  const { rows } = await pg.query('SELECT t::text AS zeile FROM nachrichten t');
+  expect(JSON.stringify(rows)).not.toContain(eigene.inhalt.daten);
+
+  // Weder ein zweites Senden noch eine späte Reaktion bringt etwas zurück.
+  expect((await merle.sende('POST', '/api/nachrichten', eigene)).status).toBe(201);
+  expect((await reagiere(tarek, schluessel, eigene.id, ['👍'])).status).toBe(409);
+  expect((await merle.sende('DELETE', pfad)).status).toBe(204);
+  expect((await verlauf(tarek))[0]).toEqual(geloescht);
+  expect((await merle.sende('DELETE', `/api/nachrichten/${randomUUID()}`)).status).toBe(404);
+});
+
+it('löscht nur für mich auf allen eigenen Geräten und ändert nichts für andere', async () => {
+  const { merle, tarek, schluessel, melde: meldeAn, sende } = await gruppe();
+  const n = await json<GesendeteNachricht>(schreibe(merle, schluessel, 'Weg damit'));
+  await reagiere(merle, schluessel, n.id, ['👍']);
+  const vorher = await verlauf(merle);
+  const pfad = `/api/nachrichten/${n.id}/versteckt`;
+  const zweites = await meldeAn('tarek@example.org');
+  const naechste = await zweites.hoereZu();
+
+  expect((await sende('PUT', pfad)).status).toBe(401);
+  expect((await tarek.sende('PUT', pfad)).status).toBe(204);
+  expect(await naechste()).toEqual({ art: 'aenderung', bereich: 'chat' });
+  const { id, von, zeit } = n;
+  for (const geraet of [tarek, zweites]) {
+    expect(await verlauf(geraet)).toEqual([{ id, von, zeit, reaktionen: [], versteckt: true }]);
+    expect(await json(geraet.hole(`/api/nachrichten/${id}`))).not.toHaveProperty('inhalt');
+  }
+  expect(await verlauf(merle)).toEqual(vorher);
+  expect((await tarek.sende('PUT', pfad)).status).toBe(204);
+  const fremd = `/api/nachrichten/${randomUUID()}/versteckt`;
+  expect((await tarek.sende('PUT', fremd)).status).toBe(404);
 });

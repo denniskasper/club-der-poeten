@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { GesendeteNachricht, Ich } from '@cdp/regeln/schnittstelle';
 import type { Termin } from '@cdp/regeln/typen';
+import { neuerSchluessel, verschluessle } from '@cdp/regeln/verschluesselung';
 import { expect, it } from 'vitest';
 import { testserver, type Client } from './hilfe.ts';
 
@@ -67,6 +68,7 @@ it('zeigt ein neues Treffen allen und stellt seine Terminkarte in den Chat', asy
       von: vonMerle,
       zeit: expect.stringMatching(/^2031-05-04T10:00:/),
       terminId: neu.id,
+      reaktionen: [],
     },
   ]);
 });
@@ -155,6 +157,23 @@ it('lässt nur den Organisator absagen, danach antwortet niemand mehr', async ()
   // Die Terminkarte bleibt im Verlauf.
   expect(await chat(tarek)).toMatchObject([{ terminId: id }]);
   expect((await sageAb(merle, randomUUID())).status).toBe(404);
+});
+
+it('hält die Terminkarte im Chat: Niemand löscht sie für alle oder reagiert darauf', async () => {
+  const { merle, tarek } = await gruppe();
+  const schluessel = neuerSchluessel(1);
+  const { version, kennung } = schluessel;
+  await merle.sende('POST', '/api/schluessel', { version, kennung });
+  await legeAn(merle, pizza());
+  const vorher = await chat(merle);
+  const pfad = `/api/nachrichten/${vorher[0]!.id}`;
+  expect(await json(merle.hole(pfad))).toEqual(vorher[0]);
+
+  const inhalt = await verschluessle(schluessel, 'x', {});
+  expect((await merle.sende('DELETE', pfad)).status).toBe(409);
+  expect((await tarek.sende('DELETE', pfad)).status).toBe(403);
+  expect((await tarek.sende('PUT', `${pfad}/reaktion`, { inhalt })).status).toBe(409);
+  expect(await chat(merle)).toEqual(vorher);
 });
 
 it('zeigt und nimmt ohne Sitzung nichts', async () => {
