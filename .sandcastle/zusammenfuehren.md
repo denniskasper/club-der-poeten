@@ -17,7 +17,10 @@ The PR for ticket #{{NUMMER}} ({{TITEL}}) conflicts with `origin/main`, because 
 
 1. Run `git merge origin/main`.
 2. Resolve each conflict so that the behaviour of both sides stays. Read `git log` to learn what the other side wanted. If both sides added a database migration, never edit or renumber yours: follow the migration section in `README.md` and generate it again. The server skips a migration that is older than the last one it ran.
-3. Run `pnpm install`, then make these pass: `{{PRUEFUNGEN}}`
-4. Commit the merge.
+3. Git does not report everything. Look for code of yours that the other side made wrong without a conflict, such as a rule, key version or list that both now use.
+4. If `/tmp/ticket.md` has a section "Noch offen in PR" or notes about merging, do those points too, each with a test. They come from a review of this PR.
+5. Run `pnpm install`, then make these pass: `{{PRUEFUNGEN}}`
+6. Commit the merge.
+7. `/tmp/pr.md` holds the text of the PR, in German. Correct what is no longer true, such as open points you closed and old conflicts. Keep the `Closes` line and the last line.
 
 When it is committed and passes, output <promise>COMPLETE</promise>.
