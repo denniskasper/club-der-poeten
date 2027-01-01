@@ -69,6 +69,21 @@ export const schluessel = pgTable('schluessel', {
   seit: timestamp({ withTimezone: true }).notNull(),
 });
 
+/** Verschlüsselte Dateien. Der Inhalt liegt im Ordner `DATEIEN`, benannt nach der Kennung. */
+export const dateien = pgTable('dateien', {
+  /** Vergibt das Gerät. Sie ist mit verschlüsselt. */
+  id: uuid().primaryKey(),
+  von: uuid()
+    .notNull()
+    .references(() => mitglieder.id),
+  version: integer()
+    .notNull()
+    .references(() => schluessel.version),
+  zeit: timestamp({ withTimezone: true }).notNull(),
+  /** Ob sie zu einem Inhalt gehört. Sonst verschwindet sie nach einem Tag. */
+  benutzt: boolean().notNull().default(false),
+});
+
 export const nachrichten = pgTable('nachrichten', {
   /** Vergibt das Gerät. Sie ist mit verschlüsselt, und doppelt Gesendetes fällt daran auf. */
   id: uuid().primaryKey(),
@@ -83,6 +98,10 @@ export const nachrichten = pgTable('nachrichten', {
   version: integer().references(() => schluessel.version),
   /** Verschlüsselt, siehe `Verschluesselt`. */
   daten: text(),
+  /** Was zur Nachricht gehört, etwa ein Foto. Fehlt, sobald sie für alle gelöscht ist. */
+  datei: uuid()
+    .unique()
+    .references(() => dateien.id),
   /** Gesetzt, wenn die Nachricht eine Terminkarte ist. */
   termin: uuid().references(() => termine.id),
   /** Gesetzt, wenn die Nachricht eine neue Ausgabe meldet. */
@@ -220,6 +239,26 @@ export const beteiligte = pgTable(
   },
   (t) => [primaryKey({ columns: [t.ausgabe, t.mitglied] })],
 );
+
+/** Was zu einem Termin gesagt wird. Im Chat erscheint davon nur die Anzahl. */
+export const kommentare = pgTable('kommentare', {
+  /** Vergibt das Gerät. Sie ist mit verschlüsselt, und doppelt Gesendetes fällt daran auf. */
+  id: uuid().primaryKey(),
+  /** Die Reihenfolge am Termin. */
+  nummer: bigint({ mode: 'number' }).generatedAlwaysAsIdentity().notNull().unique(),
+  termin: uuid()
+    .notNull()
+    .references(() => termine.id),
+  von: uuid()
+    .notNull()
+    .references(() => mitglieder.id),
+  zeit: timestamp({ withTimezone: true }).notNull(),
+  version: integer()
+    .notNull()
+    .references(() => schluessel.version),
+  /** Verschlüsselt, siehe `Verschluesselt`. */
+  daten: text().notNull(),
+});
 
 /** Höchstens eine je Mitglied. Ein neuer Wiederherstellungscode ersetzt sie. */
 export const wiederherstellungen = pgTable('wiederherstellungen', {

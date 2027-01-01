@@ -1,3 +1,4 @@
+import { rm } from 'node:fs/promises';
 import { expect, inject, it, onTestFinished } from 'vitest';
 import { kennung, loescheDatenbank } from './datenbank.ts';
 import { starteEntwicklung } from './entwicklung.ts';
@@ -8,6 +9,7 @@ async function kopie(ordner: string) {
   onTestFinished(async () => {
     await laufend.stoppe();
     await loescheDatenbank(zugang, `cdp_dev_${kennung(ordner)}`);
+    await rm(ordner, { recursive: true, force: true });
   });
   return laufend;
 }

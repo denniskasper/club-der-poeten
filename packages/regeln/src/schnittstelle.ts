@@ -102,8 +102,32 @@ export interface GesendeteReaktion {
 }
 
 export interface Nachrichteninhalt {
+  /** Leer, wenn ein Foto allein steht. */
   text: string;
+  foto?: Fotoinhalt;
 }
+
+/**
+ * Zeigt auf eine verschlüsselte Datei auf dem Server. Er steht immer selbst in etwas
+ * Verschlüsseltem. So kann der Server keine Datei gegen eine andere tauschen.
+ */
+export interface Dateiverweis {
+  id: string;
+  /** Die Version des Schlüssels, mit dem sie sich lesen lässt. */
+  version: number;
+  /** MIME-Typ des entschlüsselten Inhalts. */
+  typ: string;
+}
+
+/** Mit Maßen, damit der Platz schon vor dem Laden feststeht. */
+export interface Fotoinhalt {
+  datei: Dateiverweis;
+  breite: number;
+  hoehe: number;
+}
+
+/** So viele Bytes darf eine verschlüsselte Datei höchstens haben. */
+export const DATEI_HOECHSTENS = 5_000_000;
 
 /**
  * Die Stelle, an die eine Nachricht beim Verschlüsseln gebunden wird. Eine Antwort gilt nur für die
@@ -128,7 +152,24 @@ export function alsReaktion(emojis: string[]): Reaktionsinhalt {
   return { emojis, fuellung: ' '.repeat(Math.max(0, 200 - bytes)) };
 }
 
-/** So lang darf der Text einer Nachricht höchstens sein, in UTF-16-Einheiten. */
+/** Ein Kommentar, wie der Server ihn kennt. Verschlüsselt ist ein `Kommentarinhalt`. */
+export interface GesendeterKommentar {
+  id: string;
+  von: MitgliedId;
+  /** ISO 8601 in UTC. */
+  zeit: string;
+  inhalt: Verschluesselt;
+}
+
+export interface Kommentarinhalt {
+  text: string;
+}
+
+/** Die Stelle, an die ein Kommentar beim Verschlüsseln gebunden wird. */
+export const stelleAmTermin = (termin: string, id: string, von: MitgliedId) =>
+  `kommentar/${termin}/${id}/${von}`;
+
+/** So lang darf der Text einer Nachricht oder eines Kommentars höchstens sein, in UTF-16-Einheiten. */
 export const TEXT_HOECHSTENS = 10_000;
 
 /** Ein Treffen mit feststehendem Datum, für `POST /api/termine`. */

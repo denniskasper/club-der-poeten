@@ -4,6 +4,8 @@ import { expect, test } from './hilfe';
 
 // Hier spielen bis zu drei Mitglieder mit.
 test.describe.configure({ timeout: 90_000 });
+// Was eine Seite über den Service Worker holt, sieht `page.route` nicht immer.
+test.use({ serviceWorkers: 'block' });
 
 const verlauf = (page: Page) => page.getByRole('log', { name: 'Chat' });
 const knopf = (page: Page, name: string) => page.getByRole('button', { name, exact: true });

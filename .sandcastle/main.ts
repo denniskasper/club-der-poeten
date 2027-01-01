@@ -25,8 +25,14 @@ const HOECHSTENS_GLEICHZEITIG = 4;
 /** So oft bessert ein Agent nach, wenn die Prüfungen am Ende scheitern. */
 const NACHBESSERN = 2;
 const MODELL = 'opus';
+/** Das Prüfen findet sonst zu wenig. Bei den anderen Rollen genügt die Voreinstellung. */
+const GRUENDLICH = new Set(['pruefen']);
 const PRUEFUNGEN =
   'pnpm typecheck && pnpm format:check && pnpm test && pnpm run --if-present test:e2e';
+/** Alles hat der Agent gerade laufen lassen, und GitHub tut es gleich noch einmal. */
+const VOR_DEM_PUSH = 'pnpm typecheck && pnpm format:check';
+/** Ein PR mit diesem Label ist beim Lösen von Konflikten zuerst dran. */
+const ZUERST = 'naechster-merge';
 const BASIS = 'origin/main';
 const PAUSE_MS = 60_000;
 const GITHUB_PAUSE_MS = 20_000;
@@ -47,6 +53,7 @@ interface Pr {
   number: number;
   headRefName: string;
   mergeable: 'MERGEABLE' | 'CONFLICTING' | 'UNKNOWN';
+  labels: { name: string }[];
 }
 
 const ausfuehren = promisify(execFile);
@@ -102,7 +109,7 @@ const ladePrs = async (): Promise<Pr[]> =>
       '--limit',
       '100',
       '--json',
-      'number,headRefName,mergeable',
+      'number,headRefName,mergeable,labels',
     ),
   );
 
@@ -117,7 +124,7 @@ function logPfad(nummer: number, rolle: string): string {
 async function agent(sandbox: Sandbox, ticket: Ticket, rolle: string, versuche: number) {
   const ergebnis = await sandbox.run({
     name: `${rolle}-${ticket.nummer}`,
-    agent: claudeCode(MODELL),
+    agent: claudeCode(MODELL, GRUENDLICH.has(rolle) ? { effort: 'high' } : {}),
     promptFile: `./.sandcastle/${rolle}.md`,
     promptArgs: { NUMMER: ticket.nummer, TITEL: ticket.titel, PRUEFUNGEN },
     maxIterations: versuche,
@@ -208,7 +215,10 @@ async function bearbeite(ticket: Ticket, spezifikation: string, pr?: Pr) {
     await imContainer(sandbox, 'cat > /tmp/ticket.md', `# ${ticket.titel}\n\n${ticket.text}`);
     await imContainer(sandbox, 'cat > /tmp/spec.md', spezifikation);
 
+    const bisher =
+      pr && (await befehl('gh', 'pr', 'view', `${pr.number}`, '--json', 'body', '-q', '.body'));
     if (pr) {
+      await imContainer(sandbox, 'cat > /tmp/pr.md', bisher);
       await agent(sandbox, ticket, 'zusammenfuehren', 2);
     } else {
       await agent(sandbox, ticket, 'umsetzen', 5);
@@ -239,14 +249,16 @@ async function bearbeite(ticket: Ticket, spezifikation: string, pr?: Pr) {
       if ((await befehl('git', 'rev-list', '--count', `${BASIS}..${branch}`)) === '0') {
         throw new Error('Der Zweig enthält keine Commits.');
       }
-      const { exitCode, stdout, stderr } = await sandbox.exec(PRUEFUNGEN);
+      const { exitCode, stdout, stderr } = await sandbox.exec(VOR_DEM_PUSH);
       if (exitCode !== 0) return { wo: 'Prüfungen im Container', protokoll: stdout + stderr };
 
-      const text = adresse ? '' : (await imContainer(sandbox, 'cat /tmp/pr.md')).trim();
+      const text = (await imContainer(sandbox, 'cat /tmp/pr.md')).trim();
       pruefeGeheimnisse(
         text + (await befehl('git', 'log', '-p', '-m', '--text', `${BASIS}..${branch}`)),
       );
       await befehl('git', 'push', 'origin', `${branch}:${branch}`);
+      if (pr && text && text !== bisher)
+        await befehl('gh', 'pr', 'edit', `${pr.number}`, '--body', text);
       adresse ??= await befehl(
         'gh',
         'pr',
@@ -326,6 +338,8 @@ if (!nurPlan && !existsSync('.sandcastle/.env')) {
 
 const laufend = new Map<number, Promise<void>>();
 const gescheitert = new Set<number>();
+/** Das Ticket, dessen Konflikt gerade gelöst wird. */
+let loestKonflikt: number | undefined;
 let letzterStand = '';
 
 while (true) {
@@ -369,8 +383,21 @@ while (true) {
     break;
   }
 
-  for (const t of startbar.slice(0, Math.max(0, HOECHSTENS_GLEICHZEITIG - laufend.size))) {
+  // Immer nur ein Konflikt, und keiner, solange ein fertiger PR wartet: Dessen Merge macht die Arbeit
+  // an den übrigen sonst wieder zunichte. Mit dem Label ist ein PR trotzdem sofort dran.
+  const zuerst = (t: Ticket) => prZu(t)!.labels.some((l) => l.name === ZUERST);
+  const fertigerWartet = frei.some((t) => prZu(t)?.mergeable === 'MERGEABLE');
+  const konflikte = startbar
+    .filter((t) => prZu(t) && (zuerst(t) || !fertigerWartet))
+    .sort((a, b) => Number(zuerst(b)) - Number(zuerst(a)) || prZu(a)!.number - prZu(b)!.number);
+  const anstehend = [
+    ...(loestKonflikt === undefined ? konflikte.slice(0, 1) : []),
+    ...startbar.filter((t) => !prZu(t)),
+  ];
+
+  for (const t of anstehend.slice(0, Math.max(0, HOECHSTENS_GLEICHZEITIG - laufend.size))) {
     const pr = prZu(t);
+    if (pr) loestKonflikt = t.nummer;
     melde(
       pr
         ? `#${t.nummer}  löst Konflikt in PR #${pr.number}: ${t.titel}`
@@ -383,7 +410,10 @@ while (true) {
           gescheitert.add(t.nummer);
           melde(`#${t.nummer}  abgebrochen: ${fehler.message}`);
         })
-        .finally(() => laufend.delete(t.nummer)),
+        .finally(() => {
+          laufend.delete(t.nummer);
+          if (loestKonflikt === t.nummer) loestKonflikt = undefined;
+        }),
     );
   }
 

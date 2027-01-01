@@ -67,9 +67,10 @@ Inhalte und E-Mail-Adressen enthalten.
 
 ## Verschlüsseln
 
-Texte und Reaktionen im Chat und die Titel von Ausgaben kann der Server nicht lesen. Der Schlüssel
-entsteht in der App des ersten Mitglieds, liegt in `src/geraet/schluesselspeicher.ts` und wandert
-als QR-Code auf andere Geräte. Der Server kennt davon Version und Kennung.
+Texte, Fotos und Reaktionen im Chat, Kommentare und die Titel von Ausgaben kann der Server nicht
+lesen. Der Schlüssel entsteht in der App des ersten Mitglieds, liegt in
+`src/geraet/schluesselspeicher.ts` und wandert als QR-Code auf andere Geräte. Der Server kennt davon
+Version und Kennung.
 
 Für jedes Mitglied bewahrt der Server außerdem den Schlüssel auf, verschlüsselt mit dessen
 Wiederherstellungscode. Den Code erzeugt und prüft `@cdp/regeln/wiederherstellung` auf dem Gerät, der
@@ -80,6 +81,21 @@ Für einen weiteren verschlüsselten Inhalt verschlüsselt die App mit `verschlu
 `Verschluesselt(…)` und speichert Version und Daten. Was er dabei nie sehen darf, prüft
 `apps/server/test/chat.test.ts`. Gibt es nur wenige mögliche Inhalte, verrät sie schon ihre Länge.
 `alsReaktion` füllt sie deshalb auf.
+
+Fotos und andere Dateien gehen verschlüsselt und getrennt vom Inhalt zum Server, jede mit
+höchstens `DATEI_HOECHSTENS` Bytes. Sprachnachrichten, Belege und Nachweise können
+denselben Weg benutzen:
+
+1. Die App lädt mit `ladeHoch(id, blob)` aus `src/server/dateien.ts` hoch und legt den
+   `Dateiverweis`, den sie zurückbekommt, in den verschlüsselten Inhalt. Daneben nennt sie dem Server
+   die `id`.
+2. Der Bereich im Server hat dafür eine Spalte, die auf `dateien` zeigt. Er ruft beim Speichern
+   `dateien.benutze(…)` auf und beim Löschen `dateien.loesche(…)`, beides in seiner Transaktion.
+3. Angezeigt wird sie mit `useDatei(…)` und `useAdresse(…)`. Ist der Inhalt gelöscht, entfernt
+   `vergissDatei(id)` sie aus dem Speicher des Geräts.
+
+Was nach einem Tag zu keinem Inhalt gehört, löscht der Server beim nächsten Hochladen. Die Dateien
+liegen im Ordner `DATEIEN`, bei `pnpm dev` in `apps/server/dateien`.
 
 Web Crypto und Kamera gibt es im Browser nur über HTTPS oder auf `localhost`.
 

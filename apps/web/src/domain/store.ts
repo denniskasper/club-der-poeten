@@ -5,8 +5,8 @@ import type { Foto, MitgliedId, Nachricht, Termin, Zahlung, Sprache } from '@cdp
 
 // Platzhalter für den Server: anfangs leer, und nach dem Neuladen ist alles weg. Jeder Bereich
 // ersetzt seinen Teil durch Anfragen an den Server, bevor er in `bereiche.ts` sichtbar wird.
-// Termine lädt schon `termine.ts`, Ausgaben lädt `ausgaben.ts`. Hier fehlen noch Kommentare und
-// Zahlungen.
+// Termine lädt schon `termine.ts`, ihre Kommentare `kommentare.ts` und Ausgaben `ausgaben.ts`. Hier
+// fehlen noch Zahlungen.
 interface Zustand {
   termine: Termin[];
   zahlungen: Zahlung[];
@@ -38,20 +38,6 @@ export function useZustand(): Zustand {
 }
 
 export const leseZustand = () => zustand;
-
-function aendereTermin(id: string, aendere: (t: Termin) => Termin) {
-  setze({ ...zustand, termine: zustand.termine.map((t) => (t.id === id ? aendere(t) : t)) });
-}
-
-export function kommentiere(terminId: string, ich: MitgliedId, text: string) {
-  aendereTermin(terminId, (t) => ({
-    ...t,
-    kommentare: [
-      ...t.kommentare,
-      { id: crypto.randomUUID(), von: ich, text, zeit: zeitIso(new Date()) },
-    ],
-  }));
-}
 
 export function begleiche(
   ich: MitgliedId,
@@ -132,7 +118,6 @@ export function sende(
   ich: MitgliedId,
   inhalt: {
     text?: string;
-    foto?: Foto;
     sprache?: Sprache;
     antwortAuf?: string;
     terminId?: string;

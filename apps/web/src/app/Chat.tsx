@@ -1,6 +1,7 @@
 import { Link } from '@tanstack/react-router';
 import { Wallet } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
+import { Fotobild } from '@/chat/Foto';
 import { Abspieler } from '@/chat/Sprache';
 import { Aktionen, Eingabe, Reaktionen, Zitat } from '@/chat/teile';
 import { useNachrichten } from '@/chat/nachrichten';
@@ -220,17 +221,12 @@ function Gespraech({
                           Dieses Gerät kann diese Nachricht nicht lesen
                         </span>
                       )}
-                      {n.foto && (
-                        <img
-                          src={n.foto.src}
-                          alt={n.foto.alt}
-                          width={n.foto.breite}
-                          height={n.foto.hoehe}
-                          className="w-full"
-                        />
-                      )}
+                      {n.foto && <Fotobild foto={n.foto} name={`Foto von ${m.name}`} />}
                       {n.text && (
-                        <span className="block px-4 py-2.5 text-[17px] leading-[1.45] wrap-anywhere whitespace-pre-wrap">
+                        // Unter einem Foto wird der Text nie breiter als das Foto.
+                        <span
+                          className={`block px-4 py-2.5 text-[17px] leading-[1.45] wrap-anywhere whitespace-pre-wrap ${n.foto ? 'w-0 min-w-full' : ''}`}
+                        >
                           {n.text}
                         </span>
                       )}
@@ -314,7 +310,7 @@ function Karte({ termin, von }: { termin: Termin; von: string }) {
       : 'Du bist nicht dabei'
     : `Deine Stimmen: ${termin.zeitraeume.map((z) => STIMME_TEXT[z.stimmen[ich] ?? 'nein']).join(', ')}`;
   const link = { to: '/termin/$id', params: { id: termin.id } } as const;
-  const kommentare = termin.kommentare.length;
+  const kommentare = termin.kommentare;
   return (
     <section className="space-y-4 rounded-3xl border border-line p-5">
       <Link {...link} className="block">

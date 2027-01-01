@@ -3,6 +3,7 @@ import { connect, createServer, type AddressInfo } from 'node:net';
 import { once } from 'node:events';
 import {
   alsReaktion,
+  stelleAmTermin,
   stelleDerAusgabe,
   stelleDerReaktion,
   stelleImChat,
@@ -190,15 +191,26 @@ it('bekommt weder Text noch Schlüssel zu sehen: nicht in der Leitung, in Adress
   const { id: tarekId } = await json<Ich>(tarek.hole('/api/ich'));
   const ausgabe = randomUUID();
   const titel = { titel: 'Seeblickzimmer' };
-  const ausgabeninhalt = await verschluessle(schluessel, stelleDerAusgabe(ausgabe, ich), titel);
   const eingetragen = await ueberLeitung.sende('POST', '/api/ausgaben', {
     id: ausgabe,
-    inhalt: ausgabeninhalt,
+    inhalt: await verschluessle(schluessel, stelleDerAusgabe(ausgabe, ich), titel),
     betrag: 4850,
     bezahltVon: ich,
     fuer: [ich, tarekId],
   });
   expect(eingetragen.status).toBe(201);
+  const termin = randomUUID();
+  const treffen = { id: termin, titel: 'Zelten', tag: '2031-05-10', uhrzeit: '18:00' };
+  expect((await merle.sende('POST', '/api/termine', treffen)).status).toBe(201);
+  const kommentar = 'Der Schatz liegt unterm Ahornbaum';
+  const kommentiere = async () => {
+    const id = randomUUID();
+    const stelle = stelleAmTermin(termin, id, ich);
+    const inhalt = await verschluessle(schluessel, stelle, { text: kommentar });
+    return ueberLeitung.sende('POST', `/api/termine/${termin}/kommentare`, { id, inhalt });
+  };
+  expect((await kommentiere()).status).toBe(201);
+  const angekommen = Buffer.concat(leitung).toString('latin1');
 
   const pg = new Pg({ connectionString: datenbank.url });
   await pg.connect();
@@ -214,28 +226,37 @@ it('bekommt weder Text noch Schlüssel zu sehen: nicht in der Leitung, in Adress
   // Auch wenn das Speichern scheitert, steht nichts im Protokoll.
   await pg.query('ALTER TABLE nachrichten RENAME TO weg');
   expect((await schreibe(ueberLeitung, schluessel, text)).status).toBe(500);
+  await pg.query('ALTER TABLE kommentare RENAME TO auch_weg');
+  expect((await kommentiere()).status).toBe(500);
 
   const gesehen = {
     leitung: Buffer.concat(leitung).toString('latin1'),
     datenbank: gespeichert.join('\n'),
     protokoll: protokoll.join('\n'),
   };
-  // Die Probe greift: Verschlüsselt ist die Nachricht überall angekommen, und es gab ein Protokoll.
-  const [, daten] = gesehen.leitung.match(/"daten":"([\w-]+)"/)!;
-  expect(gesehen.datenbank).toContain(daten);
-  expect(gesehen.datenbank).toContain(ausgabeninhalt.daten);
+  // Die Probe greift: Verschlüsselt ist alles überall angekommen, und es gab ein Protokoll.
+  const verschluesselt = [...angekommen.matchAll(/"daten":"([\w-]+)"/g)];
+  expect(verschluesselt).toHaveLength(4);
+  for (const [, daten] of verschluesselt) expect(gesehen.datenbank).toContain(daten);
   expect(gesehen.protokoll).toContain('42P01');
   expect(gesehen.protokoll).toMatch(/chat\.ts:\d+/);
+  expect(gesehen.protokoll).toMatch(/kommentare\.ts:\d+/);
 
   const bytes = Buffer.from(schluessel.geheimnis, 'base64url');
-  const verraeter = [text, 'Leuchtturm', 'Seeblickzimmer', '😮', schluessel.geheimnis].flatMap(
-    (wort) => [
-      wort,
-      Buffer.from(wort).toString('latin1'),
-      Buffer.from(wort).toString('base64url').slice(0, -2),
-      Buffer.from(wort).toString('hex'),
-    ],
-  );
+  const verraeter = [
+    text,
+    'Leuchtturm',
+    '😮',
+    kommentar,
+    'Ahornbaum',
+    'Seeblickzimmer',
+    schluessel.geheimnis,
+  ].flatMap((wort) => [
+    wort,
+    Buffer.from(wort).toString('latin1'),
+    Buffer.from(wort).toString('base64url').slice(0, -2),
+    Buffer.from(wort).toString('hex'),
+  ]);
   verraeter.push(bytes.toString('hex'), bytes.toString('base64'), bytes.toString('latin1'));
   for (const [wo, inhalt] of Object.entries(gesehen))
     for (const wort of verraeter) expect(inhalt.includes(wort), `${wo}: ${wort}`).toBe(false);

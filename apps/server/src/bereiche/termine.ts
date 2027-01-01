@@ -7,11 +7,18 @@ import {
 } from '@cdp/regeln/schnittstelle';
 import { darfFestlegen, stehtZurWahl } from '@cdp/regeln/termine';
 import type { NeuesDatum, Termin } from '@cdp/regeln/typen';
-import { and, asc, eq, isNull } from 'drizzle-orm';
+import { and, asc, count, eq, isNull } from 'drizzle-orm';
 import { Router, type Response } from 'express';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import { antworten, nachrichten, stimmen, termine as tabelle, zeitraeume } from '../db/schema.ts';
+import {
+  antworten,
+  kommentare,
+  nachrichten,
+  stimmen,
+  termine as tabelle,
+  zeitraeume,
+} from '../db/schema.ts';
 import type { Dienste } from '../dienste.ts';
 import { sitzung } from '../zugang/sitzung.ts';
 
@@ -95,7 +102,7 @@ export function termine({ db, uhr, aenderungen }: Dienste) {
 
   router.get('/termine', async (_req, res) => {
     // Alle Abfragen sehen denselben Stand.
-    const [alle, daten, gegeben, abgestimmt] = await db.transaction(
+    const [alle, daten, gegeben, abgestimmt, anzahlen] = await db.transaction(
       async (tx) => [
         await tx.select().from(tabelle).orderBy(asc(tabelle.angelegtAm), asc(tabelle.id)),
         await tx
@@ -109,6 +116,10 @@ export function termine({ db, uhr, aenderungen }: Dienste) {
           ),
         await tx.select().from(antworten),
         await tx.select().from(stimmen),
+        await tx
+          .select({ termin: kommentare.termin, anzahl: count() })
+          .from(kommentare)
+          .groupBy(kommentare.termin),
       ],
       { isolationLevel: 'repeatable read', accessMode: 'read only' },
     );
@@ -138,7 +149,7 @@ export function termine({ db, uhr, aenderungen }: Dienste) {
           antworten: Object.fromEntries(
             gegeben.filter((a) => a.termin === t.id).map((a) => [a.mitglied, a.antwort]),
           ),
-          kommentare: [],
+          kommentare: anzahlen.find((k) => k.termin === t.id)?.anzahl ?? 0,
           abgesagt: !!t.abgesagtAm,
         };
       }) satisfies Termin[],

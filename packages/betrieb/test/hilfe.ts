@@ -55,6 +55,7 @@ export async function umgebung(sicherungen?: string) {
         HOST: '127.0.0.1',
         PORT: String(anschluss),
         TESTPOST: 'an',
+        DATEIEN: dateien,
         NODE_ENV: 'test',
       });
       onTestFinished(() => prozess.stoppe());
