@@ -51,3 +51,34 @@ test('hell und dunkel folgen dem Gerät, auch wenn es umschaltet', async ({ page
   await page.emulateMedia({ colorScheme: 'dark' });
   await expect(grund).toHaveCSS('background-color', 'rgb(8, 13, 24)');
 });
+
+test('beim Schreiben macht die Navigation am Handy der Tastatur Platz', async ({ page }, {
+  project,
+}) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Ich habe ihn aufbewahrt' }).click();
+  await page.goto('/chat');
+  const leiste = page.getByRole('navigation');
+  const feld = page.getByRole('textbox', { name: 'Nachricht' });
+  await expect(leiste).toBeVisible();
+  await feld.click();
+  if (project.name === 'desktop') return expect(leiste).toBeVisible();
+  // Schon bevor die Tastatur die App verkleinert.
+  await expect(leiste).toHaveCount(0);
+
+  const { width, height } = page.viewportSize()!;
+  await page.setViewportSize({ width, height: height - 300 });
+  await feld.fill('Hallo');
+  await page.getByRole('button', { name: 'Senden' }).tap();
+  await expect(page.getByRole('log').getByText('Hallo')).toBeInViewport();
+  await expect(feld).toBeFocused();
+  await expect(leiste).toHaveCount(0);
+
+  // Die Zurück-Taste schließt die Tastatur, das Textfeld behält den Fokus.
+  await page.setViewportSize({ width, height });
+  await expect(leiste).toBeVisible();
+  await feld.tap();
+  await expect(leiste).toHaveCount(0);
+  await feld.blur();
+  await expect(leiste).toBeVisible();
+});
