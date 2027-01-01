@@ -3,6 +3,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 /** In Sekunden. So lang darf eine Sprachnachricht höchstens sein. */
 export const HOECHSTENS = 120;
 const BALKEN = 36;
+/** In Millisekunden. So oft wird die Lautstärke gemessen. */
+export const TAKT = 100;
 /**
  * MP4 mit AAC spielt jedes Handy ab, deshalb zuerst. Ältere iPhones können kein WebM. `audio/mp4`
  * allein sagt nicht, was darin steckt, und kommt deshalb zuletzt.
@@ -36,6 +38,13 @@ interface Aufnahme {
   halte: (ende: Ende) => void;
   ton: Promise<Blob>;
 }
+
+/**
+ * Wie viele Abtastwerte eine Messung umfasst: mindestens alle seit der vorigen. Sonst fehlt kurzer
+ * Ton in der Anzeige. Web Audio erlaubt nur Zweierpotenzen bis 32768.
+ */
+export const messfenster = (abtastrate: number) =>
+  Math.min(32_768, 2 ** Math.ceil(Math.log2((abtastrate * TAKT) / 1000)));
 
 /** Fasst alle Messwerte zu gleich vielen Balken zusammen, der lauteste füllt die Höhe. */
 export function zuBalken(pegel: number[], anzahl = BALKEN): number[] {
@@ -111,7 +120,7 @@ export function useAufnahme() {
       const ton = new AudioContext();
       void ton.resume();
       const messer = ton.createAnalyser();
-      messer.fftSize = 1024;
+      messer.fftSize = messfenster(ton.sampleRate);
       ton.createMediaStreamSource(strom).connect(messer);
       const werte = new Float32Array(messer.fftSize);
 
@@ -149,7 +158,7 @@ export function useAufnahme() {
         a.pegel.push(Math.sqrt(werte.reduce((s, w) => s + w * w, 0) / werte.length));
         if (a.dauer() >= HOECHSTENS) a.halte('voll');
         else zeige();
-      }, 100);
+      }, TAKT);
       recorder.start();
       const lassSchlafen = halteWach();
       aktuell.current = a;
