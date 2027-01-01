@@ -11,7 +11,7 @@ import {
   useWiederherstellung,
 } from '@/server/wiederherstellung';
 import { SERVER_FEHLT } from '@/server/zugang';
-import { beschriftung, feldStil, Kopf } from './bausteine';
+import { beschriftung, Fehler, feldStil, Kopf } from './bausteine';
 import { SPEICHERN } from './Geraet';
 import { useIch } from './ich';
 
@@ -27,9 +27,7 @@ export function Wiederherstellung() {
   if (!isError) return null;
   return (
     <Rahmen>
-      <p role="alert" className="font-semibold">
-        {SERVER_FEHLT}
-      </p>
+      <Fehler>{SERVER_FEHLT}</Fehler>
     </Rahmen>
   );
 }
@@ -115,9 +113,9 @@ function Codekarte({ kennung, code }: GemerkterCode) {
         </button>
       </div>
       {fehler && (
-        <p role="alert" className="mt-3 text-[15px] font-semibold">
+        <Fehler className="mt-3">
           Dein Browser erlaubt das Kopieren nicht. Schreib den Code ab.
-        </p>
+        </Fehler>
       )}
     </section>
   );
@@ -165,11 +163,7 @@ function Verwalten() {
       >
         Neuen Code erstellen
       </button>
-      {(fehler || (isError && !data)) && (
-        <p role="alert" className="mt-4 font-semibold">
-          {fehler || SERVER_FEHLT}
-        </p>
-      )}
+      {(fehler || (isError && !data)) && <Fehler className="mt-4">{fehler || SERVER_FEHLT}</Fehler>}
     </Rahmen>
   );
 }
@@ -232,7 +226,7 @@ function Eingeben() {
             autoCorrect="off"
             spellCheck={false}
             aria-invalid={!!fehler}
-            aria-describedby={hinweis}
+            aria-describedby={fehler ? hinweis : undefined}
             className={`${feldStil} h-14 font-semibold tabular-nums`}
             value={eingabe}
             onChange={(e) => {
@@ -241,9 +235,7 @@ function Eingeben() {
             }}
           />
         </label>
-        <p id={hinweis} role={fehler ? 'alert' : undefined} className="font-semibold empty:hidden">
-          {fehler}
-        </p>
+        {fehler && <Fehler id={hinweis}>{fehler}</Fehler>}
         <button disabled={laeuft} className={hauptknopf}>
           Gerät freischalten
         </button>

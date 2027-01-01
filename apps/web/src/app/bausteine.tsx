@@ -1,5 +1,5 @@
 import { Link, useRouter } from '@tanstack/react-router';
-import { ArrowLeft, MapPin } from 'lucide-react';
+import { ArrowLeft, CircleAlert, MapPin } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { aufzaehlung, zeitraumText } from '@cdp/regeln/datum';
 import { MITGLIEDER, mitglied } from '@/domain/mitglieder';
@@ -13,6 +13,28 @@ import { useIch } from './ich';
 
 export const beschriftung = 'mb-1.5 block text-[15px] font-semibold';
 export const feldStil = 'h-12 w-full min-w-0 rounded-xl bg-tint/6 px-4 placeholder:text-soft';
+
+/** Was das Mitglied wollte, hat nicht geklappt. */
+export function Fehler({
+  id,
+  className = '',
+  children,
+}: {
+  id?: string;
+  className?: string;
+  children: ReactNode;
+}) {
+  return (
+    <div
+      className={`flex items-start gap-2.5 rounded-2xl bg-fehler/12 px-4 py-3 text-left text-[15px] leading-snug font-semibold ${className}`}
+    >
+      <CircleAlert size={20} aria-hidden className="shrink-0 text-fehler" />
+      <p id={id} role="alert">
+        {children}
+      </p>
+    </div>
+  );
+}
 
 /** Es gibt sechs Farben, danach beginnen sie von vorn. */
 export const farbeVon = (id: string) =>
@@ -182,9 +204,7 @@ export function Antwortknoepfe({ termin }: { termin: Termin }) {
         ]}
       />
       {fehler && (
-        <p role="alert" className="mt-3 text-[15px]">
-          {SERVER_FEHLT}
-        </p>
+        <Fehler className="mt-3">Deine Antwort ist nicht angekommen. {SERVER_FEHLT}</Fehler>
       )}
     </div>
   );

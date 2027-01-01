@@ -6,6 +6,7 @@ import { useState, type ReactNode } from 'react';
 import { Ablehnung, frage } from '@/server/anfrage';
 import { meldeGeraetAb } from '@/server/schluessel';
 import { SERVER_FEHLT, verlasseGruppe } from '@/server/zugang';
+import { Fehler } from './bausteine';
 import { useIch } from './ich';
 
 /** „Zuletzt benutzt: Gestern, 18:30“ */
@@ -152,11 +153,7 @@ function Rueckfrage({
           Abbrechen
         </button>
       </div>
-      {fehler && (
-        <p role="alert" className="mt-4 font-semibold">
-          {fehler}
-        </p>
-      )}
+      {fehler && <Fehler className="mt-4">{fehler}</Fehler>}
     </div>
   );
 }

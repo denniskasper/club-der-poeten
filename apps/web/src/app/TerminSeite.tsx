@@ -7,7 +7,7 @@ import { sageAb, useTermine } from '@/domain/termine';
 import { SERVER_FEHLT } from '@/server/zugang';
 import { festgelegterZeitraum, rueckmeldungen } from '@cdp/regeln/termine';
 import type { Mitglied, Termin } from '@cdp/regeln/typen';
-import { Abstimmung, Antwortknoepfe, Bild, farbeVon, Kopf, Ort } from './bausteine';
+import { Abstimmung, Antwortknoepfe, Bild, farbeVon, Fehler, Kopf, Ort } from './bausteine';
 import { pruefeDaten, type Eingabe } from '@cdp/regeln/kalender';
 import { IM_TERMIN, SICHTBAR } from './bereiche';
 import { Datumswahl } from './Datumswahl';
@@ -144,7 +144,7 @@ function Vorschlag({ termin }: { termin: Termin }) {
       }}
     >
       <Datumswahl modus={modus} daten={daten} aendere={setDaten} />
-      {fehler && <p role="alert">{fehler}</p>}
+      {fehler && <Fehler>{fehler}</Fehler>}
       <div className="flex gap-2">
         <button className="h-12 flex-1 rounded-full bg-accent font-semibold text-on-accent">
           Vorschlagen
@@ -253,9 +253,7 @@ function Absagen({ id }: { id: string }) {
             </button>
           </div>
           {fehler && (
-            <p role="alert" className="mt-3 text-[15px]">
-              {SERVER_FEHLT}
-            </p>
+            <Fehler className="mt-3">Der Termin ist nicht abgesagt. {SERVER_FEHLT}</Fehler>
           )}
         </>
       ) : (
