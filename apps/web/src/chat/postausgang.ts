@@ -61,7 +61,7 @@ async function versuche({ nachricht: { id, von, text = '' }, um }: Ungesendet) {
   const bereit = Promise.all([verschluesselt(), schlange]);
   const gesendet = bereit.then(([inhalt]) =>
     // Mit derselben `id` kommt sie nur einmal an, auch wenn beim ersten Mal die Antwort fehlte.
-    sende<GesendeteNachricht>('POST', '/nachrichten', { id, inhalt }, zeitgrenze()),
+    sende<GesendeteNachricht>('POST', '/nachrichten', { id, inhalt }, { signal: zeitgrenze() }),
   );
   schlange = gesendet.then(
     () => {},

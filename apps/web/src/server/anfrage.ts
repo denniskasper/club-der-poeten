@@ -31,19 +31,22 @@ let unterwegs = 0;
 /** Ein Neuladen könnte jetzt verlieren, was gerade zum Server geht. */
 export const sendetGerade = () => unterwegs > 0;
 
-/** Schickt dem Server etwas, sonst wie `frage`. */
+/**
+ * Schickt dem Server etwas, sonst wie `frage`. Mit `keepalive` kommt es auch an, wenn die Seite
+ * gleich danach schließt. Das erlaubt der Browser nur für höchstens 64 KB.
+ */
 export const sende = <T = void>(
   methode: 'POST' | 'PUT' | 'DELETE',
   pfad: string,
   inhalt?: unknown,
-  abbruch?: AbortSignal,
+  optionen?: Pick<RequestInit, 'signal' | 'keepalive'>,
 ) => {
   unterwegs++;
   return frage<T>(pfad, {
     method: methode,
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(inhalt),
-    signal: abbruch,
+    ...optionen,
   }).finally(() => unterwegs--);
 };
 

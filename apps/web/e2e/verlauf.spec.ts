@@ -42,6 +42,17 @@ const ungesendete = (page: Page) =>
     () => Object.keys(localStorage).filter((name) => name.startsWith('ungesendet/')).length,
   );
 
+/**
+ * Wartet, bis der Server weiß, dass alles gelesen ist. Der Titel sagt das schon vorher, und wer dann
+ * neu lädt, bekommt vielleicht noch den alten Stand.
+ */
+async function allesGelesen(page: Page) {
+  await expect
+    .poll(async () => (await (await page.request.get('/api/gelesen')).json()).anzahl)
+    .toBe(0);
+  await expect(page).toHaveTitle('Club der Poeten');
+}
+
 /** Tut so, als wäre ein anderer Tab oder eine andere App offen. */
 const zeige = (page: Page, sichtbar: boolean) =>
   page.evaluate((an) => {
@@ -77,7 +88,7 @@ test('eine Trennlinie zeigt, wo Ungelesenes beginnt, und die Zahl steht an Navig
   await server.meldeAlles();
   await expect(nachricht(page, 'Vier')).toBeVisible();
   await expect(linie(page)).toHaveText('3 neue Nachrichten');
-  await expect(page).toHaveTitle('Club der Poeten');
+  await allesGelesen(page);
 
   await page.reload();
   await expect(nachricht(page, 'Vier')).toBeVisible();
@@ -93,7 +104,7 @@ test('bei viel Ungelesenem öffnet der Chat an der Trennlinie, und gelesen ist e
   await page.reload();
   await expect(linie(page)).toHaveText('20 neue Nachrichten');
   await verlauf(page).evaluate((el) => el.scrollTo({ top: el.scrollHeight }));
-  await expect(page).toHaveTitle('Club der Poeten');
+  await allesGelesen(page);
   await page.goto('/profil');
   // Mehr, als sonst auf einmal geladen wird.
   await server.schreibeAls('Ida', schluessel, viele(150, 'Neu'));
@@ -123,6 +134,35 @@ test('was in einem anderen Tab ankommt, ist ungelesen, bis man zurückkommt', as
   await zeige(page, true);
   await expect(page).toHaveTitle('Club der Poeten');
   await expect(linie(page)).toBeVisible();
+});
+
+test('was man gelesen hat, bleibt gelesen, auch wenn man die App sofort schließt', async ({
+  page,
+  context,
+  server,
+}) => {
+  const schluessel = await oeffneChat(page);
+  await startLink(page).click();
+  await server.schreibeAls('Jonte', schluessel, ['Eins', 'Zwei']);
+  await server.meldeAlles();
+  await expect(page).toHaveTitle('(2) Club der Poeten');
+  // Die Meldung an den Server ist beim Schließen noch unterwegs.
+  let gibFrei = () => {};
+  const frei = new Promise<void>((fertig) => (gibFrei = fertig));
+  let gemeldet = false;
+  await context.route('**/api/gelesen', async (r) => {
+    if (r.request().method() !== 'PUT') return r.fallback();
+    gemeldet = true;
+    await frei;
+    await r.continue();
+  });
+  await chatLink(page).click();
+  await expect.poll(() => gemeldet).toBe(true);
+  await page.goto('about:blank');
+  gibFrei();
+  await expect
+    .poll(async () => (await (await context.request.get('/api/gelesen')).json()).anzahl)
+    .toBe(0);
 });
 
 test('Gelesenes gilt auch auf dem zweiten Gerät', async ({ page, browser, server }) => {
@@ -220,7 +260,7 @@ test('man kommt bis zur allerersten Nachricht, auch wenn das Laden einmal scheit
   await page.goto('/chat');
   await expect(linie(page)).toHaveText('250 neue Nachrichten');
   await verlauf(page).evaluate((el) => el.scrollTo({ top: el.scrollHeight }));
-  await expect(page).toHaveTitle('Club der Poeten');
+  await allesGelesen(page);
   await page.reload();
   await expect(nachricht(page, 'Nachricht 250')).toBeInViewport();
   await page.route('**/api/nachrichten?vor=*', (r) => r.abort(), { times: 1 });

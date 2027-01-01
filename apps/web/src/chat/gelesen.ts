@@ -29,6 +29,7 @@ export const useUngelesen = () =>
 export function markiereGelesen(bis: string) {
   zeigeUngelesen(NICHTS);
   aendereVerlauf((v) => ({ ...v, ungelesen: NICHTS }));
-  // Geht das verloren, ist die Nachricht nach dem nächsten Verbinden einfach wieder ungelesen.
-  void sende('PUT', '/gelesen', { bis }).catch(() => {});
+  // Auch wer die App gleich nach dem Lesen schließt, hat gelesen. Geht es trotzdem verloren, ist die
+  // Nachricht nach dem nächsten Verbinden einfach wieder ungelesen.
+  void sende('PUT', '/gelesen', { bis }, { keepalive: true }).catch(() => {});
 }
