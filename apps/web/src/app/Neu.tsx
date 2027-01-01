@@ -5,7 +5,7 @@ import { TERMIN_HOECHSTENS } from '@cdp/regeln/schnittstelle';
 import { legeAn } from '@/domain/termine';
 import { SERVER_FEHLT } from '@/server/zugang';
 import type { Termin } from '@cdp/regeln/typen';
-import { feldStil, Kopf, Wahl } from './bausteine';
+import { Fehler, feldStil, Kopf, Wahl } from './bausteine';
 import { pruefeDaten, type Eingabe } from '@cdp/regeln/kalender';
 import { IM_TERMIN } from './bereiche';
 import { Datumswahl } from './Datumswahl';
@@ -156,11 +156,7 @@ export function Neu() {
               onChange={(e) => setNotiz(e.target.value)}
             />
           </label>
-          {fehler && (
-            <p role="alert" className="font-semibold">
-              {fehler}
-            </p>
-          )}
+          {fehler && <Fehler>{fehler}</Fehler>}
           <button
             disabled={laeuft}
             className="h-13 w-full rounded-full bg-accent text-lg font-semibold text-on-accent active:scale-[.98] disabled:opacity-60 lg:w-fit lg:px-10"

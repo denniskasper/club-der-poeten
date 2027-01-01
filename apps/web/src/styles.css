@@ -8,6 +8,7 @@
   --color-soft: var(--soft);
   --color-tint: var(--tint);
   --color-aufnahme: var(--aufnahme);
+  --color-fehler: var(--fehler);
   --color-line: var(--line);
   --color-accent: var(--accent);
   --color-on-accent: var(--on-accent);
@@ -26,6 +27,7 @@
   /* Halb durchsichtig für Knöpfe und Felder, damit es keine zweite, neutrale Graufamilie gibt. */
   --tint: #1c4fa8;
   --aufnahme: #d3203a;
+  --fehler: #b4142c;
   --line: #dde4ee;
   --accent: #0b4dff;
   --on-accent: #ffffff;
@@ -48,6 +50,7 @@
     --soft: #9ba8bf;
     --tint: #a9c1ff;
     --aufnahme: #ff6b7d;
+    --fehler: #ff8594;
     --line: #263145;
     --accent: #7c9eff;
     --on-accent: #04102e;

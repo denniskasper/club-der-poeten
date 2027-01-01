@@ -2,6 +2,7 @@ import { Camera, Images, X } from 'lucide-react';
 import { useRef, useState, type ChangeEvent } from 'react';
 import type { Foto } from '@cdp/regeln/typen';
 import { FOTO_FEHLER, liesFoto } from '@/foto';
+import { Fehler } from './bausteine';
 
 /** Größer als Fotos im Chat, damit auch Kleingedrucktes lesbar bleibt. */
 const MAXIMAL = 1600;
@@ -73,11 +74,7 @@ export function BelegWahl({
         onChange={uebernimm}
       />
       <input ref={galerie} type="file" accept="image/*" hidden onChange={uebernimm} />
-      {fehler && (
-        <p role="alert" className="mt-2 text-[15px] font-semibold">
-          {fehler}
-        </p>
-      )}
+      {fehler && <Fehler className="mt-2">{fehler}</Fehler>}
     </div>
   );
 }
