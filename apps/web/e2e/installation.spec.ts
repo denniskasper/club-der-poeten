@@ -185,6 +185,28 @@ test.describe('eine neue Version', () => {
     expect(await version(page)).toBeNull();
   });
 
+  test('wartet, solange da steht, welches Gerät sich gerade angemeldet hat', async ({
+    page,
+    server,
+    playwright,
+    baseURL,
+  }) => {
+    const erstellt = page.waitForResponse((r) => r.url().endsWith('/api/geraetecode'));
+    await oeffne(page, '/geraet?fuer=mich');
+    const { geheimnis } = await (await erstellt).json();
+    const neues = await playwright.request.newContext({ baseURL, ...GAST });
+    expect((await neues.post('/api/sitzung/geraetecode', { data: { geheimnis } })).ok()).toBe(true);
+    await neues.dispose();
+    const bestaetigung = page.getByRole('heading', { name: 'Dein neues Gerät ist angemeldet' });
+    await expect(bestaetigung).toBeVisible();
+    server.veroeffentliche('zwei');
+    await findeNeue(page);
+    await zeige(page, false);
+    await page.waitForTimeout(500);
+    await expect(bestaetigung).toBeVisible();
+    expect(await version(page)).toBeNull();
+  });
+
   test('wartet auf eine ungesendete Nachricht, für die auf dem Gerät kein Platz war', async ({
     page,
     server,

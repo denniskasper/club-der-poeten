@@ -21,6 +21,8 @@ async function schreibe(page: Page, text: string) {
   await page.getByRole('textbox', { name: 'Nachricht' }).fill(text);
   await page.getByRole('button', { name: 'Senden' }).click();
   await expect(verlauf(page).getByText(text)).toBeVisible();
+  // Bis dahin liegt sie im Speicher des Geräts, und `neuesMitglied` nähme sie mit.
+  await expect(verlauf(page).getByText('Wird gesendet')).toHaveCount(0);
 }
 
 /** Ein Gerät ohne Anmeldung, dessen Kamera schon läuft. */
@@ -120,6 +122,65 @@ test('der Code für ein anderes Mitglied meldet niemanden an', async ({ page, br
   await neu.context().close();
 });
 
+test('ein schon angemeldetes Gerät schaltet sich damit frei und bleibt bei seinem Mitglied', async ({
+  page,
+  browser,
+  server,
+}) => {
+  await page.goto('/chat');
+  await schreibe(page, 'Von früher');
+  await (await neuesMitglied(page, browser, server, 'Tarek')).context().close();
+
+  for (const name of ['Merle', 'Tarek']) {
+    const neu = await (await browser.newContext(GAST)).newPage();
+    await simuliereKamera(neu);
+    let anmeldungen = 0;
+    neu.on('request', (r) => void (r.url().endsWith('/api/sitzung/geraetecode') && anmeldungen++));
+    await neu.goto('/geraet');
+    const email = `${name.toLowerCase()}@example.org`;
+    await neu.getByRole('textbox', { name: 'E-Mail-Adresse' }).fill(email);
+    await neu.getByRole('button', { name: 'Code schicken' }).click();
+    await expect(neu.getByRole('heading', { name: 'Gib den Code ein' })).toBeVisible();
+    await neu.getByRole('textbox', { name: 'Code' }).fill(await server.codeAn(email));
+    await neu.getByRole('button', { name: 'Anmelden', exact: true }).click();
+    await expect(neu.getByLabel('Kamerabild')).toBeVisible();
+
+    await halteVor(neu, await zeigeCode(page, 'Mein neues Gerät'));
+    await expect(verlauf(neu).getByText('Von früher')).toBeVisible();
+    await neu.goto('/profil');
+    await expect(neu.getByText(email)).toBeVisible();
+    expect(anmeldungen).toBe(0);
+    await neu.context().close();
+  }
+});
+
+test('ohne Kamera nennt die Anmeldeseite den Weg per E-Mail', async ({ browser }) => {
+  for (const [meldung, ohneKamera] of [
+    [
+      'Keine Kamera gefunden',
+      () => {
+        navigator.mediaDevices.getUserMedia = async () => {
+          throw new DOMException('', 'NotFoundError');
+        };
+      },
+    ],
+    [
+      'Dieser Browser kann nicht scannen',
+      () => Object.defineProperty(navigator, 'mediaDevices', { value: undefined }),
+    ],
+  ] as const) {
+    const neu = await (await browser.newContext(GAST)).newPage();
+    await neu.addInitScript(ohneKamera);
+    await neu.goto('/');
+    await neu.getByRole('button', { name: 'Mit QR-Code anmelden' }).click();
+    await expect(neu.getByRole('alert')).toContainText(meldung);
+    await expect(neu.getByRole('alert')).toContainText('melde dich per E-Mail an');
+    await neu.getByRole('button', { name: 'Mit E-Mail anmelden' }).click();
+    await expect(neu.getByRole('textbox', { name: 'E-Mail-Adresse' })).toBeVisible();
+    await neu.context().close();
+  }
+});
+
 test('ein neuer Code und das Schließen der Seite machen den bisherigen ungültig', async ({
   page,
   browser,
@@ -144,10 +205,11 @@ test('ein neuer Code und das Schließen der Seite machen den bisherigen ungülti
   const zweiter = await zeigeCode(fenster, 'Mein neues Gerät');
   await fenster.close({ runBeforeUnload: true });
   await expect.poll(() => fenster.isClosed()).toBe(true);
+  // Die Meldung zum ersten steht noch da, deshalb zählt die Antwort des Servers.
+  const antwort = neu.waitForResponse('**/api/sitzung/geraetecode');
   await halteVor(neu, zweiter);
-  await expect.poll(() => versuche).toBe(2);
+  expect((await antwort).status()).toBe(410);
   await expect(ungueltig).toBeVisible();
-  await expect(anmelden(neu)).toHaveCount(0);
 
   // Mit dem nächsten klappt es ohne Umweg.
   await halteVor(neu, await zeigeCode(page, 'Mein neues Gerät'));

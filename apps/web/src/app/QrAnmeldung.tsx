@@ -31,7 +31,7 @@ export function QrAnmeldung({ zurueck }: { zurueck: () => void }) {
   };
   return (
     <Tuer titel="Halte die Kamera auf den Code">
-      <Kamera gefunden={gefunden} />
+      <Kamera gefunden={gefunden} sonst="melde dich per E-Mail an" />
       <ol className={schritte}>
         <li>Nimm ein Gerät, auf dem du schon angemeldet bist.</li>
         <li>

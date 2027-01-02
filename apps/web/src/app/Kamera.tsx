@@ -9,11 +9,16 @@ export const schritte = 'mt-8 list-decimal space-y-2 pl-5 text-[17px] marker:tex
 export const SPEICHERN =
   'Der Zugang ließ sich auf diesem Gerät nicht speichern. Öffne die App nicht im privaten Modus.';
 
-/** Woran es liegt, dass kein Kamerabild kommt. */
-const kamerafehler = (fehler: unknown) =>
-  fehler instanceof DOMException && fehler.name === 'NotAllowedError'
-    ? 'Erlaube „Club der Poeten“ in den Einstellungen deines Browsers die Kamera, dann kannst du scannen.'
-    : 'Die Kamera lässt sich nicht öffnen. Schließ andere Apps, die sie gerade benutzen.';
+/** Woran es liegt, dass kein Kamerabild kommt. `sonst` nennt den Weg ohne Kamera. */
+function kamerafehler(fehler: unknown, sonst: string) {
+  const name = fehler instanceof DOMException ? fehler.name : '';
+  if (name === 'NotAllowedError')
+    return 'Erlaube „Club der Poeten“ in den Einstellungen deines Browsers die Kamera, dann kannst du scannen.';
+  if (name === 'NotFoundError') return `Keine Kamera gefunden. Schließ eine an oder ${sonst}.`;
+  if (!navigator.mediaDevices)
+    return `Dieser Browser kann nicht scannen. Öffne die App in Safari oder Chrome oder ${sonst}.`;
+  return 'Die Kamera lässt sich nicht öffnen. Schließ andere Apps, die sie gerade benutzen.';
+}
 
 const PAUSE_MS = 1000;
 
@@ -23,9 +28,12 @@ const PAUSE_MS = 1000;
  */
 export function Kamera({
   gefunden,
+  sonst,
   fertig,
 }: {
   gefunden: (code: string) => Promise<string | undefined>;
+  /** Was ohne Kamera hilft, etwa „melde dich per E-Mail an“. */
+  sonst: string;
   fertig?: () => void;
 }) {
   const video = useRef<HTMLVideoElement>(null);
@@ -34,6 +42,7 @@ export function Kamera({
   const [fehler, setFehler] = useState('');
   const pruefe = useEffectEvent(gefunden);
   const beende = useEffectEvent(() => fertig?.());
+  const erklaere = useEffectEvent((f: unknown) => setFehler(kamerafehler(f, sonst)));
 
   useEffect(() => {
     const ende = new AbortController();
@@ -59,7 +68,7 @@ export function Kamera({
         if (ende.signal.aborted) return;
         ende.abort();
         setGesperrt(true);
-        setFehler(kamerafehler(f));
+        erklaere(f);
       });
     return () => ende.abort();
   }, [versuch]);

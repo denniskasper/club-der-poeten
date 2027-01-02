@@ -132,10 +132,24 @@ it('macht mit einem neuen Code und beim Schließen den bisherigen ungültig', as
 });
 
 it('lässt von gleichzeitig angeforderten Codes nur einen gelten', async () => {
-  const { handy, hole } = await merlesGeraete();
-  await Promise.all(Array.from({ length: 10 }, () => hole('/api/zustand')));
-  const codes = await Promise.all(Array.from({ length: 5 }, () => zeige(handy)));
-  const staende = await Promise.all(codes.map((c) => stand(handy, c)));
+  const { handy, datenbank } = await merlesGeraete();
+  const pg = new Pg({ connectionString: datenbank.url });
+  await pg.connect();
+  onTestFinished(() => pg.end());
+  // Hält das Speichern auf, bis beide Anfragen so weit sind, wie sie kommen.
+  await pg.query('BEGIN');
+  await pg.query('SELECT id FROM sitzungen FOR UPDATE');
+  const angefordert = Promise.all([zeige(handy), zeige(handy)]);
+  const wartende = async () =>
+    (
+      await pg.query(
+        `SELECT DISTINCT l.pid FROM pg_locks l JOIN pg_stat_activity a USING (pid)
+         WHERE NOT l.granted AND a.datname = current_database()`,
+      )
+    ).rowCount;
+  await expect.poll(wartende, { timeout: 4000 }).toBe(2);
+  await pg.query('COMMIT');
+  const staende = await Promise.all((await angefordert).map((c) => stand(handy, c)));
   expect(staende.filter((s) => s.gilt)).toHaveLength(1);
 });
 

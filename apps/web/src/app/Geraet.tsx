@@ -180,7 +180,8 @@ function EigenesGeraet({ schluessel }: { schluessel: Gruppenschluessel }) {
       <h1 ref={titel} tabIndex={-1} className={`${ueberschrift} outline-none`}>
         Dein neues Gerät ist angemeldet
       </h1>
-      <p className="mt-3 text-[17px]">
+      {/* Lüde die Seite für eine neue Version neu, stünde hier statt der Warnung ein neuer Code. */}
+      <p data-entwurf className="mt-3 text-[17px]">
         <b className="font-semibold">{angemeldet}</b> steht jetzt unter „Deine Geräte“. Ist das
         nicht dein Gerät, melde es dort sofort ab.
       </p>
@@ -332,7 +333,11 @@ function Scannen() {
   return (
     <Rahmen titel="Code scannen">
       <h1 className={ueberschrift}>Halte die Kamera auf den Code</h1>
-      <Kamera gefunden={gefunden} fertig={() => void navigate({ to: '/chat', replace: true })} />
+      <Kamera
+        gefunden={gefunden}
+        sonst="gib deinen Wiederherstellungscode ein"
+        fertig={() => void navigate({ to: '/chat', replace: true })}
+      />
       <SoBekommstDuDenCode />
       <Link
         to="/wiederherstellung"
