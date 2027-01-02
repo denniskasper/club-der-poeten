@@ -4,18 +4,25 @@ import { useQuery } from '@tanstack/react-query';
 import { Laptop, LogOut, Smartphone } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { anzahlUngesendet } from '@/chat/postausgang';
+import { MITGLIEDER, useMitglieder } from '@/domain/mitglieder';
 import { Ablehnung, frage } from '@/server/anfrage';
-import { useZugriff, type Abgemeldet } from '@/server/schluessel';
+import { useOhneAusweis, useZugriff, type Abgemeldet } from '@/server/schluessel';
 import { meldeGeraetAb, useWiederherstellung } from '@/server/wiederherstellung';
 import { meldeAb, SERVER_FEHLT, verlasseGruppe } from '@/server/zugang';
 import { Fehler } from './bausteine';
 import { useIch } from './ich';
-import { Codekarte } from './Wiederherstellung';
+import { Code } from './Wiederherstellung';
 
 /** „Zuletzt benutzt: Gestern, 18:30“ */
 function zuletztText({ dieses, zuletzt }: Geraet) {
   const zeit = zeitIso(new Date(zuletzt));
   return `Zuletzt benutzt: ${dieses ? 'gerade eben' : `${verlaufTagText(zeit)}, ${uhrzeit(zeit)}`}`;
+}
+
+interface Ergebnis {
+  wie: Abgemeldet;
+  /** Ob die Rückfrage einen neuen Wiederherstellungscode angekündigt hat. */
+  versprochen: boolean;
 }
 
 export function Geraete() {
@@ -24,9 +31,11 @@ export function Geraete() {
     queryFn: () => frage<Geraet[]>('/geraete'),
   });
   const { data: wiederherstellung } = useWiederherstellung();
-  const [abgemeldet, setAbgemeldet] = useState<Abgemeldet>();
+  const [abgemeldet, setAbgemeldet] = useState<Ergebnis>();
+  // Damit die Namen schon da sind, wenn eine der Rückfragen aufgeht.
+  useOhneAusweis();
   if (!geraete) return null;
-  const code = wiederherstellung?.code;
+  const { code, zuErsetzen = false } = wiederherstellung ?? {};
   return (
     <section className="mt-12">
       <h2 id="geraete" className="mb-2 text-2xl font-bold tracking-tight">
@@ -39,23 +48,25 @@ export function Geraete() {
       </ul>
       <p role="status" className={abgemeldet ? 'mt-3 text-[17px]' : ''}>
         {abgemeldet && 'Das Gerät ist abgemeldet.'}
-        {abgemeldet === 'neuerCode' && ' Dein alter Wiederherstellungscode gilt nicht mehr.'}
-        {abgemeldet === 'alterCode' &&
-          wiederherstellung?.vorhanden &&
-          ' Dein Wiederherstellungscode gilt weiter. Schalte dieses Gerät frei und erstelle dann einen neuen.'}
+        {abgemeldet?.wie === 'neuerCode' && ' Dein alter Wiederherstellungscode gilt nicht mehr.'}
+        {abgemeldet?.versprochen &&
+          abgemeldet.wie !== 'neuerCode' &&
+          zuErsetzen &&
+          ' Ein neuer Wiederherstellungscode ließ sich dabei nicht erstellen.'}
       </p>
-      {code?.ersetzt && (
+      {(code?.ersetzt || zuErsetzen) && (
         <div className="mt-4">
-          <Codekarte key={code.kennung} {...code} />
+          <Code code={code} zuErsetzen={zuErsetzen} />
         </div>
       )}
     </section>
   );
 }
 
-function Zeile({ geraet: g, fertig }: { geraet: Geraet; fertig: (wie: Abgemeldet) => void }) {
+function Zeile({ geraet: g, fertig }: { geraet: Geraet; fertig: (ergebnis: Ergebnis) => void }) {
   const ich = useIch();
   const { data: zugriff } = useZugriff();
+  const neuerCode = !!zugriff?.schluessel && !zugriff.abgelehnt;
   const [fragt, setFragt] = useState(false);
   const Zeichen = /iPhone|iPad|Android/.test(g.name) ? Smartphone : Laptop;
   return (
@@ -86,16 +97,33 @@ function Zeile({ geraet: g, fertig }: { geraet: Geraet; fertig: (wie: Abgemeldet
         <Rueckfrage
           name={`${g.name} abmelden`}
           knopf="Gerät abmelden"
-          tu={async () => fertig(await meldeGeraetAb(ich, g.id))}
+          tu={async () => fertig({ wie: await meldeGeraetAb(ich, g.id), versprochen: neuerCode })}
           abbrechen={() => setFragt(false)}
         >
           Dort ist dann nichts Neues mehr zu lesen. Deine offenen Einladungslinks werden ungültig.{' '}
-          {zugriff?.schluessel
+          {neuerCode
             ? 'Auch dein Wiederherstellungscode gilt dann nicht mehr, du bekommst gleich einen neuen.'
-            : 'Dein Wiederherstellungscode gilt weiter, weil dieses Gerät den Chat noch nicht lesen kann. Erstelle nach dem Freischalten einen neuen.'}
+            : zugriff?.abgelehnt
+              ? 'Dein Wiederherstellungscode gilt weiter, weil dieses Gerät gerade keinen neuen erstellen kann.'
+              : 'Dein Wiederherstellungscode gilt weiter, weil dieses Gerät den Chat noch nicht lesen kann. Erstelle nach dem Freischalten einen neuen.'}
         </Rueckfrage>
       )}
     </li>
+  );
+}
+
+/** Nach jedem Abmelden gibt es einen neuen Schlüssel. An manchen geht er vorbei. */
+function OhneAusweis() {
+  useMitglieder();
+  const { data: ids } = useOhneAusweis(true);
+  const namen = MITGLIEDER.filter((m) => ids?.includes(m.id)).map((m) => m.name);
+  if (!namen.length) return null;
+  return (
+    <p className="mt-3 text-[17px] font-semibold">
+      {namen.length === 1
+        ? `${namen[0]} braucht danach einen QR-Code, um Neues zu lesen. Am besten öffnet ${namen[0]} die App vorher noch einmal.`
+        : `${new Intl.ListFormat('de').format(namen)} brauchen danach einen QR-Code, um Neues zu lesen. Am besten öffnen sie die App vorher noch einmal.`}
+    </p>
   );
 }
 
@@ -203,6 +231,7 @@ function Rueckfrage({
   return (
     <div data-entwurf role="group" aria-label={name} className="pt-1 pb-3">
       <p className="text-[17px]">{children}</p>
+      <OhneAusweis />
       <div className="mt-4 flex flex-wrap gap-2">
         <button
           disabled={laeuft}

@@ -18,10 +18,12 @@ import {
 } from './schluessel';
 
 interface Codestand {
-  /** Ob es für dieses Mitglied einen Code gibt. */
-  vorhanden: boolean;
+  /** Welcher Code für dieses Mitglied gilt. Fehlt, wenn es keinen gibt. */
+  kennung?: string;
   /** Nur auf dem Gerät, das ihn erstellt hat, und nur, bis er aufbewahrt ist. */
   code?: GemerkterCode;
+  /** Ein Gerät ist weg, das diesen Code vielleicht kennt. Das Mitglied soll einen neuen erstellen. */
+  zuErsetzen: boolean;
 }
 
 const BEREICH = 'wiederherstellung';
@@ -59,8 +61,9 @@ async function lade(ich: string, schluessel?: Gruppenschluessel): Promise<Codest
     });
     stand = await hole();
   }
-  const code = codespeicher.alle(ich).find((c) => c.kennung === stand?.kennung);
-  return { vorhanden: !!stand, code };
+  const kennung = stand?.kennung;
+  const code = codespeicher.alle(ich).find((c) => c.kennung === kennung);
+  return { kennung, code, zuErsetzen: !!kennung && codespeicher.zuErsetzen(ich) === kennung };
 }
 
 /** Lässt den ersten Code entstehen, sobald dieses Gerät Zugang hat und es noch keinen gibt. */
@@ -88,6 +91,19 @@ export async function erstelleNeuenCode(ich: string) {
   }
 }
 
+/** Der bisherige Code gilt weiter. Das merkt sich dieses Gerät, bis er ersetzt ist. */
+async function rateZumErsetzen(ich: string, wie: Abgemeldet) {
+  // Antwortet der Server gerade nicht, zählt, was zuletzt galt.
+  const stand = await hole().catch(
+    () => abfragen.getQueriesData<Codestand>({ queryKey: [BEREICH] }).findLast(([, d]) => d)?.[1],
+  );
+  const kennung = stand?.kennung;
+  if (!kennung) return;
+  // Beim ersten Versuch fehlte vielleicht nur die Antwort. Dann ist der Code schon neu.
+  const neu = codespeicher.alle(ich).some((c) => c.kennung === kennung && c.ersetzt);
+  if (wie !== 'schonWeg' || !neu) codespeicher.merkeZuErsetzen(ich, kennung);
+}
+
 /** Meldet ein anderes eigenes Gerät ab. Den neuen Code zeigt danach `useWiederherstellung`. */
 export async function meldeGeraetAb(ich: string, id: string): Promise<Abgemeldet> {
   const packeCode = async (schluessel: Gruppenschluessel) => {
@@ -95,7 +111,11 @@ export async function meldeGeraetAb(ich: string, id: string): Promise<Abgemeldet
     return { paket: await packe(ich, schluessel, bisheriger ?? null), bisheriger };
   };
   try {
-    return await nacheinander(() => entferneGeraet(id, packeCode, gilt));
+    return await nacheinander(async () => {
+      const wie = await entferneGeraet(id, packeCode, gilt);
+      if (wie !== 'neuerCode') await rateZumErsetzen(ich, wie);
+      return wie;
+    });
   } finally {
     for (const bereich of ['schluessel', 'einladungen'])
       void abfragen.invalidateQueries({ queryKey: [bereich] });

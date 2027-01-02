@@ -16,9 +16,19 @@ export interface Codespeicher {
   merke(mitglied: string, code: GemerkterCode): void;
   /** Vergisst den Code mit dieser Kennung und alle älteren. Neuere hat das Mitglied noch nicht gesehen. */
   vergiss(mitglied: string, kennung: string): void;
+  /**
+   * Die Kennung des Codes, den das Mitglied ersetzen soll, weil ihn vielleicht jemand Fremdes hat.
+   * Gilt er nicht mehr, ist es geschehen.
+   */
+  zuErsetzen(mitglied: string): string | undefined;
+  merkeZuErsetzen(mitglied: string, kennung: string): void;
+  /** Vergisst alles zu diesem Mitglied. */
+  leere(mitglied: string): void;
 }
 
 const fach = (mitglied: string) => `wiederherstellungscode/${mitglied}`;
+
+const fachZuErsetzen = (mitglied: string) => `${fach(mitglied)}/zu-ersetzen`;
 
 /** Der neueste steht vorn. */
 const schreibe = (mitglied: string, codes: GemerkterCode[]) =>
@@ -34,5 +44,11 @@ export const codespeicher: Codespeicher = {
     const alle = codespeicher.alle(mitglied);
     const stelle = alle.findIndex((c) => c.kennung === kennung);
     if (stelle >= 0) schreibe(mitglied, alle.slice(0, stelle));
+  },
+  zuErsetzen: (mitglied) => localStorage.getItem(fachZuErsetzen(mitglied)) ?? undefined,
+  merkeZuErsetzen: (mitglied, kennung) => localStorage.setItem(fachZuErsetzen(mitglied), kennung),
+  leere(mitglied) {
+    localStorage.removeItem(fach(mitglied));
+    localStorage.removeItem(fachZuErsetzen(mitglied));
   },
 };

@@ -1,4 +1,5 @@
 import type { Browser, Page } from '@playwright/test';
+import { neuesMitglied } from './gruppe';
 import { expect, GAST, test } from './hilfe';
 
 // Hier spielen bis zu vier Geräte mit, und jedes meldet sich erst an.
@@ -50,18 +51,12 @@ async function mitCode(browser: Browser, server: Server, email: string, code: st
   return neu;
 }
 
-/** Tarek tritt bei und scannt den Code von Merles Bildschirm. */
-async function tarekTrittBei(page: Page, browser: Browser, server: Server) {
-  await page.goto('/einladen');
-  await page.getByRole('button', { name: 'Einladungslink erstellen' }).click();
-  const link = await page.getByRole('textbox', { name: 'Einladungslink' }).inputValue();
-  await page.goto('/geraet');
+/** `page` zeigt unter „Gerät hinzufügen“ einen Code, und die Kamera von `geraet` sieht ab jetzt ihn. */
+async function halteVor(geraet: Page, page: Page) {
   const qr = page.getByRole('img', { name: 'QR-Code' });
   await expect(qr).toBeVisible();
   const bild = `data:image/png;base64,${(await qr.screenshot()).toString('base64')}`;
-
-  const tarek = await (await browser.newContext(GAST)).newPage();
-  await tarek.addInitScript((src) => {
+  await geraet.addInitScript((src) => {
     navigator.mediaDevices.getUserMedia = async () => {
       const leinwand = Object.assign(document.createElement('canvas'), { width: 640, height: 480 });
       const stift = leinwand.getContext('2d')!;
@@ -78,6 +73,16 @@ async function tarekTrittBei(page: Page, browser: Browser, server: Server) {
       return strom;
     };
   }, bild);
+}
+
+/** Tarek tritt bei und scannt den Code von Merles Bildschirm. */
+async function tarekTrittBei(page: Page, browser: Browser, server: Server) {
+  await page.goto('/einladen');
+  await page.getByRole('button', { name: 'Einladungslink erstellen' }).click();
+  const link = await page.getByRole('textbox', { name: 'Einladungslink' }).inputValue();
+  const tarek = await (await browser.newContext(GAST)).newPage();
+  await page.goto('/geraet');
+  await halteVor(tarek, page);
   await tarek.goto(link);
   await tarek.getByRole('textbox', { name: 'Dein Name' }).fill('Tarek');
   await gibEmailUndCode(tarek, server, 'tarek@example.org', 'Beitreten');
@@ -90,6 +95,11 @@ async function tarekTrittBei(page: Page, browser: Browser, server: Server) {
   expect((await dabei).status()).toBe(204);
   return tarek;
 }
+
+/** Der Rat, einen neuen Wiederherstellungscode zu erstellen. */
+const rat = (page: Page) => page.getByRole('region', { name: 'Neuer Wiederherstellungscode' });
+/** Steht über jeder Seite, wenn der Server den Schlüssel dieses Geräts nicht annimmt. */
+const abgelehnt = (page: Page) => page.getByText('kann gerade nichts Neues senden');
 
 test('ein abgemeldetes Gerät ist sofort draußen, und alle anderen schreiben ohne neuen Code weiter', async ({
   page,
@@ -171,20 +181,42 @@ test('ohne eigenen Zugang lässt das Abmelden den Wiederherstellungscode gültig
   await page.getByRole('button', { name: 'Einladungslink erstellen' }).click();
   const link = await page.getByRole('textbox', { name: 'Einladungslink' }).inputValue();
 
-  const neu = await (await browser.newContext(GAST)).newPage();
+  let neu = await (await browser.newContext(GAST)).newPage();
   await neu.goto('/profil');
   await gibEmailUndCode(neu, server, 'merle@example.org', 'Anmelden');
   await geraete(neu).nth(1).getByRole('button', { name: 'abmelden' }).click();
   await expect(neu.getByText('Dein Wiederherstellungscode gilt weiter')).toBeVisible();
   await neu.getByRole('button', { name: 'Gerät abmelden' }).click();
   await expect(anmelden(page)).toBeVisible();
-  await expect(neu.getByText('Das Gerät ist abgemeldet.')).toContainText('einen neuen');
-  await expect(neu.getByRole('region', { name: 'Wiederherstellungscode' })).toHaveCount(0);
+  await expect(neu.getByText('Das Gerät ist abgemeldet.')).toBeVisible();
+  await expect(neu.getByTestId('code')).toHaveCount(0);
 
+  // Der Rat bleibt, bis er befolgt ist: auf anderen Seiten und nach einem Neustart.
+  await expect(rat(neu)).toContainText('Der bisherige gilt noch');
+  await expect(rat(neu)).toContainText('Schalte dieses Gerät erst frei');
+  await neu.goto('/chat');
+  await expect(rat(neu)).toBeVisible();
+  const kontext = neu.context();
+  await neu.close();
+  neu = await kontext.newPage();
+  await neu.goto('/');
+  await rat(neu).getByRole('link', { name: 'Gerät freischalten' }).click();
+  await expect(neu).toHaveURL('/wiederherstellung');
   await neu.goto('/wiederherstellung');
   await neu.getByRole('textbox', { name: 'Wiederherstellungscode' }).fill(code);
   await neu.getByRole('button', { name: 'Gerät freischalten' }).click();
   await expect(verlauf(neu)).toBeVisible();
+  // Auch nach dem Freischalten.
+  await expect(rat(neu)).toBeVisible();
+  await neu.reload();
+  await rat(neu).getByRole('link', { name: 'Neuen Code erstellen' }).click();
+  await neu.getByRole('button', { name: 'Neuen Code erstellen' }).click();
+  await expect(neu.getByTestId('code')).not.toHaveText(code);
+  await expect(rat(neu)).toHaveCount(0);
+  await neu.getByRole('button', { name: 'Ich habe ihn aufbewahrt' }).click();
+  await neu.goto('/profil');
+  await expect(geraete(neu)).toHaveCount(1);
+  await expect(rat(neu)).toHaveCount(0);
   // Ein Link vom verlorenen Gerät lässt niemanden mehr herein.
   await page.goto(link);
   await expect(page.getByRole('textbox', { name: 'Dein Name' })).toHaveCount(0);
@@ -288,4 +320,120 @@ test('allein kann niemand die Gruppe verlassen', async ({ page }) => {
   await expect(page.getByRole('alert')).toContainText('noch niemand den Chat lesen');
   await page.goto('/chat');
   await expect(verlauf(page)).toBeVisible();
+});
+
+test('vor dem Abmelden und Verlassen steht da, wer danach einen QR-Code braucht', async ({
+  page,
+  browser,
+  server,
+}) => {
+  const code = await liesCode(page);
+  // Beide sind angemeldet, aber ihre Geräte waren noch nicht offen.
+  const tarek = await neuesMitglied(page, browser, server, 'Tarek');
+  const ida = await neuesMitglied(page, browser, server, 'Ida');
+  const verloren = await mitCode(browser, server, 'merle@example.org', code);
+  await page.goto('/profil');
+  const fragen = [
+    page.getByRole('button', { name: 'Abmelden', exact: true }).first(),
+    geraete(page).nth(1).getByRole('button', { name: 'abmelden' }),
+    page.getByRole('button', { name: 'Gruppe verlassen' }),
+  ];
+  const beide = 'Tarek und Ida brauchen danach einen QR-Code';
+  for (const frage of fragen) {
+    await frage.click();
+    await expect(page.getByText(beide)).toContainText('öffnen sie die App vorher noch einmal');
+    await page.getByRole('button', { name: 'Abbrechen' }).click();
+    await expect(page.getByText(beide)).toHaveCount(0);
+  }
+
+  // Öffnet Tarek die App, verschwindet sein Name, auch aus einer offenen Rückfrage.
+  await fragen[1]!.click();
+  await tarek.goto('/');
+  const nurIda = page.getByText('Ida braucht danach einen QR-Code');
+  await expect(nurIda).toContainText('öffnet Ida die App vorher noch einmal', { timeout: 15_000 });
+  await expect(page.getByText(beide)).toHaveCount(0);
+  // Abmelden geht trotzdem.
+  await page.getByRole('button', { name: 'Gerät abmelden' }).click();
+  await expect(anmelden(verloren)).toBeVisible();
+  await expect(geraete(page)).toHaveCount(1);
+  for (const p of [tarek, ida, verloren]) await p.context().close();
+});
+
+test('gelingt beim Abmelden kein neuer Wiederherstellungscode, sagt die App das und rät dauerhaft dazu', async ({
+  page,
+  browser,
+  server,
+}) => {
+  const code = await liesCode(page);
+  await page.getByRole('button', { name: 'Ich habe ihn aufbewahrt' }).click();
+  const verloren = await mitCode(browser, server, 'merle@example.org', code);
+  await page.goto('/profil');
+  await page.route('**/api/geraete/*', (r) =>
+    r.request().postDataJSON().wiederherstellung
+      ? r.fulfill({ status: 409, json: { fehler: 'Inzwischen hat sich etwas geändert' } })
+      : r.fallback(),
+  );
+  await geraete(page).nth(1).getByRole('button', { name: 'abmelden' }).click();
+  await expect(page.getByText('du bekommst gleich einen neuen')).toBeVisible();
+  await page.getByRole('button', { name: 'Gerät abmelden' }).click();
+  await expect(anmelden(verloren)).toBeVisible();
+  await expect(page.getByText('Das Gerät ist abgemeldet.')).toContainText(
+    'Ein neuer Wiederherstellungscode ließ sich dabei nicht erstellen.',
+  );
+  await expect(rat(page)).toBeVisible();
+  await expect(page.getByTestId('code')).toHaveCount(0);
+  await page.goto('/chat');
+  await expect(rat(page)).toContainText('Der bisherige gilt noch');
+  await page.reload();
+  await rat(page).getByRole('link', { name: 'Neuen Code erstellen' }).click();
+  await page.getByRole('button', { name: 'Neuen Code erstellen' }).click();
+  await expect(page.getByTestId('code')).not.toHaveText(code);
+  await page.goto('/chat');
+  await expect(page.getByTestId('code')).toBeVisible();
+  await expect(rat(page)).toHaveCount(0);
+  await verloren.context().close();
+});
+
+test('nimmt der Server den Schlüssel eines Geräts nicht mehr an, sagt die App, wie es weitergeht', async ({
+  page,
+  browser,
+  server,
+}) => {
+  const code = await liesCode(page);
+  // Dieses Gerät ist nur angemeldet und meldet das einzige mit Zugang ab.
+  const nurAngemeldet = await (await browser.newContext(GAST)).newPage();
+  await nurAngemeldet.goto('/profil');
+  await gibEmailUndCode(nurAngemeldet, server, 'merle@example.org', 'Anmelden');
+  await geraete(nurAngemeldet).nth(1).getByRole('button', { name: 'abmelden' }).click();
+  await nurAngemeldet.getByRole('button', { name: 'Gerät abmelden' }).click();
+  await expect(anmelden(page)).toBeVisible();
+
+  // Das nächste kam erst danach dazu. Es liest alles, aber senden darf es nicht.
+  const spaeter = await mitCode(browser, server, 'merle@example.org', code);
+  await expect(abgelehnt(spaeter)).toBeVisible();
+  await spaeter.getByRole('textbox', { name: 'Nachricht' }).fill('Hört mich jemand?');
+  await spaeter.getByRole('button', { name: 'Senden' }).click();
+  await expect(verlauf(spaeter).getByText('Nicht gesendet')).toBeVisible();
+  await spaeter.getByRole('link', { name: 'So geht es weiter' }).click();
+  await expect(spaeter.getByText('das schon vorher angemeldet war')).toBeVisible();
+
+  // Genau diese Schritte führen heraus.
+  await halteVor(nurAngemeldet, spaeter);
+  await nurAngemeldet.goto('/geraet');
+  await expect(nurAngemeldet).toHaveURL('/chat');
+  await expect(verlauf(nurAngemeldet)).toBeVisible();
+  await expect(abgelehnt(nurAngemeldet)).toHaveCount(0);
+  await expect(
+    spaeter.getByRole('heading', { name: 'Halte die Kamera auf den Code' }),
+  ).toBeVisible();
+  await expect(abgelehnt(spaeter)).toHaveCount(0);
+  await nurAngemeldet.goto('/geraet');
+  await halteVor(spaeter, nurAngemeldet);
+  await spaeter.reload();
+  await expect(spaeter).toHaveURL('/chat');
+  await spaeter.getByRole('button', { name: 'Erneut senden' }).click();
+  await expect(verlauf(spaeter).getByText('Nicht gesendet')).toHaveCount(0);
+  await nurAngemeldet.goto('/chat');
+  await expect(verlauf(nurAngemeldet).getByText('Hört mich jemand?')).toBeVisible();
+  for (const p of [nurAngemeldet, spaeter]) await p.context().close();
 });
