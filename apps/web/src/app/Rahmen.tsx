@@ -106,6 +106,13 @@ function Seitenleiste() {
             {zahl(klaeren)}
           </Link>
         )}
+        {SICHTBAR.profil && (
+          <Link to="/profil" className={punkt} aria-label={`Profil von ${ich.name}`}>
+            {/* Etwas größer als die Icons, nimmt aber nur deren Platz ein. */}
+            <Bild m={ich} className="-mx-0.5 size-[25px] text-[10px]" />
+            Profil
+          </Link>
+        )}
       </div>
       {SICHTBAR.termine && (
         <Link
@@ -116,17 +123,7 @@ function Seitenleiste() {
           Termin anlegen
         </Link>
       )}
-      {SICHTBAR.profil && (
-        <Link
-          to="/profil"
-          aria-label={`Profil von ${ich.name}`}
-          className={`${punkt} mt-auto h-13 shrink-0`}
-        >
-          <Bild m={ich} />
-          {ich.name}
-        </Link>
-      )}
-      <Fusszeile className="mt-3 px-3" />
+      <Fusszeile className="mt-auto px-3 pt-6" />
     </nav>
   );
 }

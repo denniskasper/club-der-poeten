@@ -13,6 +13,7 @@ export function Fusszeile({ className }: { className: string }) {
       {__VERSION__ && (
         <span>
           <span className="sr-only">Version </span>
+          <span aria-hidden>v</span>
           {__VERSION__}
         </span>
       )}
