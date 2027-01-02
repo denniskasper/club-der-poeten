@@ -124,6 +124,9 @@ test.describe('eine neue Version', () => {
   const version = (page: Page) => page.locator('html').getAttribute('data-version');
   /** Danach ist die neue Version geladen, aber noch nicht zu sehen. */
   async function findeNeue(page: Page) {
+    // Ein neues Gerät legt gleich nach dem Öffnen noch seinen Wiederherstellungscode an. Solange die
+    // App etwas sendet, lädt sie nicht neu.
+    await page.waitForLoadState('networkidle');
     const da = page.evaluate(
       () =>
         new Promise<void>((fertig) =>
