@@ -267,6 +267,40 @@ test.describe('eine neue Version', () => {
   });
 });
 
+test.describe('übernimmt der erste Service Worker eine Seite, die schon aktuell ist, lädt sie nicht neu', () => {
+  // Wer gleich nach dem ersten Öffnen weitergeht, ist auf der nächsten Seite, während der Service
+  // Worker von der vorigen noch startet. Die App fragt dann zu verschiedenen Zeitpunkten nach ihm.
+  for (const [wann, ereignis] of [
+    ['während er startet', 'activating'],
+    ['nachdem er übernommen hat', 'controllerchange'],
+  ] as const)
+    test(wann, async ({ page }) => {
+      await page.addInitScript((ereignis) => {
+        const { serviceWorker } = navigator;
+        if (serviceWorker.controller) return;
+        const frage = serviceWorker.getRegistration.bind(serviceWorker);
+        const soweit = new Promise<void>((fertig) => {
+          if (ereignis === 'controllerchange')
+            serviceWorker.addEventListener('controllerchange', () => fertig(), { once: true });
+          void serviceWorker.register('/sw.js', { updateViaCache: 'none' }).then((dienst) => {
+            const neuer = dienst.installing!;
+            neuer.addEventListener('statechange', () => {
+              if (neuer.state === ereignis) fertig();
+            });
+          });
+        });
+        serviceWorker.getRegistration = () => soweit.then(() => frage());
+      }, ereignis);
+      await oeffne(page, '/profil');
+      await page.waitForLoadState('networkidle');
+      await page.evaluate(() => Object.assign(window, { nochDieselbe: true }));
+      await page.getByRole('link', { name: 'Leute einladen' }).click();
+      await expect(page).toHaveURL('/einladen');
+      await page.waitForTimeout(500);
+      expect(await page.evaluate(() => 'nochDieselbe' in window)).toBe(true);
+    });
+});
+
 test.describe('die Anleitung', () => {
   const hinweis = (page: Page) =>
     page.getByRole('link', { name: 'Leg die App auf den Startbildschirm' });

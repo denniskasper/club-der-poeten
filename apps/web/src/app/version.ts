@@ -22,9 +22,9 @@ export function starteVersionswechsel(): () => void {
   if (!('serviceWorker' in navigator)) return () => {};
   const { serviceWorker } = navigator;
   let veraltet = false;
-  // Beim allerersten Mal übernimmt der Service Worker eine Seite, die schon aktuell ist. Nach
-  // einem erzwungenen Neuladen fehlt nur `controller`, einen Service Worker gibt es dann schon.
-  let ersterFehlt = false;
+  // Beim allerersten Mal übernimmt der Service Worker eine Seite, die schon aktuell ist. Das kann
+  // geschehen, bevor `getRegistration` antwortet, deshalb steht es von Anfang an fest.
+  let ersterFehlt = !serviceWorker.controller;
 
   const ladeWennFrei = () => {
     if (veraltet && !etwasOffen()) location.reload();
@@ -39,7 +39,9 @@ export function starteVersionswechsel(): () => void {
   const registriert = serviceWorker
     .getRegistration()
     .then((bisher) => {
-      ersterFehlt = !bisher?.active;
+      // Nach einem erzwungenen Neuladen fehlt nur `controller`, einen fertigen Service Worker gibt es
+      // dann schon. Einer, der noch startet, steht auch in `active`, übernimmt die Seite aber erst.
+      if (!serviceWorker.controller && bisher?.active?.state === 'activated') ersterFehlt = false;
       return serviceWorker.register('/sw.js', { updateViaCache: 'none' });
     })
     .catch(() => undefined);
