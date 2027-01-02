@@ -9,7 +9,8 @@ import {
 } from '@cdp/regeln/schnittstelle';
 import type { Termin } from '@cdp/regeln/typen';
 import { neuerSchluessel, verschluessle } from '@cdp/regeln/verschluesselung';
-import { expect, it } from 'vitest';
+import { Client as Pg } from 'pg';
+import { expect, it, onTestFinished } from 'vitest';
 import { geraet, testserver, type Client } from './hilfe.ts';
 
 const json = async <T>(antwort: Promise<Response>) => (await (await antwort).json()) as T;
@@ -290,6 +291,44 @@ it('schickt abgemeldeten Geräten nichts mehr', async () => {
   await tarek.sende('POST', '/api/termine', { id: randomUUID(), ...TREFFEN });
   expect(await neuBei(handy.endpunkt)).toHaveLength(1);
   expect((await json<Pushstand>(merle.hole('/api/push'))).endpunkt).toBeNull();
+});
+
+it('schickt auch nichts mehr, was beim Abmelden schon in der Warteschlange steht', async () => {
+  const { merle, merlesLaptop, tarek, an, sende, neuBei, datenbank } = await gruppe();
+  // Idas Gerät gibt es nicht mehr. Der Server will es vergessen, aber die Datenbank hält es fest.
+  // Bis sie es freigibt, wartet alles Weitere in der Schlange.
+  await sende('POST', '/api/test/push/ungueltig', { endpunkt: an.ida });
+  const db = new Pg({ connectionString: datenbank.url });
+  await db.connect();
+  onTestFinished(() => db.end());
+  await db.query('BEGIN');
+  await db.query('SELECT FROM pushempfaenger WHERE endpunkt = $1 FOR UPDATE', [an.ida]);
+  const plane = async (titel: string) => {
+    const treffen = { id: randomUUID(), ...TREFFEN, titel };
+    expect((await tarek.sende('POST', '/api/termine', treffen)).status).toBe(201);
+  };
+  await plane('Vorne');
+  await expect
+    .poll(async () => {
+      const { rows } = await db.query(
+        `SELECT count(*)::int AS anzahl FROM pg_stat_activity
+         WHERE datname = current_database() AND wait_event_type = 'Lock'`,
+      );
+      return rows[0].anzahl;
+    })
+    .toBe(1);
+  await plane('Dahinter');
+
+  const geraete = await json<{ id: string; dieses: boolean }[]>(merle.hole('/api/geraete'));
+  const laptop = geraete.find((g) => !g.dieses)!;
+  expect((await merle.sende('DELETE', `/api/geraete/${laptop.id}`, {})).status).toBe(204);
+  expect((await merlesLaptop.hole('/api/ich')).status).toBe(401);
+  await db.query('ROLLBACK');
+
+  const texte = async (wer: string) =>
+    (await neuBei(wer)).map((n) => (n as { text: string }).text.split(':')[0]);
+  expect(await texte('merle')).toEqual(['Vorne', 'Dahinter']);
+  expect(await texte('merlesLaptop')).toEqual(['Vorne']);
 });
 
 it('beendet beim Anmelden, was auf diesem Gerät vorher galt', async () => {
