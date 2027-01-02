@@ -1,4 +1,10 @@
-import type { Codeanfrage, Einladungsstand, Ich } from '@cdp/regeln/schnittstelle';
+import type {
+  Codeanfrage,
+  Einladungsstand,
+  Geraeteanmeldung,
+  Ich,
+} from '@cdp/regeln/schnittstelle';
+import { randomUUID } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
 import { Router, type Response } from 'express';
 import { z } from 'zod';
@@ -7,6 +13,7 @@ import type { Dienste } from '../dienste.ts';
 import { absenderVon, neueAbsendergrenze } from '../zugang/absender.ts';
 import { fordereCodeAn, pruefeCode } from '../zugang/code.ts';
 import { findeEinladung, istOffen, standVon } from '../zugang/einladung.ts';
+import { loeseGeraetecodeEin } from '../zugang/geraetecode.ts';
 import { Email, Name, oeffentlich } from '../zugang/mitglied.ts';
 import { nacheinander } from '../zugang/schluessel.ts';
 import {
@@ -29,6 +36,9 @@ const Bestaetigung = z.object({
     .transform((c) => c.replaceAll(/\D/g, '')),
 });
 
+// `strictObject` lehnt auch einen versehentlich mitgeschickten Schlüssel ab.
+const MitGeraetecode = z.strictObject({ geheimnis: z.string().max(200) });
+
 /** Bricht das Einlösen ab, ohne dass etwas gespeichert wird. */
 class Abbruch extends Error {}
 
@@ -37,6 +47,8 @@ export function anmeldung(dienste: Dienste, sicher: boolean) {
   const { db, uhr, aenderungen } = dienste;
   const router = Router();
   const grenze = neueAbsendergrenze(uhr);
+  // Für sich gezählt: Wer hier zu oft scheitert, kann sich noch per E-Mail anmelden.
+  const grenzeMitGeraetecode = neueAbsendergrenze(uhr);
 
   const antworte = (res: Response, versuch: string | undefined) => {
     if (versuch) res.json({ versuch } satisfies Codeanfrage);
@@ -131,6 +143,35 @@ export function anmeldung(dienste: Dienste, sicher: boolean) {
     const { mitglied, geheimnis } = eingeloest;
     setzeCookie(res, geheimnis, sicher);
     res.json({ ...oeffentlich(mitglied), email } satisfies Ich);
+  });
+
+  router.post('/sitzung/geraetecode', async (req, res) => {
+    const { geheimnis } = MitGeraetecode.parse(req.body);
+    const absender = absenderVon(req);
+    const versuch = randomUUID();
+    // Eine Adresse gibt es hier nicht, also zählt nur, wie oft der Absender es versucht.
+    if (grenzeMitGeraetecode.zaehle(absender, versuch, versuch) === 'absender voll')
+      return void res.status(429).json({ fehler: 'Zu viele Versuche' });
+    const bisher = await sitzungVon(db, req);
+    const eingeloest = await db.transaction(async (tx) => {
+      // Davor oder danach wird vielleicht das zeigende Gerät abgemeldet, aber nicht währenddessen.
+      await nacheinander(tx);
+      const jetzt = uhr.jetzt();
+      const geraet = req.headers['user-agent'];
+      const ergebnis = await loeseGeraetecodeEin(tx, geheimnis, jetzt, geraet);
+      if (!ergebnis) return;
+      if (bisher) await tx.delete(sitzungen).where(eq(sitzungen.id, bisher.id));
+      const neue = await beginneSitzung(tx, ergebnis.mitglied.id, jetzt, geraet);
+      return { ...ergebnis, neue };
+    });
+    if (!eingeloest) return verbraucht(res);
+    if (bisher) aenderungen.trenne(bisher.id);
+    aenderungen.melde('geraete');
+    grenzeMitGeraetecode.vergiss(absender, versuch);
+    const { mitglied, stand, neue } = eingeloest;
+    setzeCookie(res, neue, sicher);
+    const ich = { ...oeffentlich(mitglied), email: mitglied.email ?? '' };
+    res.json({ ich, stand } satisfies Geraeteanmeldung);
   });
 
   router.get('/ich', nurMitglieder(dienste), (req, res) => {

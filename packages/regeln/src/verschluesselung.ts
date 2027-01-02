@@ -107,14 +107,25 @@ export const entschluessleDatei = (
 ) => entschluessleBytes(schluessel, stelleDerDatei(id), geheim);
 
 // Keine Webadresse: Sonst würde eine Kamera-App sie öffnen, und der Schlüssel stünde im Protokoll.
-const CODE = /^cdp:(\d{1,6})\.([\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})\.([\w-]{43})$/;
+const CODE =
+  /^cdp:(\d{1,6})\.([\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})\.([\w-]{43})(?:\.([\w-]{43}))?$/;
 
-/** Der Inhalt des QR-Codes unter „Gerät hinzufügen“. */
-export const alsZugangscode = ({ version, kennung, geheimnis }: Gruppenschluessel) =>
-  `cdp:${version}.${kennung}.${geheimnis}`;
+/** Was in einem QR-Code unter „Gerät hinzufügen“ steht. */
+export interface Zugangscode {
+  schluessel: Gruppenschluessel;
+  /** Nur für ein eigenes Gerät: das Geheimnis eines `Geraetecode`, das es anmeldet. */
+  anmeldung?: string;
+}
 
-export function ausZugangscode(code: string): Gruppenschluessel | undefined {
-  const [, version, kennung, geheimnis] = CODE.exec(code) ?? [];
+/** Der Inhalt des QR-Codes. Ohne `anmeldung` überträgt er nur den Schlüssel. */
+export const alsZugangscode = (
+  { version, kennung, geheimnis }: Gruppenschluessel,
+  anmeldung?: string,
+) => `cdp:${version}.${kennung}.${geheimnis}${anmeldung ? `.${anmeldung}` : ''}`;
+
+export function ausZugangscode(code: string): Zugangscode | undefined {
+  const [, version, kennung, geheimnis, anmeldung] = CODE.exec(code) ?? [];
   if (!version || !kennung || !geheimnis) return;
-  return { version: Number(version), kennung, geheimnis };
+  const schluessel = { version: Number(version), kennung, geheimnis };
+  return { schluessel, ...(anmeldung && { anmeldung }) };
 }

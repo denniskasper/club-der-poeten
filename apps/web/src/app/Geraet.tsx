@@ -1,17 +1,18 @@
 import { alsZugangscode, type Gruppenschluessel } from '@cdp/regeln/verschluesselung';
 import { Link, useNavigate, useRouterState } from '@tanstack/react-router';
-import { CircleAlert } from 'lucide-react';
+import { ChevronRight, CircleAlert, CircleCheck } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { encode } from 'uqr';
-import { qrScan } from '@/geraet/qrscan';
+import { erstelleGeraetecode, schliesseGeraetecode, useCodestand } from '@/server/geraetecode';
 import { uebernimmCode, useZugriff } from '@/server/schluessel';
 import { SERVER_FEHLT } from '@/server/zugang';
 import { Fehler, Kopf } from './bausteine';
+import { flaeche, Kamera, schritte, SPEICHERN } from './Kamera';
 
 /** Zeigt den Code, oder scannt ihn, wenn dieses Gerät selbst noch keinen Zugang hat. */
-export function Geraet() {
+export function Geraet({ fuer }: { fuer?: 'mich' | 'mitglied' }) {
   const { data, isError } = useZugriff();
-  if (data) return <Seite {...data} />;
+  if (data) return <Seite {...data} fuer={fuer} />;
   if (!isError) return null;
   return (
     <Rahmen titel="Gerät hinzufügen">
@@ -20,15 +21,55 @@ export function Geraet() {
   );
 }
 
-function Seite({ schluessel, abgelehnt }: { schluessel?: Gruppenschluessel; abgelehnt?: true }) {
+function Seite({
+  schluessel,
+  abgelehnt,
+  fuer,
+}: {
+  schluessel?: Gruppenschluessel;
+  abgelehnt?: true;
+  fuer?: 'mich' | 'mitglied';
+}) {
   // Nach dem Scannen geht es zum Chat. Bis dahin soll nicht noch der eigene Code aufblitzen.
   const [zeigt, setZeigt] = useState(!!schluessel);
   // Gilt inzwischen ein neuer Schlüssel, der hier nicht ankam, hilft der alte Code niemandem mehr.
   if (zeigt && !schluessel) setZeigt(false);
-  return zeigt && schluessel ? (
-    <Zeigen schluessel={schluessel} abgelehnt={abgelehnt} />
-  ) : (
-    <Scannen />
+  if (!zeigt || !schluessel) return <Scannen />;
+  // Dieses Gerät braucht selbst Hilfe. Ein eigenes neues käme auch nicht weiter.
+  if (abgelehnt || fuer === 'mitglied')
+    return <Zeigen schluessel={schluessel} abgelehnt={abgelehnt} />;
+  return fuer === 'mich' ? <EigenesGeraet schluessel={schluessel} /> : <Auswahl />;
+}
+
+/** Nur der Code für ein eigenes Gerät meldet auch an. Deshalb fragt die App vorher. */
+function Auswahl() {
+  const wahl = (fuer: 'mich' | 'mitglied', titel: string, text: string) => (
+    <li>
+      <Link
+        to="/geraet"
+        search={{ fuer }}
+        className="flex min-h-20 items-center gap-3 rounded-2xl bg-eigene py-4 pr-3 pl-5 leading-snug active:scale-[.98]"
+      >
+        <span className="flex-1">
+          <span className="block text-lg font-semibold">{titel}</span>
+          <span className="mt-0.5 block text-soft">{text}</span>
+        </span>
+        <ChevronRight size={20} className="shrink-0 text-accent" />
+      </Link>
+    </li>
+  );
+  return (
+    <Rahmen titel="Gerät hinzufügen">
+      <h1 className={ueberschrift}>Wem gehört das neue Gerät?</h1>
+      <ul className="mt-8 space-y-3">
+        {wahl('mich', 'Mein neues Gerät', 'Der Code meldet es gleich an, ohne E-Mail.')}
+        {wahl(
+          'mitglied',
+          'Anderes Mitglied',
+          'Es meldet sich selbst per E-Mail an. Der Code macht nur die Nachrichten lesbar.',
+        )}
+      </ul>
+    </Rahmen>
   );
 }
 
@@ -88,36 +129,31 @@ function Rahmen({ titel, children }: { titel: string; children: ReactNode }) {
 }
 
 const ueberschrift = 'text-3xl font-bold tracking-tight text-balance';
-const flaeche = 'mx-auto mt-8 grid aspect-square w-full max-w-72 place-items-center rounded-3xl';
-const schritte = 'mt-8 list-decimal space-y-2 pl-5 text-[17px] marker:text-soft';
 
 const SICHTBAR_MS = 60_000;
 
-function Zeigen({ schluessel, abgelehnt }: { schluessel: Gruppenschluessel; abgelehnt?: true }) {
-  const [bis, setBis] = useState(() => Date.now() + SICHTBAR_MS);
+/** Wie viele Sekunden ein Code noch zu sehen ist. */
+function useRest(bis: number) {
   const [jetzt, setJetzt] = useState(Date.now);
   // Im Hintergrund stehen Timer still, deshalb zählt die Uhr.
   useEffect(() => {
     const t = setInterval(() => setJetzt(Date.now()), 1000);
     return () => clearInterval(t);
   }, []);
-  const rest = Math.min(SICHTBAR_MS / 1000, Math.ceil((bis - jetzt) / 1000));
+  return Math.min(SICHTBAR_MS / 1000, Math.ceil((bis - jetzt) / 1000));
+}
+
+/** Der Code mit seiner Restzeit, danach der Knopf für einen neuen. */
+function Ablaufend({ inhalt, rest, neu }: { inhalt: string; rest: number; neu: () => void }) {
   return (
-    <Rahmen titel="Gerät hinzufügen">
-      <h1 className={ueberschrift}>
-        {abgelehnt ? 'So kann dieses Gerät wieder senden' : 'Scanne den Code mit dem neuen Gerät'}
-      </h1>
-      {abgelehnt && <SoGehtEsWeiter />}
+    <>
       <div className={`${flaeche} bg-white p-4 text-[#0a1428] ring-1 ring-line`}>
         {rest > 0 ? (
-          <QrCode inhalt={alsZugangscode(schluessel)} />
+          <QrCode inhalt={inhalt} />
         ) : (
           <button
             className="h-12 rounded-full bg-[#0b4dff] px-6 font-semibold text-white"
-            onClick={() => {
-              setJetzt(Date.now());
-              setBis(Date.now() + SICHTBAR_MS);
-            }}
+            onClick={neu}
           >
             Neuen Code zeigen
           </button>
@@ -128,9 +164,131 @@ function Zeigen({ schluessel, abgelehnt }: { schluessel: Gruppenschluessel; abge
           ? `Verschwindet in ${rest} ${rest === 1 ? 'Sekunde' : 'Sekunden'}`
           : 'Der Code ist ausgeblendet.'}
       </p>
+    </>
+  );
+}
+
+/** Zeigt so lange Codes, bis sich ein Gerät damit angemeldet hat. */
+function EigenesGeraet({ schluessel }: { schluessel: Gruppenschluessel }) {
+  const [angemeldet, setAngemeldet] = useState<string>();
+  const titel = useRef<HTMLHeadingElement>(null);
+  useEffect(() => titel.current?.focus(), [angemeldet]);
+  if (!angemeldet) return <Anmeldecode kennung={schluessel.kennung} fertig={setAngemeldet} />;
+  return (
+    <Rahmen titel="Gerät hinzufügen">
+      <CircleCheck size={44} className="mt-4 mb-4 text-accent" aria-hidden />
+      <h1 ref={titel} tabIndex={-1} className={`${ueberschrift} outline-none`}>
+        Dein neues Gerät ist angemeldet
+      </h1>
+      {/* Lüde die Seite für eine neue Version neu, stünde hier statt der Warnung ein neuer Code. */}
+      <p data-entwurf className="mt-3 text-[17px]">
+        <b className="font-semibold">{angemeldet}</b> steht jetzt unter „Deine Geräte“. Ist das
+        nicht dein Gerät, melde es dort sofort ab.
+      </p>
+      <Link
+        to="/profil"
+        className="mt-8 grid h-13 w-full place-items-center rounded-full bg-accent text-lg font-semibold text-on-accent active:scale-[.98]"
+      >
+        Deine Geräte ansehen
+      </Link>
+    </Rahmen>
+  );
+}
+
+/** `kennung` ist die des Schlüssels: Nach einem Wechsel braucht es einen neuen Code. */
+function Anmeldecode({ kennung, fertig }: { kennung: string; fertig: (geraet: string) => void }) {
+  const [runde, setRunde] = useState(0);
+  const [code, setCode] = useState<{ id: string; inhalt: string; bis: number }>();
+  const [fehler, setFehler] = useState(false);
+  const { data: stand } = useCodestand(code?.id);
+  const rest = useRest(code?.bis ?? 0);
+  const angemeldet = stand?.angemeldet;
+
+  useEffect(() => {
+    if (angemeldet) fertig(angemeldet);
+  }, [angemeldet, fertig]);
+
+  useEffect(() => {
+    let zu = false;
+    let id: string | undefined;
+    // Ab der Anfrage gerechnet, denn beim Server läuft die Zeit schon vor der Antwort.
+    const bis = Date.now() + SICHTBAR_MS;
+    erstelleGeraetecode().then(
+      (neu) => {
+        if (zu) return schliesseGeraetecode(neu.id);
+        id = neu.id;
+        setCode({ ...neu, bis });
+      },
+      () => zu || setFehler(true),
+    );
+    const schliesse = () => {
+      zu = true;
+      if (id) schliesseGeraetecode(id);
+    };
+    // Kommt die Seite aus dem Zwischenspeicher des Browsers zurück, gilt der Code nicht mehr.
+    const beimVerlassen = () => {
+      schliesse();
+      setCode((c) => c && { ...c, bis: 0 });
+    };
+    addEventListener('pagehide', beimVerlassen);
+    return () => {
+      removeEventListener('pagehide', beimVerlassen);
+      schliesse();
+      setCode(undefined);
+      setFehler(false);
+    };
+  }, [runde, kennung]);
+
+  const neu = () => setRunde((r) => r + 1);
+  return (
+    <Rahmen titel="Gerät hinzufügen">
+      <h1 className={ueberschrift}>Scanne den Code mit deinem neuen Gerät</h1>
+      <p className="mt-3 text-[17px]">
+        <strong className="font-semibold">Wer ihn scannt, ist als du angemeldet.</strong> Zeig ihn
+        niemandem.
+      </p>
+      {code ? (
+        <Ablaufend inhalt={code.inhalt} rest={stand?.gilt === false ? 0 : rest} neu={neu} />
+      ) : (
+        <div className={`${flaeche} bg-surface`}>
+          {fehler && (
+            <button
+              className="h-12 rounded-full bg-accent px-6 font-semibold text-on-accent"
+              onClick={neu}
+            >
+              Noch einmal versuchen
+            </button>
+          )}
+        </div>
+      )}
+      {fehler && <Fehler className="mt-4">{SERVER_FEHLT}</Fehler>}
+      <ol className={schritte}>
+        <li>Öffne „Club der Poeten“ auf dem neuen Gerät.</li>
+        <li>Tippe dort auf „Mit QR-Code anmelden“.</li>
+        <li>Halte die Kamera auf diesen Code.</li>
+      </ol>
+      <p className="mt-6 text-soft">Scanne in der App, nicht mit der Kamera-App.</p>
+    </Rahmen>
+  );
+}
+
+function Zeigen({ schluessel, abgelehnt }: { schluessel: Gruppenschluessel; abgelehnt?: true }) {
+  const [bis, setBis] = useState(() => Date.now() + SICHTBAR_MS);
+  const rest = useRest(bis);
+  return (
+    <Rahmen titel="Gerät hinzufügen">
+      <h1 className={ueberschrift}>
+        {abgelehnt ? 'So kann dieses Gerät wieder senden' : 'Scanne den Code mit dem neuen Gerät'}
+      </h1>
+      {abgelehnt && <SoGehtEsWeiter />}
+      <Ablaufend
+        inhalt={alsZugangscode(schluessel)}
+        rest={rest}
+        neu={() => setBis(Date.now() + SICHTBAR_MS)}
+      />
       {!abgelehnt && (
         <ol className={schritte}>
-          <li>Öffne „Club der Poeten“ auf dem neuen Gerät und melde dich an.</li>
+          <li>Öffne „Club der Poeten“ auf dem neuen Gerät und melde dich per E-Mail an.</li>
           <li>Öffne dort den Chat und tippe auf „Code scannen“.</li>
           <li>Halte die Kamera auf diesen Code.</li>
         </ol>
@@ -162,76 +320,24 @@ function QrCode({ inhalt }: { inhalt: string }) {
 
 const FALSCH =
   'Dieser Code gehört nicht zu diesem Club. Den richtigen findest du unter „Gerät hinzufügen“.';
-export const SPEICHERN =
-  'Der Zugang ließ sich auf diesem Gerät nicht speichern. Öffne die App nicht im privaten Modus.';
-
-/** Woran es liegt, dass kein Kamerabild kommt. */
-const kamerafehler = (fehler: unknown) =>
-  fehler instanceof DOMException && fehler.name === 'NotAllowedError'
-    ? 'Erlaube „Club der Poeten“ in den Einstellungen deines Browsers die Kamera, dann kannst du scannen.'
-    : 'Die Kamera lässt sich nicht öffnen. Schließ andere Apps, die sie gerade benutzen.';
 
 function Scannen() {
   const navigate = useNavigate();
-  const video = useRef<HTMLVideoElement>(null);
-  const [versuch, setVersuch] = useState(0);
-  const [gesperrt, setGesperrt] = useState(false);
-  const [fehler, setFehler] = useState('');
-
-  useEffect(() => {
-    const ende = new AbortController();
-    // Die Kamera sieht denselben Code viele Male. Ging etwas schief, zählt der nächste Blick wieder.
-    let laeuft = false;
-    const gefunden = async (code: string) => {
-      if (laeuft) return;
-      laeuft = true;
-      try {
-        if (!(await uebernimmCode(code))) return setFehler(FALSCH);
-        if (ende.signal.aborted) return;
-        ende.abort();
-        void navigate({ to: '/chat', replace: true });
-      } catch {
-        setFehler(SPEICHERN);
-      } finally {
-        laeuft = false;
-      }
-    };
-    qrScan
-      .starte(video.current!, (code) => void gefunden(code), ende.signal)
-      .catch((f) => {
-        if (ende.signal.aborted) return;
-        ende.abort();
-        setGesperrt(true);
-        setFehler(kamerafehler(f));
-      });
-    return () => ende.abort();
-  }, [versuch, navigate]);
-
+  const gefunden = async (code: string) => {
+    try {
+      if (!(await uebernimmCode(code))) return FALSCH;
+    } catch {
+      return SPEICHERN;
+    }
+  };
   return (
     <Rahmen titel="Code scannen">
       <h1 className={ueberschrift}>Halte die Kamera auf den Code</h1>
-      <div className={`${flaeche} relative overflow-hidden bg-surface`}>
-        <video
-          ref={video}
-          aria-label="Kamerabild"
-          muted
-          playsInline
-          className={`absolute inset-0 size-full object-cover ${gesperrt ? 'invisible' : ''}`}
-        />
-        {gesperrt && (
-          <button
-            className="h-12 rounded-full bg-accent px-6 font-semibold text-on-accent"
-            onClick={() => {
-              setGesperrt(false);
-              setFehler('');
-              setVersuch((v) => v + 1);
-            }}
-          >
-            Noch einmal versuchen
-          </button>
-        )}
-      </div>
-      {fehler && <Fehler className="mt-4">{fehler}</Fehler>}
+      <Kamera
+        gefunden={gefunden}
+        sonst="gib deinen Wiederherstellungscode ein"
+        fertig={() => void navigate({ to: '/chat', replace: true })}
+      />
       <SoBekommstDuDenCode />
       <Link
         to="/wiederherstellung"

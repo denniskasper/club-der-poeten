@@ -277,7 +277,7 @@ export const entferneGeraet = (
 
 /** Übernimmt den Inhalt eines QR-Codes. `false`, wenn er nicht zu dieser Gruppe gehört. */
 export async function uebernimmCode(code: string): Promise<boolean> {
-  const schluessel = ausZugangscode(code);
+  const schluessel = ausZugangscode(code)?.schluessel;
   return !!schluessel && (await uebernimm(schluessel));
 }
 

@@ -45,6 +45,30 @@ export interface Geraet {
   dieses: boolean;
 }
 
+/**
+ * Meldet ein eigenes neues Gerät an. Nur beim Erstellen enthalten, danach kennt auch der Server das
+ * Geheimnis nicht mehr. Der Schlüssel, der mit im QR-Code steht, kommt nie zum Server.
+ */
+export interface Geraetecode {
+  id: string;
+  geheimnis: string;
+}
+
+/** Antwort auf `GET /api/geraetecode/:id`. Nur das Gerät, das den Code zeigt, erfährt mehr. */
+export interface Geraetecodestand {
+  /** Ob sich noch jemand damit anmelden kann. */
+  gilt: boolean;
+  /** Der Name des Geräts, das sich damit angemeldet hat. */
+  angemeldet?: string;
+}
+
+/** Antwort auf `POST /api/sitzung/geraetecode`. */
+export interface Geraeteanmeldung {
+  ich: Ich;
+  /** Daran erkennt das neue Gerät, ob der Schlüssel aus dem QR-Code der richtige ist. */
+  stand: Schluesselstand;
+}
+
 export type Einladungsstand = 'gueltig' | 'benutzt' | 'zurueckgezogen' | 'abgelaufen' | 'unbekannt';
 
 /** Eine Einladung, die noch jemand benutzen kann. */

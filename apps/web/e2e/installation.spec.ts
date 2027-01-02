@@ -185,6 +185,28 @@ test.describe('eine neue Version', () => {
     expect(await version(page)).toBeNull();
   });
 
+  test('wartet, solange da steht, welches Gerät sich gerade angemeldet hat', async ({
+    page,
+    server,
+    playwright,
+    baseURL,
+  }) => {
+    const erstellt = page.waitForResponse((r) => r.url().endsWith('/api/geraetecode'));
+    await oeffne(page, '/geraet?fuer=mich');
+    const { geheimnis } = await (await erstellt).json();
+    const neues = await playwright.request.newContext({ baseURL, ...GAST });
+    expect((await neues.post('/api/sitzung/geraetecode', { data: { geheimnis } })).ok()).toBe(true);
+    await neues.dispose();
+    const bestaetigung = page.getByRole('heading', { name: 'Dein neues Gerät ist angemeldet' });
+    await expect(bestaetigung).toBeVisible();
+    server.veroeffentliche('zwei');
+    await findeNeue(page);
+    await zeige(page, false);
+    await page.waitForTimeout(500);
+    await expect(bestaetigung).toBeVisible();
+    expect(await version(page)).toBeNull();
+  });
+
   test('wartet auf eine ungesendete Nachricht, für die auf dem Gerät kein Platz war', async ({
     page,
     server,
@@ -243,6 +265,40 @@ test.describe('eine neue Version', () => {
     await expect.poll(() => version(page).catch(() => null)).toBe('zwei');
     await kontext.close();
   });
+});
+
+test.describe('übernimmt der erste Service Worker eine Seite, die schon aktuell ist, lädt sie nicht neu', () => {
+  // Wer gleich nach dem ersten Öffnen weitergeht, ist auf der nächsten Seite, während der Service
+  // Worker von der vorigen noch startet. Die App fragt dann zu verschiedenen Zeitpunkten nach ihm.
+  for (const [wann, ereignis] of [
+    ['während er startet', 'activating'],
+    ['nachdem er übernommen hat', 'controllerchange'],
+  ] as const)
+    test(wann, async ({ page }) => {
+      await page.addInitScript((ereignis) => {
+        const { serviceWorker } = navigator;
+        if (serviceWorker.controller) return;
+        const frage = serviceWorker.getRegistration.bind(serviceWorker);
+        const soweit = new Promise<void>((fertig) => {
+          if (ereignis === 'controllerchange')
+            serviceWorker.addEventListener('controllerchange', () => fertig(), { once: true });
+          void serviceWorker.register('/sw.js', { updateViaCache: 'none' }).then((dienst) => {
+            const neuer = dienst.installing!;
+            neuer.addEventListener('statechange', () => {
+              if (neuer.state === ereignis) fertig();
+            });
+          });
+        });
+        serviceWorker.getRegistration = () => soweit.then(() => frage());
+      }, ereignis);
+      await oeffne(page, '/profil');
+      await page.waitForLoadState('networkidle');
+      await page.evaluate(() => Object.assign(window, { nochDieselbe: true }));
+      await page.getByRole('link', { name: 'Leute einladen' }).click();
+      await expect(page).toHaveURL('/einladen');
+      await page.waitForTimeout(500);
+      expect(await page.evaluate(() => 'nochDieselbe' in window)).toBe(true);
+    });
 });
 
 test.describe('die Anleitung', () => {

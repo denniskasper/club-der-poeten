@@ -63,6 +63,16 @@ const ausgabe = createRoute({
     return <AusgabeNeu terminId={ausgabe.useSearch().termin} />;
   },
 });
+const geraet = createRoute({
+  getParentRoute: () => wurzel,
+  path: '/geraet',
+  beforeLoad: nurWenn('geraet'),
+  validateSearch: ({ fuer }: Record<string, unknown>): { fuer?: 'mich' | 'mitglied' } =>
+    fuer === 'mich' || fuer === 'mitglied' ? { fuer } : {},
+  component: function GeraetHinzufuegen() {
+    return <Geraet fuer={geraet.useSearch().fuer} />;
+  },
+});
 const router = createRouter({
   routeTree: wurzel.addChildren([
     createRoute({
@@ -109,12 +119,7 @@ const router = createRouter({
       path: '/installieren',
       component: Installieren,
     }),
-    createRoute({
-      getParentRoute: () => wurzel,
-      path: '/geraet',
-      beforeLoad: nurWenn('geraet'),
-      component: Geraet,
-    }),
+    geraet,
     createRoute({
       getParentRoute: () => wurzel,
       path: '/wiederherstellung',

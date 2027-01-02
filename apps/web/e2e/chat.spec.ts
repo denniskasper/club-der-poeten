@@ -1,6 +1,6 @@
-import type { Browser, Locator, Page } from '@playwright/test';
-import jsQR from 'jsqr';
+import type { Browser, Page } from '@playwright/test';
 import { expect, GAST, test } from './hilfe';
+import { fotografiere, halteVor, kameraAn, liesQr, qrCode, simuliereKamera } from './kamera';
 
 // Hier spielen bis zu drei Geräte mit, und jedes meldet sich erst an.
 test.describe.configure({ timeout: 90_000 });
@@ -9,65 +9,6 @@ test.use({ serviceWorkers: 'block' });
 
 const TITEL_OHNE = 'Dieses Gerät kann den Chat noch nicht lesen';
 const verlauf = (page: Page) => page.getByRole('log', { name: 'Chat' });
-const qrCode = (page: Page) => page.getByRole('img', { name: 'QR-Code' });
-
-/** Zeigt dieser Seite statt der Kamera ein Bild, sobald `halteVor` eines setzt. */
-const simuliereKamera = (page: Page) =>
-  page.addInitScript(() => {
-    const leinwand = document.createElement('canvas');
-    leinwand.width = 640;
-    leinwand.height = 480;
-    const stift = leinwand.getContext('2d')!;
-    let bild: HTMLImageElement | undefined;
-    const zeichne = () => {
-      stift.fillStyle = '#777';
-      stift.fillRect(0, 0, 640, 480);
-      if (bild) stift.drawImage(bild, 140, 60, 360, 360);
-      if (w.kameras.some((k) => k.readyState === 'live')) setTimeout(zeichne, 100);
-    };
-    const w = window as unknown as Kamera;
-    w.halteVor = async (src) => {
-      const neu = new Image();
-      neu.src = src;
-      await neu.decode();
-      bild = neu;
-    };
-    w.kameras = [];
-    navigator.mediaDevices.getUserMedia = async () => {
-      const strom = leinwand.captureStream(10);
-      w.kameras.push(...strom.getTracks());
-      zeichne();
-      return strom;
-    };
-  });
-interface Kamera {
-  halteVor: (src: string) => Promise<void>;
-  kameras: MediaStreamTrack[];
-}
-
-const fotografiere = async (was: Locator) =>
-  `data:image/png;base64,${(await was.screenshot()).toString('base64')}`;
-const halteVor = (page: Page, bild: string) =>
-  page.evaluate((src) => (window as unknown as Kamera).halteVor(src), bild);
-const kameraAn = (page: Page) =>
-  page.evaluate(() => (window as unknown as Kamera).kameras.some((k) => k.readyState === 'live'));
-
-/** Liest den QR-Code vom Bildschirm, so wie es jede fremde App könnte. */
-async function liesQr(page: Page, bild: string) {
-  const { daten, breite, hoehe } = await page.evaluate(async (src) => {
-    const img = new Image();
-    img.src = src;
-    await img.decode();
-    const leinwand = document.createElement('canvas');
-    leinwand.width = img.width;
-    leinwand.height = img.height;
-    const stift = leinwand.getContext('2d')!;
-    stift.drawImage(img, 0, 0);
-    const { data } = stift.getImageData(0, 0, img.width, img.height);
-    return { daten: [...data], breite: img.width, hoehe: img.height };
-  }, bild);
-  return jsQR(new Uint8ClampedArray(daten), breite, hoehe)!.data;
-}
 
 /** Merle lädt ein, und die Person tritt auf ihrem eigenen Gerät bei. */
 async function tritBei(
@@ -109,6 +50,7 @@ async function gibEmailUndCode(
 async function zeigeCode(page: Page) {
   await page.goto('/profil');
   await page.getByRole('link', { name: 'Gerät hinzufügen' }).click();
+  await page.getByRole('link', { name: 'Anderes Mitglied' }).click();
   await expect(qrCode(page)).toBeVisible();
   return fotografiere(qrCode(page));
 }
@@ -204,7 +146,7 @@ test('zwei Mitglieder schreiben sich live, und ein neues Gerät liest danach all
 
 test('der QR-Code verschwindet nach 60 Sekunden und lässt sich neu anzeigen', async ({ page }) => {
   await page.clock.install();
-  await page.goto('/geraet');
+  await page.goto('/geraet?fuer=mitglied');
   await expect(qrCode(page)).toBeVisible();
   await expect(page.getByText(/Verschwindet in \d+ Sekunden/)).toBeVisible();
   await page.clock.runFor(55_000);
@@ -289,7 +231,7 @@ test('ein fremder Code und eine gesperrte Kamera erklären, was zu tun ist', asy
   });
   // Sonst schiebt der Hinweis auf die fehlende Verbindung den Code weg, während er fotografiert wird.
   await fremder.routeWebSocket('**/api/ws', () => {});
-  await fremder.goto('/geraet');
+  await fremder.goto('/geraet?fuer=mitglied');
   await expect(qrCode(fremder)).toBeVisible();
   await halteVor(tarek, await fotografiere(qrCode(fremder)));
   await expect(tarek.getByRole('alert')).toContainText('gehört nicht zu diesem Club');

@@ -9,6 +9,7 @@ import { chat } from './bereiche/chat.ts';
 import { dateien } from './bereiche/dateien.ts';
 import { einladungen } from './bereiche/einladungen.ts';
 import { geraete } from './bereiche/geraete.ts';
+import { geraetecode } from './bereiche/geraetecode.ts';
 import { geld } from './bereiche/geld.ts';
 import { kommentare } from './bereiche/kommentare.ts';
 import { mitglieder } from './bereiche/mitglieder.ts';
@@ -77,6 +78,7 @@ export async function starteServer(einstellungen: Einstellungen) {
   api.use(nurMitglieder(dienste));
   api.use(mitglieder(dienste));
   api.use(geraete(dienste, sicher));
+  api.use(geraetecode(dienste));
   api.use(einladungen(dienste));
   api.use(schluessel(dienste));
   api.use(wiederherstellung(dienste));

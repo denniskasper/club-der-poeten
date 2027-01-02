@@ -4,6 +4,7 @@ import { Ablehnung } from '@/server/anfrage';
 import { bestaetige, fordereCodeAn, SERVER_FEHLT } from '@/server/zugang';
 import { beschriftung, Fehler, feldStil } from './bausteine';
 import { InstallierenHinweis } from './Installieren';
+import { QrAnmeldung } from './QrAnmeldung';
 
 /** Alles, was man sieht, bevor man drin ist. */
 export function Tuer({ titel, children }: { titel: string; children: ReactNode }) {
@@ -61,6 +62,7 @@ export function Zugang({
   const [name, setName] = useState(unterwegs?.name ?? '');
   const [email, setEmail] = useState(unterwegs?.email ?? '');
   const [code, setCode] = useState('');
+  const [scannt, setScannt] = useState(false);
   const [laeuft, setLaeuft] = useState(false);
   const [meldung, setMeldung] = useState<{ art: 'alert' | 'status'; text: string }>();
 
@@ -182,6 +184,8 @@ export function Zugang({
       </Tuer>
     );
 
+  if (scannt) return <QrAnmeldung zurueck={() => setScannt(false)} />;
+
   return (
     <Tuer titel={einladung ? 'Du bist eingeladen' : 'Club der Poeten'}>
       <p className="text-soft">
@@ -216,6 +220,19 @@ export function Zugang({
         {hinweis}
         {knopf('Code schicken')}
       </form>
+      {!einladung && (
+        <>
+          <button
+            className="mt-3 h-13 w-full rounded-full bg-tint/12 text-lg font-semibold hover:bg-tint/20 active:scale-[.98]"
+            onClick={() => setScannt(true)}
+          >
+            Mit QR-Code anmelden
+          </button>
+          <p className="mt-3 text-center text-[15px] text-soft">
+            Geht, wenn du schon auf einem anderen Gerät angemeldet bist.
+          </p>
+        </>
+      )}
       {!einladung && (
         <p className="mt-8 text-soft">
           Noch nicht dabei? Dann brauchst du einen Einladungslink von einem Mitglied.

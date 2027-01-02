@@ -33,7 +33,11 @@ export const fordereCodeAn = (email: string, beitritt?: { token: string; name: s
     : sende<Codeanfrage>('POST', '/anmeldung', { email });
 
 export async function bestaetige(versuch: string, code: string) {
-  const ich = await sende<Ich>('POST', '/sitzung', { versuch, code });
+  beginne(await sende<Ich>('POST', '/sitzung', { versuch, code }));
+}
+
+/** Ab jetzt zeigt die App, was dieses Mitglied sieht. */
+export function beginne(ich: Ich) {
   // Was vorher geladen war, gehörte vielleicht jemand anderem.
   abfragen.removeQueries({ predicate: ({ queryKey }) => queryKey[0] !== 'ich' });
   abfragen.setQueryData(['ich'], ich);
