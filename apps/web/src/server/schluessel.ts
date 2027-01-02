@@ -166,16 +166,12 @@ export function useZugriff() {
   });
 }
 
-/**
- * Welche anderen Mitglieder nach dem nächsten Wechsel einen QR-Code brauchen. Mit `laufend` fragt es
- * immer wieder, denn vielleicht öffnet gerade jemand die App.
- */
-export const useOhneAusweis = (laufend = false) =>
+/** Welche anderen Mitglieder nach dem nächsten Wechsel einen QR-Code brauchen. */
+export const useOhneAusweis = () =>
   useQuery({
     queryKey: ['geraete', 'ohneAusweis'],
     queryFn: () => frage<MitgliedId[]>('/schluessel/ohne-ausweis'),
     staleTime: 0,
-    refetchInterval: laufend && 5000,
   });
 
 /** Holt nach, was sich an den Schlüsseln geändert hat, ohne auf eine Meldung zu warten. */
@@ -234,7 +230,11 @@ interface Codewechsel {
   bisheriger?: string;
 }
 
-const istWeg = async (id: string) => !(await frage<Geraet[]>('/geraete')).some((g) => g.id === id);
+/** Ob mindestens eines dieser eigenen Geräte nicht mehr angemeldet ist. */
+export async function istEinesWeg(ids: string[]): Promise<boolean> {
+  const da = (await frage<Geraet[]>('/geraete')).map((g) => g.id);
+  return ids.some((id) => !da.includes(id));
+}
 
 /**
  * Meldet ein anderes eigenes Gerät ab. Hat dieses hier Zugang, wechselt es im selben Zug den Schlüssel
@@ -269,7 +269,7 @@ export const entferneGeraet = (
         if (fehler instanceof Ablehnung && fehler.status === 404) return 'schonWeg';
         if (istKonflikt(fehler) && versuche > 1) continue;
         // Vielleicht ging nur die Antwort verloren.
-        if (!(await (code ? gilt(code.paket.kennung) : istWeg(id)))) throw fehler;
+        if (!(await (code ? gilt(code.paket.kennung) : istEinesWeg([id])))) throw fehler;
       }
       return code ? 'neuerCode' : 'alterCode';
     }

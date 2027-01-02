@@ -11,6 +11,7 @@ import { codespeicher, type GemerkterCode } from '@/geraet/codespeicher';
 import { abfragen, Ablehnung, frage, sende } from './anfrage';
 import {
   entferneGeraet,
+  istEinesWeg,
   mitSchluessel,
   uebernimm,
   useZugriff,
@@ -63,7 +64,10 @@ async function lade(ich: string, schluessel?: Gruppenschluessel): Promise<Codest
   }
   const kennung = stand?.kennung;
   const code = codespeicher.alle(ich).find((c) => c.kennung === kennung);
-  return { kennung, code, zuErsetzen: !!kennung && codespeicher.zuErsetzen(ich) === kennung };
+  const bekannter = codespeicher.bekannter(ich);
+  const zuErsetzen =
+    !!kennung && bekannter?.kennung === kennung && (await istEinesWeg(bekannter.geraete));
+  return { kennung, code, zuErsetzen };
 }
 
 /** Lässt den ersten Code entstehen, sobald dieses Gerät Zugang hat und es noch keinen gibt. */
@@ -91,17 +95,16 @@ export async function erstelleNeuenCode(ich: string) {
   }
 }
 
-/** Der bisherige Code gilt weiter. Das merkt sich dieses Gerät, bis er ersetzt ist. */
-async function rateZumErsetzen(ich: string, wie: Abgemeldet) {
+/**
+ * Merkt sich vor dem Abmelden, welchen Code das andere Gerät vielleicht kennt. Gilt er danach noch,
+ * rät die App, ihn zu ersetzen, auch wenn die Antwort verloren ging oder die App geschlossen wurde.
+ */
+async function merkeBekannten(ich: string, geraet: string) {
   // Antwortet der Server gerade nicht, zählt, was zuletzt galt.
   const stand = await hole().catch(
     () => abfragen.getQueriesData<Codestand>({ queryKey: [BEREICH] }).findLast(([, d]) => d)?.[1],
   );
-  const kennung = stand?.kennung;
-  if (!kennung) return;
-  // Beim ersten Versuch fehlte vielleicht nur die Antwort. Dann ist der Code schon neu.
-  const neu = codespeicher.alle(ich).some((c) => c.kennung === kennung && c.ersetzt);
-  if (wie !== 'schonWeg' || !neu) codespeicher.merkeZuErsetzen(ich, kennung);
+  if (stand?.kennung) codespeicher.merkeBekannten(ich, stand.kennung, geraet);
 }
 
 /** Meldet ein anderes eigenes Gerät ab. Den neuen Code zeigt danach `useWiederherstellung`. */
@@ -112,9 +115,8 @@ export async function meldeGeraetAb(ich: string, id: string): Promise<Abgemeldet
   };
   try {
     return await nacheinander(async () => {
-      const wie = await entferneGeraet(id, packeCode, gilt);
-      if (wie !== 'neuerCode') await rateZumErsetzen(ich, wie);
-      return wie;
+      await merkeBekannten(ich, id);
+      return entferneGeraet(id, packeCode, gilt);
     });
   } finally {
     for (const bereich of ['schluessel', 'einladungen'])

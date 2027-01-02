@@ -493,7 +493,10 @@ it('nennt die anderen Mitglieder, bei denen kein neuer Schlüssel von selbst ank
   // Nach sich selbst fragt niemand.
   expect(await ohne(ida)).toEqual([jontes]);
 
+  // Eine offene Rückfrage erfährt sofort, dass Ida keinen mehr braucht.
+  const beiMerle = await handy.hoereZu();
   const mitGeraet = await mitZugang(ida, schluessel);
+  expect(await beiMerle()).toEqual({ art: 'aenderung', bereich: 'geraete' });
   expect(await ohne(handy)).toEqual([jontes]);
   // Ohne Gerät genügt auch ein Wiederherstellungscode.
   const paket = await verschliesseMitCode(neuerWiederherstellungscode(), idas, schluessel);

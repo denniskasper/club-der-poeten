@@ -56,13 +56,13 @@ export function CodeHinweis() {
   if (!['/', '/chat', '/geld'].includes(pfad) || !(data?.code || data?.zuErsetzen)) return null;
   return (
     <div className="max-h-[60%] shrink-0 overflow-y-auto px-3 pt-3 lg:px-5">
-      <Code {...data} />
+      <CodeAufgabe {...data} />
     </div>
   );
 }
 
 /** Was mit dem Code noch zu tun ist. Soll er weg, zeigt ihn die App nicht mehr zum Aufbewahren. */
-export const Code = ({ code, zuErsetzen }: { code?: GemerkterCode; zuErsetzen: boolean }) =>
+export const CodeAufgabe = ({ code, zuErsetzen }: { code?: GemerkterCode; zuErsetzen: boolean }) =>
   zuErsetzen ? <Coderat /> : code && <Codekarte key={code.kennung} {...code} />;
 
 function Coderat() {
@@ -188,7 +188,7 @@ function Verwalten() {
       </p>
       {(data?.code || data?.zuErsetzen) && (
         <div className="mt-6">
-          <Code {...data} />
+          <CodeAufgabe {...data} />
         </div>
       )}
       <h2 className="mt-10 text-xl font-bold tracking-tight">Code verloren?</h2>

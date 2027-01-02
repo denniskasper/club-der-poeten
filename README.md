@@ -128,7 +128,8 @@ Server bekommt ihn nie. Nach einem Wechsel gilt derselbe Code weiter.
 Wer ein anderes eigenes Gerät abmeldet, hat es vielleicht verloren. Deshalb werden dabei die offenen
 Einladungslinks des Mitglieds ungültig, und ein neuer Wiederherstellungscode ersetzt den bisherigen.
 Hat das abmeldende Gerät selbst keinen Zugang oder gelingt der neue Code nicht, gilt der bisherige
-weiter. Dieses Gerät merkt sich dann dessen Kennung und rät zu einem neuen, bis er ersetzt ist.
+weiter. Dieses Gerät merkt sich schon vor dem Abmelden dessen Kennung und rät danach zu einem neuen, bis
+er ersetzt ist.
 
 Wer weder ein Gerät noch einen Wiederherstellungscode mit Ausweis hat, braucht nach einem Wechsel einen
 QR-Code. `GET /api/schluessel/ohne-ausweis` nennt diese Mitglieder für die Rückfragen. Lehnt der Server

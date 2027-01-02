@@ -1,4 +1,4 @@
-import type { Browser, Page } from '@playwright/test';
+import type { Browser, BrowserContextOptions, Page } from '@playwright/test';
 import { neuesMitglied } from './gruppe';
 import { expect, GAST, test } from './hilfe';
 
@@ -40,9 +40,20 @@ async function liesCode(page: Page) {
   return (await code.textContent())!;
 }
 
+const IPHONE = {
+  userAgent:
+    'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1',
+};
+
 /** Meldet sich auf einem neuen Gerät an und schaltet es mit dem Wiederherstellungscode frei. */
-async function mitCode(browser: Browser, server: Server, email: string, code: string) {
-  const neu = await (await browser.newContext(GAST)).newPage();
+async function mitCode(
+  browser: Browser,
+  server: Server,
+  email: string,
+  code: string,
+  optionen: BrowserContextOptions = {},
+) {
+  const neu = await (await browser.newContext({ ...GAST, ...optionen })).newPage();
   await neu.goto('/wiederherstellung');
   await gibEmailUndCode(neu, server, email, 'Anmelden');
   await neu.getByRole('textbox', { name: 'Wiederherstellungscode' }).fill(code);
@@ -350,13 +361,92 @@ test('vor dem Abmelden und Verlassen steht da, wer danach einen QR-Code braucht'
   await fragen[1]!.click();
   await tarek.goto('/');
   const nurIda = page.getByText('Ida braucht danach einen QR-Code');
-  await expect(nurIda).toContainText('öffnet Ida die App vorher noch einmal', { timeout: 15_000 });
+  await expect(nurIda).toContainText('öffnet Ida die App vorher noch einmal');
   await expect(page.getByText(beide)).toHaveCount(0);
   // Abmelden geht trotzdem.
   await page.getByRole('button', { name: 'Gerät abmelden' }).click();
   await expect(anmelden(verloren)).toBeVisible();
   await expect(geraete(page)).toHaveCount(1);
   for (const p of [tarek, ida, verloren]) await p.context().close();
+});
+
+test('der Rat zum neuen Wiederherstellungscode kommt auch, wenn die Antwort verloren geht', async ({
+  page,
+  browser,
+  server,
+}) => {
+  await liesCode(page);
+  await page.getByRole('button', { name: 'Ich habe ihn aufbewahrt' }).click();
+  let neu = await (await browser.newContext(GAST)).newPage();
+  const kontext = neu.context();
+  await neu.goto('/profil');
+  await gibEmailUndCode(neu, server, 'merle@example.org', 'Anmelden');
+  await expect(geraete(neu)).toHaveCount(2);
+  const zweiterTab = await kontext.newPage();
+  await zweiterTab.goto('/chat');
+  await expect(
+    zweiterTab.getByRole('heading', { name: 'Dieses Gerät kann den Chat noch nicht lesen' }),
+  ).toBeVisible();
+
+  // Der Server meldet das Gerät ab, aber gleich danach ist das Netz weg.
+  let getrennt = false;
+  await neu.route('**/api/**', (r) => (getrennt ? r.abort() : r.fallback()));
+  await neu.route('**/api/geraete/*', async (r) => {
+    getrennt = true;
+    await r.fetch();
+    await r.abort();
+  });
+  await geraete(neu).nth(1).getByRole('button', { name: 'abmelden' }).click();
+  await neu.getByRole('button', { name: 'Gerät abmelden' }).click();
+  await expect(anmelden(page)).toBeVisible();
+  // Die App versucht vorher noch ein paarmal, die Liste neu zu laden.
+  await expect(neu.getByRole('alert')).toContainText('Der Server ist nicht erreichbar', {
+    timeout: 20_000,
+  });
+
+  // Ein anderer Tab erfährt es, ohne neu zu laden, und nach einem Neustart steht der Rat auch da.
+  await expect(rat(zweiterTab)).toBeVisible();
+  await neu.close();
+  neu = await kontext.newPage();
+  await neu.goto('/');
+  await expect(rat(neu)).toContainText('Der bisherige gilt noch');
+  await neu.goto('/profil');
+  await expect(geraete(neu)).toHaveCount(1);
+  await expect(rat(neu)).toBeVisible();
+  await kontext.close();
+});
+
+test('war ein anderes Gerät beim Abmelden schneller, rät die App nicht, dessen neuen Code zu ersetzen', async ({
+  page,
+  browser,
+  server,
+}) => {
+  const code = await liesCode(page);
+  await page.getByRole('button', { name: 'Ich habe ihn aufbewahrt' }).click();
+  const laptop = await mitCode(browser, server, 'merle@example.org', code);
+  const verloren = await mitCode(browser, server, 'merle@example.org', code, IPHONE);
+  const abmelden = (p: Page) => p.getByRole('button', { name: /iPhone abmelden/ });
+  await page.goto('/profil');
+  await laptop.goto('/profil');
+  // Beide melden dasselbe Gerät ab, und die Anfrage des Laptops kommt erst danach an.
+  await laptop.route('**/api/geraete/*', async (r) => {
+    await abmelden(page).click();
+    await page.getByRole('button', { name: 'Gerät abmelden' }).click();
+    await expect(page.getByTestId('code')).toBeVisible();
+    await r.fallback();
+  });
+  await abmelden(laptop).click();
+  await laptop.getByRole('button', { name: 'Gerät abmelden' }).click();
+  await expect(anmelden(verloren)).toBeVisible();
+  const fertig = laptop.getByText('Das Gerät ist abgemeldet.');
+  await expect(fertig).toBeVisible();
+  await expect(fertig).not.toContainText('ließ sich dabei nicht erstellen');
+  await expect(rat(laptop)).toHaveCount(0);
+  await laptop.goto('/chat');
+  await expect(verlauf(laptop)).toBeVisible();
+  await expect(rat(laptop)).toHaveCount(0);
+  await expect(page.getByTestId('code')).not.toHaveText(code);
+  for (const p of [laptop, verloren]) await p.context().close();
 });
 
 test('gelingt beim Abmelden kein neuer Wiederherstellungscode, sagt die App das und rät dauerhaft dazu', async ({

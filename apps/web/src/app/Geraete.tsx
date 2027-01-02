@@ -11,7 +11,7 @@ import { meldeGeraetAb, useWiederherstellung } from '@/server/wiederherstellung'
 import { meldeAb, SERVER_FEHLT, verlasseGruppe } from '@/server/zugang';
 import { Fehler } from './bausteine';
 import { useIch } from './ich';
-import { Code } from './Wiederherstellung';
+import { CodeAufgabe } from './Wiederherstellung';
 
 /** „Zuletzt benutzt: Gestern, 18:30“ */
 function zuletztText({ dieses, zuletzt }: Geraet) {
@@ -56,7 +56,7 @@ export function Geraete() {
       </p>
       {(code?.ersetzt || zuErsetzen) && (
         <div className="mt-4">
-          <Code code={code} zuErsetzen={zuErsetzen} />
+          <CodeAufgabe code={code} zuErsetzen={zuErsetzen} />
         </div>
       )}
     </section>
@@ -115,7 +115,7 @@ function Zeile({ geraet: g, fertig }: { geraet: Geraet; fertig: (ergebnis: Ergeb
 /** Nach jedem Abmelden gibt es einen neuen Schlüssel. An manchen geht er vorbei. */
 function OhneAusweis() {
   useMitglieder();
-  const { data: ids } = useOhneAusweis(true);
+  const { data: ids } = useOhneAusweis();
   const namen = MITGLIEDER.filter((m) => ids?.includes(m.id)).map((m) => m.name);
   if (!namen.length) return null;
   return (

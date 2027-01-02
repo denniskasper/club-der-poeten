@@ -76,6 +76,8 @@ export function schluessel({ db, uhr, aenderungen }: Dienste) {
       return true;
     });
     if (!passt) return void res.status(409).json({ fehler: 'Dieser Schlüssel gilt nicht mehr' });
+    // Wer gerade ein Gerät abmeldet, sieht so, dass dieses Mitglied keinen QR-Code mehr braucht.
+    aenderungen.melde('geraete');
     res.status(204).end();
   });
 
