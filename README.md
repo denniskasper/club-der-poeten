@@ -112,6 +112,12 @@ Nachweise und den Freitext zur Zahlungsart kann der Server nicht lesen. Der Schl
 App des ersten Mitglieds, liegt in `src/geraet/schluesselspeicher.ts` und wandert als QR-Code auf
 andere Geräte. Der Server kennt davon Version und Kennung.
 
+Der QR-Code für ein anderes Mitglied enthält nur den Schlüssel. Der für ein eigenes Gerät trägt daneben
+ein Geheimnis, das es auch anmeldet. Nur dieses Geheimnis geht an `POST /api/sitzung/geraetecode`, und
+der Server speichert davon nur einen Hash. Ob es noch gilt, entscheidet er in
+`src/zugang/geraetecode.ts`: einmal, 60 Sekunden, nur der neueste je Mitglied und nur, solange das
+zeigende Gerät angemeldet ist und der Schlüssel für Neues gilt.
+
 Wird ein Gerät abgemeldet oder verlässt jemand die Gruppe, sperrt der Server den Schlüssel für alles
 Weitere. Ein verbleibendes Gerät erzeugt dann von selbst den nächsten und legt ihn für jedes andere
 Gerät und jeden Wiederherstellungscode in einen eigenen Umschlag. Den hebt der Server auf, bis das

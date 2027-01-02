@@ -95,6 +95,23 @@ export const pushschluessel = pgTable('pushschluessel', {
   geheim: text().notNull(),
 });
 
+/** QR-Codes, mit denen ein Mitglied ein eigenes Gerät anmeldet. Je Mitglied ist höchstens einer offen. */
+export const geraetecodes = pgTable('geraetecodes', {
+  id: uuid().primaryKey().defaultRandom(),
+  hash: text().notNull().unique(),
+  /** Das Gerät, das den Code zeigt. Endet seine Sitzung, gilt auch der Code nicht mehr. */
+  sitzung: uuid()
+    .notNull()
+    .references(() => sitzungen.id, { onDelete: 'cascade' }),
+  /** Der Schlüssel, der daneben im QR-Code steht. */
+  version: integer()
+    .notNull()
+    .references(() => schluessel.version),
+  laeuftAb: timestamp('laeuft_ab', { withTimezone: true }).notNull(),
+  /** Der Name des Geräts, das sich damit angemeldet hat. Danach gilt der Code nicht mehr. */
+  angemeldet: text(),
+});
+
 /** Welche Schlüssel es gibt. Die Schlüssel selbst liegen nur auf den Geräten der Mitglieder. */
 export const schluessel = pgTable('schluessel', {
   version: integer().primaryKey(),

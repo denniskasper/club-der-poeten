@@ -12,7 +12,7 @@ import {
 } from '@/server/wiederherstellung';
 import { SERVER_FEHLT } from '@/server/zugang';
 import { beschriftung, Fehler, feldStil, Kopf } from './bausteine';
-import { SPEICHERN } from './Geraet';
+import { SPEICHERN } from './Kamera';
 import { useIch } from './ich';
 
 const TITEL = 'Wiederherstellungscode';

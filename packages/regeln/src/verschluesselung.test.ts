@@ -50,9 +50,19 @@ it('verschlüsselt Dateien Byte für Byte und bindet sie an ihre Kennung', async
 it('überträgt den Schlüssel im QR-Code und erkennt fremde Codes', () => {
   const schluessel = neuerSchluessel(2);
   const code = alsZugangscode(schluessel);
-  expect(ausZugangscode(code)).toEqual(schluessel);
+  expect(ausZugangscode(code)).toEqual({ schluessel });
   // Eine Kamera-App soll daraus keine Adresse machen, die sie öffnet.
   expect(code).not.toMatch(/^https?:/);
   for (const falsch of ['', 'https://example.org', code.slice(0, -1), `${code}A`, `x${code}`])
+    expect(ausZugangscode(falsch), falsch).toBeUndefined();
+});
+
+it('trägt im QR-Code für ein eigenes Gerät auch das Geheimnis zum Anmelden', () => {
+  const schluessel = neuerSchluessel(12);
+  const anmeldung = 'A'.repeat(43);
+  const code = alsZugangscode(schluessel, anmeldung);
+  expect(ausZugangscode(code)).toEqual({ schluessel, anmeldung });
+  expect(code).not.toMatch(/^https?:/);
+  for (const falsch of [code.slice(0, -1), `${code}A`, `${code}.${anmeldung}`])
     expect(ausZugangscode(falsch), falsch).toBeUndefined();
 });

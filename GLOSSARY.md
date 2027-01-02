@@ -98,8 +98,12 @@ _Vermeiden_: Registrierungslink
 Acht Ziffern, die per E-Mail kommen und einmal, zehn Minuten lang, zum Beitreten oder Anmelden gelten.
 _Vermeiden_: Passwort, PIN
 
+**Gerätecode**:
+Ein QR-Code, mit dem ein **Mitglied** ein eigenes neues Gerät ohne E-Mail anmeldet und freischaltet. Er gilt einmal und 60 Sekunden, und nur der neueste zählt. Der QR-Code für ein anderes Mitglied ist keiner: Er schaltet nur frei.
+_Vermeiden_: **Code**, Login-Code
+
 **Absender**:
-Der Internetanschluss, von dem jemand einen **Code** anfordert. Alle Geräte daran zählen als einer.
+Der Internetanschluss, von dem jemand einen **Code** anfordert oder einen **Gerätecode** einlöst. Alle Geräte daran zählen als einer.
 _Vermeiden_: IP-Adresse, Client
 
 **Gruppenschlüssel**:

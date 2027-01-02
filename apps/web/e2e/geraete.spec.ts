@@ -92,7 +92,7 @@ async function tarekTrittBei(page: Page, browser: Browser, server: Server) {
   await page.getByRole('button', { name: 'Einladungslink erstellen' }).click();
   const link = await page.getByRole('textbox', { name: 'Einladungslink' }).inputValue();
   const tarek = await (await browser.newContext(GAST)).newPage();
-  await page.goto('/geraet');
+  await page.goto('/geraet?fuer=mitglied');
   await halteVor(tarek, page);
   await tarek.goto(link);
   await tarek.getByRole('textbox', { name: 'Dein Name' }).fill('Tarek');
@@ -517,7 +517,7 @@ test('nimmt der Server den Schlüssel eines Geräts nicht mehr an, sagt die App,
     spaeter.getByRole('heading', { name: 'Halte die Kamera auf den Code' }),
   ).toBeVisible();
   await expect(abgelehnt(spaeter)).toHaveCount(0);
-  await nurAngemeldet.goto('/geraet');
+  await nurAngemeldet.goto('/geraet?fuer=mitglied');
   await halteVor(spaeter, nurAngemeldet);
   await spaeter.reload();
   await expect(spaeter).toHaveURL('/chat');
