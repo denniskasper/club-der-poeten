@@ -479,6 +479,34 @@ it('gibt einem Gerät, das nur angemeldet ist, keinen neuen Schlüssel', async (
   expect((await empfaenger(handy)).map((e) => e.id)).not.toContain(geraet.id);
 });
 
+it('nennt die anderen Mitglieder, bei denen kein neuer Schlüssel von selbst ankommt', async () => {
+  const { handy, laptop, tarek, schluessel, mitglied, melde } = await gruppe();
+  const ohne = (client: Client) => json<string[]>(client.hole('/api/schluessel/ohne-ausweis'));
+  const idVon = async (client: Client) => (await json<Ich>(client.hole('/api/ich'))).id;
+  expect(await ohne(handy)).toEqual([]);
+  const ida = await mitglied('Ida');
+  const jonte = await mitglied('Jonte');
+  const [idas, jontes] = [await idVon(ida), await idVon(jonte)];
+  // Ein zweites Gerät ohne Zugang ändert nichts, solange Tareks Handy einen hat.
+  await melde('tarek@example.org');
+  expect(await ohne(handy)).toEqual([idas, jontes]);
+  // Nach sich selbst fragt niemand.
+  expect(await ohne(ida)).toEqual([jontes]);
+
+  const mitGeraet = await mitZugang(ida, schluessel);
+  expect(await ohne(handy)).toEqual([jontes]);
+  // Ohne Gerät genügt auch ein Wiederherstellungscode.
+  const paket = await verschliesseMitCode(neuerWiederherstellungscode(), idas, schluessel);
+  const code = { ...paket, ersetzt: null };
+  expect(await status(mitGeraet.sende('PUT', '/api/wiederherstellung', code))).toBe(204);
+  for (const client of [ida, tarek]) await client.sende('DELETE', '/api/sitzung');
+  expect(await ohne(laptop)).toEqual([await idVon(await melde('tarek@example.org')), jontes]);
+  // Wer die Gruppe verlassen hat, braucht keinen mehr.
+  expect(await status(jonte.sende('DELETE', '/api/ich'))).toBe(204);
+  expect(await ohne(laptop)).toHaveLength(1);
+  expect(await status(jonte.hole('/api/schluessel/ohne-ausweis'))).toBe(401);
+});
+
 it('lässt ein entferntes Gerät auch vor dem Wechsel nicht über die E-Mails zurück', async () => {
   const { handy, laptop, tarek, schluessel, melde } = await gruppe();
   // Merles neues Handy ist nur angemeldet und kann den Schlüssel deshalb nicht gleich wechseln.

@@ -1,4 +1,5 @@
 import type { Schluesselring } from '@cdp/regeln/schnittstelle';
+import type { MitgliedId } from '@cdp/regeln/typen';
 import { asc, desc, eq, isNotNull, isNull } from 'drizzle-orm';
 import { Router } from 'express';
 import { z } from 'zod';
@@ -9,6 +10,7 @@ import {
   darfAusweisen,
   empfaenger,
   nacheinander,
+  ohneAusweis,
   wechsle,
 } from '../zugang/schluessel.ts';
 import { sitzung } from '../zugang/sitzung.ts';
@@ -54,6 +56,12 @@ export function schluessel({ db, uhr, aenderungen }: Dienste) {
   });
 
   router.get('/schluessel/empfaenger', async (_req, res) => void res.json(await empfaenger(db)));
+
+  /** Welche anderen Mitglieder nach einem Wechsel einen QR-Code brauchen. */
+  router.get('/schluessel/ohne-ausweis', async (_req, res) => {
+    const ohne = (await aktuellerSchluessel(db)) ? await ohneAusweis(db) : [];
+    res.json(ohne.filter((id) => id !== sitzung(res).ich.id) satisfies MitgliedId[]);
+  });
 
   router.put('/schluessel/ausweis', async (req, res) => {
     const { version, daten } = Verschluesselt(500).parse(req.body);
