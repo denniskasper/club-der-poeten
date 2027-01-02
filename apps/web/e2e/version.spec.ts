@@ -27,7 +27,8 @@ test('unter dem Profil stehen die Version der App und ein Herz', async ({ page }
   await expect(herz).toHaveCSS('fill', 'rgb(211, 32, 58)');
   await expect(version).toHaveCSS('color', 'rgb(85, 97, 122)');
   await expect(version).toHaveCSS('font-size', '13px');
-  // Ein Screenreader liest den Satz einmal, ohne das sichtbare „mit gemacht“ daneben.
+  await expect(version).toHaveText(`Version v${VERSION}`);
+  // Ein Screenreader liest den Satz einmal, ohne das sichtbare „v“ und „mit gemacht“ daneben.
   await expect(page.getByRole('paragraph').filter({ has: version })).toMatchAriaSnapshot(
     `- paragraph: /^Version ${VERSION.replaceAll('.', '\\.')} ?mit Liebe gemacht$/`,
   );
