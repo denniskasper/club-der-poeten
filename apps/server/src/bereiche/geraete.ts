@@ -95,7 +95,8 @@ export function geraete({ db, uhr, aenderungen }: Dienste, sicher: boolean) {
     }
     beendet(id);
     aenderungen.melde('einladungen');
-    if (wiederherstellung) aenderungen.melde('wiederherstellung');
+    // Auch ohne neuen Code: Ein anderer Tab zeigt dann den Rat, den bisherigen zu ersetzen.
+    aenderungen.melde('wiederherstellung');
     res.status(204).end();
   });
 

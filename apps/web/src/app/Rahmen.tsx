@@ -9,6 +9,7 @@ import { Bild } from './bausteine';
 import { SICHTBAR } from './bereiche';
 import { useBreit } from './breit';
 import { Fusszeile } from './Fusszeile';
+import { Sendehinweis } from './Geraet';
 import { useJetzt } from './heute';
 import { useIch } from './ich';
 import { Verbindungshinweis } from './Verbindung';
@@ -27,6 +28,7 @@ export function Rahmen() {
         {breit && <Seitenleiste />}
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           <Verbindungshinweis />
+          <Sendehinweis />
           <CodeHinweis />
           <Outlet />
         </div>

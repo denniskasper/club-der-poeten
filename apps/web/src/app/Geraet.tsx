@@ -1,5 +1,6 @@
 import { alsZugangscode, type Gruppenschluessel } from '@cdp/regeln/verschluesselung';
-import { Link, useNavigate } from '@tanstack/react-router';
+import { Link, useNavigate, useRouterState } from '@tanstack/react-router';
+import { CircleAlert } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { encode } from 'uqr';
 import { qrScan } from '@/geraet/qrscan';
@@ -10,7 +11,7 @@ import { Fehler, Kopf } from './bausteine';
 /** Zeigt den Code, oder scannt ihn, wenn dieses Gerät selbst noch keinen Zugang hat. */
 export function Geraet() {
   const { data, isError } = useZugriff();
-  if (data) return <Seite schluessel={data.schluessel} />;
+  if (data) return <Seite {...data} />;
   if (!isError) return null;
   return (
     <Rahmen titel="Gerät hinzufügen">
@@ -19,11 +20,61 @@ export function Geraet() {
   );
 }
 
-function Seite({ schluessel }: { schluessel?: Gruppenschluessel }) {
+function Seite({ schluessel, abgelehnt }: { schluessel?: Gruppenschluessel; abgelehnt?: true }) {
   // Nach dem Scannen geht es zum Chat. Bis dahin soll nicht noch der eigene Code aufblitzen.
-  const [amAnfang] = useState(schluessel);
-  return amAnfang ? <Zeigen schluessel={schluessel ?? amAnfang} /> : <Scannen />;
+  const [zeigt, setZeigt] = useState(!!schluessel);
+  // Gilt inzwischen ein neuer Schlüssel, der hier nicht ankam, hilft der alte Code niemandem mehr.
+  if (zeigt && !schluessel) setZeigt(false);
+  return zeigt && schluessel ? (
+    <Zeigen schluessel={schluessel} abgelehnt={abgelehnt} />
+  ) : (
+    <Scannen />
+  );
 }
+
+/** Steht über jeder Seite, solange der Server nichts Neues von diesem Gerät annimmt. */
+export function Sendehinweis() {
+  const { data } = useZugriff();
+  const aufDerSeite = useRouterState({ select: (s) => s.location.pathname === '/geraet' });
+  return (
+    <div role="status" className="shrink-0">
+      {data?.abgelehnt && (
+        <p className="flex items-start gap-3 bg-surface px-5 py-2.5 text-[15px] leading-snug">
+          <CircleAlert size={18} className="mt-px shrink-0 text-fehler" aria-hidden />
+          <span>
+            <span className="font-semibold">Dieses Gerät kann gerade nichts Neues senden.</span>{' '}
+            {!aufDerSeite && (
+              <Link to="/geraet" className="font-semibold text-accent underline">
+                So geht es weiter
+              </Link>
+            )}
+          </span>
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** Der Weg heraus. Er geht auch, wenn kein anderes Gerät mehr den Chat lesen kann. */
+const SoGehtEsWeiter = () => (
+  <>
+    <p className="mt-3 text-[17px] text-soft">
+      Ein Gerät wurde abgemeldet, und dieses kam erst danach dazu. Deshalb muss zur Sicherheit erst
+      ein anderes helfen.
+    </p>
+    <ol className={schritte}>
+      <li>
+        Öffne die App auf einem Gerät, das schon vorher angemeldet war. Es kann auch einem anderen
+        Mitglied gehören.
+      </li>
+      <li>Kann es den Chat nicht lesen, tippe dort auf „Code scannen“ und scanne diesen Code.</li>
+      <li>Danach öffnet sich hier die Kamera. Scanne damit den Code von dort.</li>
+    </ol>
+    <p className="mt-6 text-soft">
+      Gibt es so ein Gerät von dir nicht mehr, melde es im Profil unter „Deine Geräte“ ab.
+    </p>
+  </>
+);
 
 function Rahmen({ titel, children }: { titel: string; children: ReactNode }) {
   return (
@@ -42,7 +93,7 @@ const schritte = 'mt-8 list-decimal space-y-2 pl-5 text-[17px] marker:text-soft'
 
 const SICHTBAR_MS = 60_000;
 
-function Zeigen({ schluessel }: { schluessel: Gruppenschluessel }) {
+function Zeigen({ schluessel, abgelehnt }: { schluessel: Gruppenschluessel; abgelehnt?: true }) {
   const [bis, setBis] = useState(() => Date.now() + SICHTBAR_MS);
   const [jetzt, setJetzt] = useState(Date.now);
   // Im Hintergrund stehen Timer still, deshalb zählt die Uhr.
@@ -53,7 +104,10 @@ function Zeigen({ schluessel }: { schluessel: Gruppenschluessel }) {
   const rest = Math.min(SICHTBAR_MS / 1000, Math.ceil((bis - jetzt) / 1000));
   return (
     <Rahmen titel="Gerät hinzufügen">
-      <h1 className={ueberschrift}>Scanne den Code mit dem neuen Gerät</h1>
+      <h1 className={ueberschrift}>
+        {abgelehnt ? 'So kann dieses Gerät wieder senden' : 'Scanne den Code mit dem neuen Gerät'}
+      </h1>
+      {abgelehnt && <SoGehtEsWeiter />}
       <div className={`${flaeche} bg-white p-4 text-[#0a1428] ring-1 ring-line`}>
         {rest > 0 ? (
           <QrCode inhalt={alsZugangscode(schluessel)} />
@@ -74,11 +128,13 @@ function Zeigen({ schluessel }: { schluessel: Gruppenschluessel }) {
           ? `Verschwindet in ${rest} ${rest === 1 ? 'Sekunde' : 'Sekunden'}`
           : 'Der Code ist ausgeblendet.'}
       </p>
-      <ol className={schritte}>
-        <li>Öffne „Club der Poeten“ auf dem neuen Gerät und melde dich an.</li>
-        <li>Öffne dort den Chat und tippe auf „Code scannen“.</li>
-        <li>Halte die Kamera auf diesen Code.</li>
-      </ol>
+      {!abgelehnt && (
+        <ol className={schritte}>
+          <li>Öffne „Club der Poeten“ auf dem neuen Gerät und melde dich an.</li>
+          <li>Öffne dort den Chat und tippe auf „Code scannen“.</li>
+          <li>Halte die Kamera auf diesen Code.</li>
+        </ol>
+      )}
       <p className="mt-6 text-soft">
         Scanne in der App, nicht mit der Kamera-App. Zeig den Code nur Leuten aus dem Club.
       </p>

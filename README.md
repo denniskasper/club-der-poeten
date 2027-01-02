@@ -127,8 +127,14 @@ Server bekommt ihn nie. Nach einem Wechsel gilt derselbe Code weiter.
 
 Wer ein anderes eigenes Gerät abmeldet, hat es vielleicht verloren. Deshalb werden dabei die offenen
 Einladungslinks des Mitglieds ungültig, und ein neuer Wiederherstellungscode ersetzt den bisherigen.
-Hat das abmeldende Gerät selbst keinen Zugang, kann es keinen neuen erstellen, und der bisherige gilt
-weiter.
+Hat das abmeldende Gerät selbst keinen Zugang oder gelingt der neue Code nicht, gilt der bisherige
+weiter. Dieses Gerät merkt sich schon vor dem Abmelden dessen Kennung und rät danach zu einem neuen, bis
+er ersetzt ist.
+
+Wer weder ein Gerät noch einen Wiederherstellungscode mit Ausweis hat, braucht nach einem Wechsel einen
+QR-Code. `GET /api/schluessel/ohne-ausweis` nennt diese Mitglieder für die Rückfragen. Lehnt der Server
+den Ausweis eines Geräts ab, weil es erst nach dem Entfernen eines anderen dazukam, steht in `useZugriff`
+`abgelehnt`, und die App zeigt den Weg heraus.
 
 Für einen weiteren verschlüsselten Inhalt verschlüsselt die App mit `verschluessle` aus
 `@cdp/regeln/verschluesselung` und sendet ihn in `mitSchluessel(…)`, das nach einem Wechsel den neuen

@@ -49,19 +49,53 @@ function Rahmen({ children }: { children: ReactNode }) {
   );
 }
 
-/** Steht über Start und Chat, bis der Code aufbewahrt ist. */
+/** Steht über Start und Chat, bis der Code aufbewahrt oder ersetzt ist. */
 export function CodeHinweis() {
   const { data } = useWiederherstellung();
   const pfad = useRouterState({ select: (s) => s.location.pathname });
-  if (!data?.code || !['/', '/chat', '/geld'].includes(pfad)) return null;
+  if (!['/', '/chat', '/geld'].includes(pfad) || !(data?.code || data?.zuErsetzen)) return null;
   return (
     <div className="max-h-[60%] shrink-0 overflow-y-auto px-3 pt-3 lg:px-5">
-      <Codekarte key={data.code.kennung} {...data.code} />
+      <CodeAufgabe {...data} />
     </div>
   );
 }
 
-export function Codekarte({ kennung, code, ersetzt }: GemerkterCode) {
+/** Was mit dem Code noch zu tun ist. Soll er weg, zeigt ihn die App nicht mehr zum Aufbewahren. */
+export const CodeAufgabe = ({ code, zuErsetzen }: { code?: GemerkterCode; zuErsetzen: boolean }) =>
+  zuErsetzen ? <Coderat /> : code && <Codekarte key={code.kennung} {...code} />;
+
+function Coderat() {
+  const { data: zugriff } = useZugriff();
+  const aufDerSeite = useRouterState({
+    select: (s) => s.location.pathname === '/wiederherstellung',
+  });
+  return (
+    <section
+      aria-label="Neuer Wiederherstellungscode"
+      className="max-w-[32rem] rounded-3xl bg-eigene p-5"
+    >
+      <h2 className="text-lg leading-snug font-bold text-balance">
+        Erstelle einen neuen Wiederherstellungscode
+      </h2>
+      <p className="mt-1 text-[15px] leading-snug">
+        Der bisherige gilt noch, und vielleicht kennt ihn, wer jetzt dein abgemeldetes Gerät hat.
+        {!zugriff?.schluessel && ' Schalte dieses Gerät erst frei, dann kannst du ihn ersetzen.'}
+        {zugriff?.abgelehnt && ' Ersetzen kannst du ihn, sobald dieses Gerät wieder senden kann.'}
+      </p>
+      {!aufDerSeite && !zugriff?.abgelehnt && (
+        <Link
+          to="/wiederherstellung"
+          className="mt-4 grid h-12 place-items-center rounded-full bg-accent px-5 font-semibold text-on-accent active:scale-[.98]"
+        >
+          {zugriff?.schluessel ? 'Neuen Code erstellen' : 'Gerät freischalten'}
+        </Link>
+      )}
+    </section>
+  );
+}
+
+function Codekarte({ kennung, code, ersetzt }: GemerkterCode) {
   const ich = useIch();
   const [kopiert, setKopiert] = useState(false);
   const [fehler, setFehler] = useState(false);
@@ -125,6 +159,7 @@ export function Codekarte({ kennung, code, ersetzt }: GemerkterCode) {
 function Verwalten() {
   const ich = useIch();
   const { data, isError } = useWiederherstellung();
+  const { data: zugriff } = useZugriff();
   const [laeuft, setLaeuft] = useState(false);
   const [fehler, setFehler] = useState('');
 
@@ -134,7 +169,11 @@ function Verwalten() {
     try {
       await erstelleNeuenCode(ich);
     } catch {
-      setFehler(SERVER_FEHLT);
+      setFehler(
+        zugriff?.abgelehnt
+          ? 'Dieses Gerät kann gerade keinen neuen Code erstellen. Der bisherige gilt weiter.'
+          : SERVER_FEHLT,
+      );
     } finally {
       setLaeuft(false);
     }
@@ -147,9 +186,9 @@ function Verwalten() {
         Melde dich auf einem neuen Gerät an und gib dort deinen Wiederherstellungscode ein. Dann
         siehst du wieder alle Nachrichten.
       </p>
-      {data?.code && (
+      {(data?.code || data?.zuErsetzen) && (
         <div className="mt-6">
-          <Codekarte key={data.code.kennung} {...data.code} />
+          <CodeAufgabe {...data} />
         </div>
       )}
       <h2 className="mt-10 text-xl font-bold tracking-tight">Code verloren?</h2>

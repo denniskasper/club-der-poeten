@@ -56,8 +56,7 @@ const beende = (pfad: string) =>
 export async function verlasseGruppe(ich: string) {
   await beende('/ich');
   await verwirfAlle();
-  const [code] = codespeicher.alle(ich);
-  if (code) codespeicher.vergiss(ich, code.kennung);
+  codespeicher.leere(ich);
   await schluesselspeicher.leere().catch(() => {});
   location.assign('/');
 }

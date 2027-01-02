@@ -1,7 +1,8 @@
 import type { Empfaenger, Schluesselwechsel } from '@cdp/regeln/schnittstelle';
-import { desc, eq, isNotNull, lt, sql } from 'drizzle-orm';
+import type { MitgliedId } from '@cdp/regeln/typen';
+import { and, asc, desc, eq, isNotNull, isNull, lt, notInArray, sql } from 'drizzle-orm';
 import type { Datenbank } from '../db/datenbank.ts';
-import { schluessel, sitzungen, wiederherstellungen } from '../db/schema.ts';
+import { mitglieder, schluessel, sitzungen, wiederherstellungen } from '../db/schema.ts';
 import type { Sitzung } from './sitzung.ts';
 
 export type Vorgang = Parameters<Parameters<Datenbank['transaction']>[0]>[0];
@@ -87,6 +88,30 @@ export async function empfaenger(db: Pick<Datenbank, 'select'>): Promise<Empfaen
     id,
     ausweis: { version: version!, daten: daten! },
   }));
+}
+
+/** Mitglieder ohne einen einzigen Empfänger. An ihnen geht der nächste Schlüssel vorbei. */
+export async function ohneAusweis(db: Pick<Datenbank, 'select'>): Promise<MitgliedId[]> {
+  const mitGeraet = db
+    .select({ mitglied: sitzungen.mitglied })
+    .from(sitzungen)
+    .where(isNotNull(sitzungen.ausweis));
+  const mitCode = db
+    .select({ mitglied: wiederherstellungen.mitglied })
+    .from(wiederherstellungen)
+    .where(isNotNull(wiederherstellungen.ausweis));
+  const ohne = await db
+    .select({ id: mitglieder.id })
+    .from(mitglieder)
+    .where(
+      and(
+        isNull(mitglieder.ausgeschiedenAm),
+        notInArray(mitglieder.id, mitGeraet),
+        notInArray(mitglieder.id, mitCode),
+      ),
+    )
+    .orderBy(asc(mitglieder.dabeiSeit), asc(mitglieder.id));
+  return ohne.map(({ id }) => id);
 }
 
 /**

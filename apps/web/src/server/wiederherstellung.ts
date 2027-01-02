@@ -11,6 +11,7 @@ import { codespeicher, type GemerkterCode } from '@/geraet/codespeicher';
 import { abfragen, Ablehnung, frage, sende } from './anfrage';
 import {
   entferneGeraet,
+  istEinesWeg,
   mitSchluessel,
   uebernimm,
   useZugriff,
@@ -18,10 +19,12 @@ import {
 } from './schluessel';
 
 interface Codestand {
-  /** Ob es für dieses Mitglied einen Code gibt. */
-  vorhanden: boolean;
+  /** Welcher Code für dieses Mitglied gilt. Fehlt, wenn es keinen gibt. */
+  kennung?: string;
   /** Nur auf dem Gerät, das ihn erstellt hat, und nur, bis er aufbewahrt ist. */
   code?: GemerkterCode;
+  /** Ein Gerät ist weg, das diesen Code vielleicht kennt. Das Mitglied soll einen neuen erstellen. */
+  zuErsetzen: boolean;
 }
 
 const BEREICH = 'wiederherstellung';
@@ -59,8 +62,12 @@ async function lade(ich: string, schluessel?: Gruppenschluessel): Promise<Codest
     });
     stand = await hole();
   }
-  const code = codespeicher.alle(ich).find((c) => c.kennung === stand?.kennung);
-  return { vorhanden: !!stand, code };
+  const kennung = stand?.kennung;
+  const code = codespeicher.alle(ich).find((c) => c.kennung === kennung);
+  const bekannter = codespeicher.bekannter(ich);
+  const zuErsetzen =
+    !!kennung && bekannter?.kennung === kennung && (await istEinesWeg(bekannter.geraete));
+  return { kennung, code, zuErsetzen };
 }
 
 /** Lässt den ersten Code entstehen, sobald dieses Gerät Zugang hat und es noch keinen gibt. */
@@ -88,6 +95,18 @@ export async function erstelleNeuenCode(ich: string) {
   }
 }
 
+/**
+ * Merkt sich vor dem Abmelden, welchen Code das andere Gerät vielleicht kennt. Gilt er danach noch,
+ * rät die App, ihn zu ersetzen, auch wenn die Antwort verloren ging oder die App geschlossen wurde.
+ */
+async function merkeBekannten(ich: string, geraet: string) {
+  // Antwortet der Server gerade nicht, zählt, was zuletzt galt.
+  const stand = await hole().catch(
+    () => abfragen.getQueriesData<Codestand>({ queryKey: [BEREICH] }).findLast(([, d]) => d)?.[1],
+  );
+  if (stand?.kennung) codespeicher.merkeBekannten(ich, stand.kennung, geraet);
+}
+
 /** Meldet ein anderes eigenes Gerät ab. Den neuen Code zeigt danach `useWiederherstellung`. */
 export async function meldeGeraetAb(ich: string, id: string): Promise<Abgemeldet> {
   const packeCode = async (schluessel: Gruppenschluessel) => {
@@ -95,7 +114,10 @@ export async function meldeGeraetAb(ich: string, id: string): Promise<Abgemeldet
     return { paket: await packe(ich, schluessel, bisheriger ?? null), bisheriger };
   };
   try {
-    return await nacheinander(() => entferneGeraet(id, packeCode, gilt));
+    return await nacheinander(async () => {
+      await merkeBekannten(ich, id);
+      return entferneGeraet(id, packeCode, gilt);
+    });
   } finally {
     for (const bereich of ['schluessel', 'einladungen'])
       void abfragen.invalidateQueries({ queryKey: [bereich] });

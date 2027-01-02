@@ -2,11 +2,13 @@ import type {
   Abmeldung,
   Codepaket,
   Empfaenger,
+  Geraet,
   Schluesselring,
   Schluesselstand,
   Schluesselwechsel,
   Verschluesselt,
 } from '@cdp/regeln/schnittstelle';
+import type { MitgliedId } from '@cdp/regeln/typen';
 import {
   baueWechsel,
   neuerAusweis,
@@ -30,6 +32,11 @@ interface Zugriff {
   /** Der Schlüssel, der gerade gilt. Fehlt er, muss dieses Gerät erst den QR-Code scannen. */
   schluessel?: Gruppenschluessel;
   stand: Schluesselstand | null;
+  /**
+   * Ein Gerät wurde entfernt, und dieses kam erst danach dazu, siehe `darfAusweisen` im Server. Es
+   * liest alles, kann aber nichts senden, bis eines von vorher den Schlüssel wechselt.
+   */
+  abgelehnt?: true;
 }
 
 const holeStand = () => frage<Schluesselring | null>('/schluessel');
@@ -85,16 +92,19 @@ async function alleSchluessel(stand: Schluesselring): Promise<Gruppenschluessel[
 }
 
 /** Sorgt dafür, dass dieses Gerät auch den nächsten Schlüssel bekommt. */
-async function stelleAusweisAus(alle: Gruppenschluessel[], { geraet }: Schluesselring) {
+async function stelleAusweisAus(
+  alle: Gruppenschluessel[],
+  { geraet }: Schluesselring,
+): Promise<'gilt' | 'abgelehnt' | 'gescheitert'> {
   try {
     const paar = await schluesselspeicher.paar();
-    if (await passtAusweis(alle, geraet.id, paar, geraet.ausweis)) return true;
+    if (await passtAusweis(alle, geraet.id, paar, geraet.ausweis)) return 'gilt';
     const ausweis = await neuerAusweis(alle[0]!, geraet.id, await oeffentlicherTeil(paar));
     await sende('PUT', '/schluessel/ausweis', ausweis);
-    return true;
-  } catch {
-    // Lesen und schreiben kann es trotzdem. Beim nächsten Verbinden versucht es das wieder.
-    return false;
+    return 'gilt';
+  } catch (fehler) {
+    // Lesen kann es trotzdem. Beim nächsten Verbinden versucht es das wieder.
+    return istKonflikt(fehler) ? 'abgelehnt' : 'gescheitert';
   }
 }
 
@@ -103,9 +113,10 @@ async function bereiteWechselVor(
   alle: Gruppenschluessel[],
   stand: Schluesselring,
   weg?: { ohne: string; code: Codewechsel },
-): Promise<Schluesselwechsel | undefined> {
+): Promise<Schluesselwechsel | 'abgelehnt' | undefined> {
   // Ohne eigenen Ausweis sperrte es sich selbst aus.
-  if (!alle.length || !(await stelleAusweisAus(alle, stand))) return;
+  const ausweis = await stelleAusweisAus(alle, stand);
+  if (ausweis !== 'gilt') return ausweis === 'abgelehnt' ? ausweis : undefined;
   let empfaenger = await frage<Empfaenger[]>('/schluessel/empfaenger');
   if (weg) {
     const { paket, bisheriger } = weg.code;
@@ -133,11 +144,15 @@ async function lade(istErstes: boolean): Promise<Zugriff> {
     // Jemand ist gegangen. Alle verbleibenden Geräte versuchen es, und das schnellste gewinnt.
     const wechsel = versuche && (await bereiteWechselVor(alle, stand));
     if (!wechsel) return { stand, schluessel: alle[0] };
-    await sende('POST', '/schluessel', wechsel).catch((fehler) => {
-      if (!istKonflikt(fehler)) throw fehler;
-    });
+    if (wechsel !== 'abgelehnt')
+      await sende('POST', '/schluessel', wechsel).catch((fehler) => {
+        if (!istKonflikt(fehler)) throw fehler;
+      });
     const danach = await holeStand();
     if (!danach) return { stand: danach };
+    // Sonst hat nur gerade ein anderes Gerät gewechselt.
+    if (wechsel === 'abgelehnt' && danach.kennung === stand.kennung)
+      return { stand, schluessel: alle[0], abgelehnt: true };
     stand = danach;
   }
 }
@@ -150,6 +165,14 @@ export function useZugriff() {
     queryFn: () => nacheinander(() => lade(MITGLIEDER.find((m) => !m.ausgeschieden)?.id === ich)),
   });
 }
+
+/** Welche anderen Mitglieder nach dem nächsten Wechsel einen QR-Code brauchen. */
+export const useOhneAusweis = () =>
+  useQuery({
+    queryKey: ['geraete', 'ohneAusweis'],
+    queryFn: () => frage<MitgliedId[]>('/schluessel/ohne-ausweis'),
+    staleTime: 0,
+  });
 
 /** Holt nach, was sich an den Schlüsseln geändert hat, ohne auf eine Meldung zu warten. */
 export async function ladeSchluessel(): Promise<Zugriff> {
@@ -207,6 +230,12 @@ interface Codewechsel {
   bisheriger?: string;
 }
 
+/** Ob mindestens eines dieser eigenen Geräte nicht mehr angemeldet ist. */
+export async function istEinesWeg(ids: string[]): Promise<boolean> {
+  const da = (await frage<Geraet[]>('/geraete')).map((g) => g.id);
+  return ids.some((id) => !da.includes(id));
+}
+
 /**
  * Meldet ein anderes eigenes Gerät ab. Hat dieses hier Zugang, wechselt es im selben Zug den Schlüssel
  * und den Wiederherstellungscode, den `packeCode` erstellt. Ohne Zugang bleibt der bisherige Code
@@ -221,22 +250,26 @@ export const entferneGeraet = (
     for (let versuche = 4; ; versuche--) {
       const stand = await holeStand();
       const alle = stand ? await alleSchluessel(stand).catch(() => []) : [];
-      const hatZugang = alle.length > 0 && (await stelleAusweisAus(alle, stand!));
-      const code = hatZugang ? await packeCode(alle[0]!) : undefined;
-      // Kommt ständig jemand dazu, geht es ohne den neuen Schlüssel. Wichtiger ist, dass das Gerät
-      // draußen ist. Den Schlüssel wechselt danach `lade`.
+      // Wichtiger als ein neuer Code ist, dass das Gerät draußen ist. Deshalb geht es zuletzt ohne.
+      const kannWechseln =
+        versuche > 1 && alle.length > 0 && (await stelleAusweisAus(alle, stand!)) === 'gilt';
+      const code = kannWechseln ? await packeCode(alle[0]!).catch(() => undefined) : undefined;
+      // Kommt ständig jemand dazu, geht es auch ohne den neuen Schlüssel. Den wechselt danach `lade`.
       const wechsel =
         code && versuche > 2
           ? await bereiteWechselVor(alle, stand!, { ohne: id, code }).catch(() => undefined)
           : undefined;
-      const abmeldung: Abmeldung = { wechsel, wiederherstellung: code?.paket };
+      const abmeldung: Abmeldung = {
+        wechsel: wechsel === 'abgelehnt' ? undefined : wechsel,
+        wiederherstellung: code?.paket,
+      };
       try {
         await sende('DELETE', `/geraete/${id}`, abmeldung);
       } catch (fehler) {
         if (fehler instanceof Ablehnung && fehler.status === 404) return 'schonWeg';
         if (istKonflikt(fehler) && versuche > 1) continue;
         // Vielleicht ging nur die Antwort verloren.
-        if (!code || !(await gilt(code.paket.kennung))) throw fehler;
+        if (!(await (code ? gilt(code.paket.kennung) : istEinesWeg([id])))) throw fehler;
       }
       return code ? 'neuerCode' : 'alterCode';
     }
